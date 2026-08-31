@@ -1,0 +1,50 @@
+backend:
+  name: git-gateway
+  branch: main
+
+media_folder: "uploads"
+public_folder: "/uploads"
+
+collections:
+  - name: "content"
+    label: "사이트 콘텐츠"
+    files:
+      - name: "home"
+        label: "홈페이지 문구"
+        file: "content/home.yml"
+        fields:
+          - label: "이름"
+            name: "name"
+            widget: "string"
+          - label: "소개 문구"
+            name: "intro"
+            widget: "text"
+
+  - name: "stacks"
+    label: "기술 스택"
+    folder: "content/stacks"
+    create: true
+    extension: "yml"
+    format: "yaml"
+    slug: "{{slug}}"
+    fields:
+      - label: "스택 이름"
+        name: "name"
+        widget: "string"
+      - label: "분류"
+        name: "category"
+        widget: "select"
+        options:
+          - Frontend
+          - Backend
+          - Database
+          - DevOps
+          - Tool
+      - label: "설명"
+        name: "description"
+        widget: "text"
+        required: false
+      - label: "공식 링크"
+        name: "url"
+        widget: "string"
+        required: false
