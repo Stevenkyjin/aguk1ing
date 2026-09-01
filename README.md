@@ -4,7 +4,7 @@
 
 ## 파일 구성
 - `main.ts` — val.town 서버 코드 (API + /admin + /monitor + /history)
-- `stack-monitor.html` — 독립 실행형 모니터링 페이지 (참고용)
+- `main.html` — 독립 실행형 모니터링 페이지 (참고용)
 
 ## 주요 엔드포인트
 - `GET /?ch=채널&q=명령어` — 나이트봇 연동 API (추가/차감/빼기/삭제/초기화)
