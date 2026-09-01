@@ -2,8 +2,8 @@
 /**
  *
  * 사용법 (배포 후 나이트봇 명령어):
- * !스택 $(urlfetch https://aguk1ing-stack.val.run/?ch=$(eval encodeURIComponent("$(channel)"))&q=$(querystring))
- * Timmer $(urlfetch https://aguk1ing-stack.val.run/?ch=$(eval encodeURIComponent("$(channel)"))&q=)
+ * !스택 $(urlfetch https://aguking-stack.val.run/?ch=$(eval encodeURIComponent("$(channel)"))&q=$(querystring))
+ * Timmer $(urlfetch https://aguking-stack.val.run/?ch=$(eval encodeURIComponent("$(channel)"))&q=)
  *
  * 동작:
  *   !스택                   -> 저장된 항목 전체 조회 (예: "금연 1, 먹지마 1")
@@ -192,7 +192,7 @@ const MONITOR_HTML = `<!DOCTYPE html>
 <body>
 <div class="wrap">
   <div class="header">
-    <h1>Stack Monitoring <span>·</span> aguk1ing-stack</h1>
+    <h1>Stack Monitoring <span>·</span> aguking-stack</h1>
     <a class="admin-link" href="/history">🕒 History</a>
     <a class="admin-link" href="/admin">⚙ Admin</a>
   </div>
@@ -376,7 +376,7 @@ const ADMIN_HTML = `<!DOCTYPE html>
 </head>
 <body>
 <div class="wrap">
-  <h1>Stack Admin <span>·</span> aguk1ing-stack</h1>
+  <h1>Stack Admin <span>·</span> aguking-stack</h1>
 
   <div class="panel">
     <label for="ch">채널</label>
@@ -709,7 +709,7 @@ const HISTORY_HTML = `<!DOCTYPE html>
 <body>
 <div class="wrap">
   <div class="header">
-    <h1>Stack History <span>·</span> aguk1ing-stack</h1>
+    <h1>Stack History <span>·</span> aguking-stack</h1>
     <a class="admin-link" href="/monitor">📊 Monitor</a>
   </div>
 
