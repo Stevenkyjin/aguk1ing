@@ -1,4 +1,4 @@
-//Update. 2026-09-01.
+//Update. 2026-09-01. ver. 0.0.2.
 /**
  *
  * 사용법 (배포 후 나이트봇 명령어):
@@ -69,7 +69,8 @@ const MONITOR_HTML = `<!DOCTYPE html>
     --line: #2a332e;
     --text: #e7ede9;
     --dim: #7d8e85;
-    --accent: #5fd38d;
+    --accent: #5fd38d;ㅁ으ㅑㅜ
+    
     --warn: #e0a94f;
   }
   * { box-sizing: border-box; }
@@ -820,24 +821,44 @@ chInput.addEventListener("keydown", (e) => { if (e.key === "Enter") load(); });
 </body>
 </html>`;
 
-// 관리자 인증: val.town 프로젝트의 Environment Variables에 아래 두 값을 등록하세요.
-// ADMIN_USER=admin (원하는 아이디)
-// ADMIN_PASSWORD=원하는비밀번호
 function checkAuth(req: Request): boolean {
-  const expectedUser = Deno.env.get("ADMIN_USER") || "adm1n";
-  const expectedPass = Deno.env.get("ADMIN_PASSWORD") || "agu18k1ng";
-  if (!expectedPass) {
-    // 비밀번호가 설정되어 있지 않으면 안전을 위해 항상 인증 실패 처리
+  // Env vars의 ADMIN_USERS에 쉼표로 여러 아이디를 입력합니다.
+  // 예: adm1n,manager1,manager2
+  const adminUsers = (Deno.env.get("ADMIN_USERS") || "")
+    .split(",")
+    .map((user) => user.trim())
+    .filter(Boolean);
+
+  // 공용 비밀번호: Env vars의 ADMIN_PASSWORD 값
+  const expectedPass = Deno.env.get("ADMIN_PASSWORD");
+
+  // 관리자 목록 또는 비밀번호가 없으면 접속 차단
+  if (adminUsers.length === 0 || !expectedPass) {
     return false;
   }
+
   const authHeader = req.headers.get("authorization") || "";
-  if (!authHeader.startsWith("Basic ")) return false;
+
+  if (!authHeader.startsWith("Basic ")) {
+    return false;
+  }
+
   try {
     const decoded = atob(authHeader.slice("Basic ".length));
-    const sepIndex = decoded.indexOf(":");
-    const user = decoded.slice(0, sepIndex);
-    const pass = decoded.slice(sepIndex + 1);
-    return user === expectedUser && pass === expectedPass;
+    const separatorIndex = decoded.indexOf(":");
+
+    // 아이디:비밀번호 형식이 아닌 요청 차단
+    if (separatorIndex < 0) {
+      return false;
+    }
+
+    const inputUser = decoded.slice(0, separatorIndex).trim();
+    const inputPassword = decoded.slice(separatorIndex + 1);
+
+    return (
+      adminUsers.includes(inputUser) &&
+      inputPassword === expectedPass
+    );
   } catch {
     return false;
   }
