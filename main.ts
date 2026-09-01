@@ -1,4 +1,4 @@
-//Update. 2026-09-01. ver. 0.0.4.
+//Update. 2026-09-01. ver. 0.0.5.
 /**
  * 사용법 (배포 후 나이트봇 명령어):
  * !스택 $(urlfetch https://aguking-stack.val.run/?ch=$(eval encodeURIComponent("$(channel)"))&q=$(querystring))
