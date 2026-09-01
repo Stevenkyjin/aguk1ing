@@ -1,0 +1,3 @@
+git add .github/workflows/pull-from-valtown.yml
+git commit -m "Add val.town pull sync workflow"
+git push origin main
