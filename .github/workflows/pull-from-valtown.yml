@@ -42,10 +42,11 @@ jobs:
           git config user.name "valtown-sync-bot"
           git config user.email "actions@users.noreply.github.com"
 
-          if git diff --quiet -- main.ts; then
+          git add main.ts
+
+          if git diff --cached --quiet; then
             echo "변경 없음. 건너뜁니다."
           else
-            git add main.ts
             git commit -m "chore: main.ts를 val.town에서 동기화"
             git push
           fi
