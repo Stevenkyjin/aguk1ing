@@ -1,4 +1,4 @@
-# aguk1ing-stack
+# aguking-stack
 
 나이트봇 연동용 채널별 스택(카운터) 관리 서비스 (val.town 배포)
 
