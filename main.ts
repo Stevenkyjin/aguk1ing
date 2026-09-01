@@ -1,4 +1,4 @@
-//Update. 2026-09-02. ver. 0.0.1.
+//Update. 2026-09-02. ver. 0.0.2.
 /**
  * 사용법 (배포 후 나이트봇 명령어):
  * !스택 $(urlfetch https://aguking-stack.val.run/?ch=$(eval encodeURIComponent("$(channel)"))&q=$(querystring))
@@ -359,7 +359,8 @@ const ADMIN_HTML = `<!DOCTYPE html>
   .item { display: flex; align-items: center; justify-content: space-between; background: #0b0f0d; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; gap: 8px; flex-wrap: wrap; }
   .item .name { font-size: 14px; flex: 1; word-break: break-word; min-width: 80px; }
   .item .count { font-size: 14px; font-weight: 700; color: var(--accent); min-width: 28px; text-align: right; }
-  .item .btns { display: flex; gap: 4px; }
+  .item .btns { display: flex; gap: 4px; align-items: center; }
+  .item .step { width: 48px; text-align: center; padding: 5px 4px; font-size: 12px; min-width: 0; }
   .empty { text-align: center; color: var(--dim); font-size: 13px; padding: 28px 0; }
   .addbar { display: flex; gap: 6px; }
   .addbar input[type="text"] { flex: 2; }
@@ -409,7 +410,8 @@ const ADMIN_HTML = `<!DOCTYPE html>
         <option value="__custom__">직접입력</option>
       </select>
       <input id="newItemCustom" type="text" placeholder="항목 이름 입력" style="display:none;">
-      <input id="newAmount" type="number" value="1">
+      <input id="newAmount" type="number" value="1" step="1" min="1" inputmode="numeric" pattern="[0-9]*">
+      <button class="ghost" id="subBtn">차감</button>
       <button id="addBtn">추가</button>
     </div>
 
@@ -490,6 +492,15 @@ async function load() {
   }
 }
 
+// 순수 양의 정수 문자열인지 검사(소수점, 지수표기, 앞뒤 공백 포함 문자 등은 모두 거부)
+function parseStrictPositiveInt(raw) {
+  const s = String(raw).trim();
+  if (!/^\\d+$/.test(s)) return null;
+  const n = Number(s);
+  if (!Number.isSafeInteger(n) || n <= 0) return null;
+  return n;
+}
+
 function render(items) {
   resultPanel.style.display = "block";
   itemsEl.innerHTML = "";
@@ -504,12 +515,23 @@ function render(items) {
       '<span class="name">' + it.name + '</span>' +
       '<span class="count">' + it.count + '</span>' +
       '<span class="btns">' +
-        '<button class="ghost small" data-act="minus">-1</button>' +
-        '<button class="small" data-act="plus">+1</button>' +
+        '<input type="number" class="step" value="1" step="1" min="1" inputmode="numeric" pattern="[0-9]*">' +
+        '<button class="ghost small" data-act="minus">차감</button>' +
+        '<button class="small" data-act="plus">추가</button>' +
         '<button class="ghost danger small" data-act="del">삭제</button>' +
       '</span>';
-    row.querySelector('[data-act="plus"]').onclick = () => runCommand("추가 " + it.rawName + " 1");
-    row.querySelector('[data-act="minus"]').onclick = () => runCommand("차감 " + it.rawName + " 1");
+    const stepInput = row.querySelector(".step");
+    const getStep = () => parseStrictPositiveInt(stepInput.value);
+    row.querySelector('[data-act="plus"]').onclick = () => {
+      const n = getStep();
+      if (n === null) { setStatus("숫자는 1 이상의 정수만 입력할 수 있습니다.", true); return; }
+      runCommand("추가 " + it.rawName + " " + n);
+    };
+    row.querySelector('[data-act="minus"]').onclick = () => {
+      const n = getStep();
+      if (n === null) { setStatus("숫자는 1 이상의 정수만 입력할 수 있습니다.", true); return; }
+      runCommand("차감 " + it.rawName + " " + n);
+    };
     row.querySelector('[data-act="del"]').onclick = () => {
       if (confirm(it.name + " 항목을 완전히 삭제할까요?")) runCommand("삭제 " + it.rawName);
     };
@@ -544,12 +566,35 @@ newItemSelect.onchange = () => {
   if (isCustom) newItemCustom.focus();
 };
 newItemCustom.addEventListener("keydown", (e) => { if (e.key === "Enter") document.getElementById("addBtn").click(); });
+function getNewItemName() {
+  const isCustom = newItemSelect.value === "__custom__";
+  return isCustom ? newItemCustom.value.trim() : newItemSelect.value;
+}
+function getNewAmount() {
+  const raw = document.getElementById("newAmount").value;
+  const n = parseStrictPositiveInt(raw);
+  if (n === null) {
+    setStatus("숫자는 1 이상의 정수만 입력할 수 있습니다.", true);
+    return null;
+  }
+  return n;
+}
 document.getElementById("addBtn").onclick = () => {
   const isCustom = newItemSelect.value === "__custom__";
-  const name = isCustom ? newItemCustom.value.trim() : newItemSelect.value;
-  const amount = document.getElementById("newAmount").value.trim() || "1";
+  const name = getNewItemName();
   if (!name) { setStatus("항목 이름을 입력해주세요.", true); return; }
+  const amount = getNewAmount();
+  if (amount === null) return;
   runCommand("추가 " + name + " " + amount);
+  if (isCustom) newItemCustom.value = "";
+};
+document.getElementById("subBtn").onclick = () => {
+  const isCustom = newItemSelect.value === "__custom__";
+  const name = getNewItemName();
+  if (!name) { setStatus("항목 이름을 입력해주세요.", true); return; }
+  const amount = getNewAmount();
+  if (amount === null) return;
+  runCommand("차감 " + name + " " + amount);
   if (isCustom) newItemCustom.value = "";
 };
 document.getElementById("resetBtn").onclick = () => {
