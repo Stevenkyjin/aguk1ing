@@ -1,3 +1,49 @@
-git add .github/workflows/pull-from-valtown.yml
-git commit -m "Add val.town pull sync workflow"
-git push origin main
+name: Pull from Val Town
+
+# val.town에는 "저장하면 알려주는" 웹훅이 없어서, 주기적으로 확인(polling)하는 방식입니다.
+on:
+  schedule:
+    - cron: "*/10 * * * *"   # 10분마다 확인 (필요하면 주기 조정)
+  workflow_dispatch: {}       # Actions 탭에서 "Run workflow" 버튼으로 수동 실행도 가능
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 저장소 체크아웃
+        uses: actions/checkout@v4
+
+      - name: Deno 설치 (vt CLI 실행에 필요)
+        uses: denoland/setup-deno@v1
+        with:
+          deno-version: v2.x
+
+      - name: vt CLI 설치
+        run: |
+          deno install --global --force --reload \
+            --allow-read --allow-write --allow-env --allow-net \
+            jsr:@valtown/vt
+          echo "$HOME/.deno/bin" >> "$GITHUB_PATH"
+
+      - name: Val Town에서 최신 코드 가져오기
+        env:
+          VAL_TOWN_API_KEY: ${{ secrets.VAL_TOWN_API_KEY }}
+        run: vt clone "${{ vars.VAL_URL }}" valtown-sync
+
+      - name: 저장소 파일에 반영
+        run: cp valtown-sync/main.ts main.ts
+
+      - name: 변경 사항이 있으면 커밋 & 푸시
+        run: |
+          git config user.name "valtown-sync-bot"
+          git config user.email "actions@users.noreply.github.com"
+          if git diff --quiet -- main.ts; then
+            echo "변경 없음, 건너뜁니다."
+          else
+            git add main.ts
+            git commit -m "chore: main.ts를 val.town에서 동기화"
+            git push
+          fi
