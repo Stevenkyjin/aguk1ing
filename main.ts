@@ -69,7 +69,7 @@ const MONITOR_HTML = `<!DOCTYPE html>
     --line: #2a332e;
     --text: #e7ede9;
     --dim: #7d8e85;
-    --accent: #5fd38d;ㅁ으ㅑㅜ
+    --accent: #5fd38d;
     
     --warn: #e0a94f;
   }
@@ -821,19 +821,41 @@ chInput.addEventListener("keydown", (e) => { if (e.key === "Enter") load(); });
 </body>
 </html>`;
 
+// 관리자 인증: 계정별 비밀번호 지원
+//
+// Val Town → Env vars에 아래처럼 한 개만 추가합니다.
+//
+// Name:  ADMIN_ACCOUNTS
+// Value: admin1:비밀번호1,manager1:비밀번호2,mod_kim:비밀번호3
+//
+// 주의:
+// - 계정과 비밀번호 사이는 콜론(:)으로 구분합니다.
+// - 계정 묶음 사이는 쉼표(,)로 구분합니다.
+// - 아이디/비밀번호에는 쉼표(,)와 콜론(:)을 사용하지 마세요.
 function checkAuth(req: Request): boolean {
-  // Env vars의 ADMIN_USERS에 쉼표로 여러 아이디를 입력합니다.
-  // 예: adm1n,manager1,manager2
-  const adminUsers = (Deno.env.get("ADMIN_USERS") || "")
-    .split(",")
-    .map((user) => user.trim())
-    .filter(Boolean);
+  const rawAccounts = Deno.env.get("ADMIN_ACCOUNTS") || "";
 
-  // 공용 비밀번호: Env vars의 ADMIN_PASSWORD 값
-  const expectedPass = Deno.env.get("ADMIN_PASSWORD");
+  // "아이디:비밀번호,아이디:비밀번호"를 Map으로 변환
+  const accounts = new Map<string, string>();
 
-  // 관리자 목록 또는 비밀번호가 없으면 접속 차단
-  if (adminUsers.length === 0 || !expectedPass) {
+  for (const entry of rawAccounts.split(",")) {
+    const separatorIndex = entry.indexOf(":");
+
+    // 아이디:비밀번호 형식이 아닐 경우 무시
+    if (separatorIndex <= 0) {
+      continue;
+    }
+
+    const username = entry.slice(0, separatorIndex).trim();
+    const password = entry.slice(separatorIndex + 1).trim();
+
+    if (username && password) {
+      accounts.set(username, password);
+    }
+  }
+
+  // 등록된 관리자가 없으면 항상 차단
+  if (accounts.size === 0) {
     return false;
   }
 
@@ -844,10 +866,10 @@ function checkAuth(req: Request): boolean {
   }
 
   try {
+    // Basic Auth 헤더의 Base64("아이디:비밀번호") 해석
     const decoded = atob(authHeader.slice("Basic ".length));
     const separatorIndex = decoded.indexOf(":");
 
-    // 아이디:비밀번호 형식이 아닌 요청 차단
     if (separatorIndex < 0) {
       return false;
     }
@@ -855,10 +877,8 @@ function checkAuth(req: Request): boolean {
     const inputUser = decoded.slice(0, separatorIndex).trim();
     const inputPassword = decoded.slice(separatorIndex + 1);
 
-    return (
-      adminUsers.includes(inputUser) &&
-      inputPassword === expectedPass
-    );
+    // 입력한 아이디에 해당하는 비밀번호가 맞는지 확인
+    return accounts.get(inputUser) === inputPassword;
   } catch {
     return false;
   }
