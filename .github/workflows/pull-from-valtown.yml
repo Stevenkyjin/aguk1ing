@@ -32,8 +32,7 @@ jobs:
       - name: Val Town에서 최신 코드 가져오기
         env:
           VAL_TOWN_API_KEY: ${{ secrets.VAL_TOWN_API_KEY }}
-        run: printf 'y\n' | vt clone "${{ https://www.val.town/x/Steven_Jin/Aguking_Stack
- }}" valtown-sync
+        run: printf 'y\n' | vt clone "${{ "${{ vars.VAL_URL }}" valtown-sync
 
       - name: 저장소 파일에 반영
         run: cp valtown-sync/main.ts main.ts
