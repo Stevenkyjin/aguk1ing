@@ -1,0 +1,41 @@
+name: Deploy to Val Town
+
+# main.ts가 바뀐 채로 main 브랜치에 push되면 자동으로 val.town에 배포합니다.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "main.ts"
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 저장소 체크아웃
+        uses: actions/checkout@v4
+
+      - name: Deno 설치 (vt CLI 실행에 필요)
+        uses: denoland/setup-deno@v1
+        with:
+          deno-version: v2.x
+
+      - name: vt CLI 설치
+        run: |
+          deno install --global --force --reload \
+            --allow-read --allow-write --allow-env --allow-net \
+            jsr:@valtown/vt
+          echo "$HOME/.deno/bin" >> "$GITHUB_PATH"
+
+      - name: Val Town에서 val 클론
+        env:
+          VAL_TOWN_API_KEY: ${{ secrets.VAL_TOWN_API_KEY }}
+        run: vt clone "${{ vars.VAL_URL }}" valtown-sync
+
+      - name: 레포의 최신 코드를 클론된 val 폴더로 복사
+        run: cp main.ts valtown-sync/main.ts
+
+      - name: Val Town에 배포 (push)
+        env:
+          VAL_TOWN_API_KEY: ${{ secrets.VAL_TOWN_API_KEY }}
+        working-directory: valtown-sync
+        run: vt push
