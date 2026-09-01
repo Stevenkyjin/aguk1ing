@@ -1,12 +1,11 @@
-//Update. 2026-09-01. ver. 0.0.2.
+//Update. 2026-09-01. ver. 0.0.4.
 /**
- *
  * 사용법 (배포 후 나이트봇 명령어):
  * !스택 $(urlfetch https://aguking-stack.val.run/?ch=$(eval encodeURIComponent("$(channel)"))&q=$(querystring))
  * Timmer $(urlfetch https://aguking-stack.val.run/?ch=$(eval encodeURIComponent("$(channel)"))&q=)
  *
  * 동작:
- *   !스택                   -> 저장된 항목 전체 조회 (예: "금연 1, 먹지마 1")
+ *   !스택                  -> 저장된 항목 전체 조회 (예: "금연 1, 먹지마 1")
  *   !스택 추가 금연          -> "금연" 항목 1 증가 (숫자 생략 시 기본 1)
  *   !스택 추가 금연 3        -> "금연" 항목 3 증가
  *   !스택 차감 금연          -> "금연" 항목 1 감소 (숫자 생략 시 기본 1)
@@ -17,12 +16,12 @@
  * 채널(ch)별로 따로 저장되므로 여러 방송 채널에서 같이 써도 데이터가 섞이지 않습니다.
  */
 
-
 const EMOJI_MAP: Record<string, string> = {
   "금연": "🚭",
   "흡연": "🚬",
   "먹어": "🍚",
   "먹지마": "🚫",
+  "짠": "🍻",
   "오늘의 재미": "🤣",
   "무서움 지수": "👻",
 };
@@ -206,7 +205,9 @@ const MONITOR_HTML = `<!DOCTYPE html>
     <div class="presets" id="presets"></div>
 
     <div class="toolbar">
-      <label class="auto"><input type="checkbox" id="autoRefresh"> ${AUTO_REFRESH_INTERVAL_MS / 1000}초마다 자동 새로고침</label>
+      <label class="auto"><input type="checkbox" id="autoRefresh"> ${
+  AUTO_REFRESH_INTERVAL_MS / 1000
+}초마다 자동 새로고침</label>
       <button class="ghost" id="refreshBtn">새로고침(수동)</button>
     </div>
   </div>
@@ -387,7 +388,9 @@ const ADMIN_HTML = `<!DOCTYPE html>
     <div class="presets" id="presets"></div>
 
     <div class="toolbar">
-      <label class="auto"><input type="checkbox" id="autoRefresh"> ${AUTO_REFRESH_INTERVAL_MS / 1000}초마다 자동 새로고침</label>
+      <label class="auto"><input type="checkbox" id="autoRefresh"> ${
+  AUTO_REFRESH_INTERVAL_MS / 1000
+}초마다 자동 새로고침</label>
       <button class="ghost" id="refreshBtn">새로고침(수동)</button>
     </div>
   </div>
@@ -722,7 +725,9 @@ const HISTORY_HTML = `<!DOCTYPE html>
     <div class="presets" id="presets"></div>
 
     <div class="toolbar">
-      <label class="auto"><input type="checkbox" id="autoRefresh"> ${AUTO_REFRESH_INTERVAL_MS / 1000}초마다 자동 새로고침</label>
+      <label class="auto"><input type="checkbox" id="autoRefresh"> ${
+  AUTO_REFRESH_INTERVAL_MS / 1000
+}초마다 자동 새로고침</label>
       <button class="ghost" id="refreshBtn">새로고침(수동)</button>
     </div>
   </div>
