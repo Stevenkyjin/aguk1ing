@@ -1,4 +1,4 @@
-//Update. 2026-09-02. ver. 0.0.2.
+//Update. 2026-09-02. ver. 0.0.4.
 /**
  * 사용법 (배포 후 나이트봇 명령어):
  * !스택 $(urlfetch https://aguking-stack.val.run/?ch=$(eval encodeURIComponent("$(channel)"))&q=$(querystring))
@@ -381,6 +381,13 @@ const ADMIN_HTML = `<!DOCTYPE html>
   <h1>Stack Admin <span>·</span> aguking-stack</h1>
 
   <div class="panel">
+    <label class="auto" style="margin-bottom:0;">
+      <input type="checkbox" id="maintenanceToggle"> 점검 모드 (나이트봇 응답 차단)
+    </label>
+    <div class="status" id="maintenanceStatus">상태 확인 중...</div>
+  </div>
+
+  <div class="panel">
     <label for="ch">채널</label>
     <div class="row">
       <input id="ch" type="text" placeholder="ex)런던보안관">
@@ -407,9 +414,10 @@ const ADMIN_HTML = `<!DOCTYPE html>
         <option value="금연">금연</option>
         <option value="먹어">먹어</option>
         <option value="먹지마">먹지마</option>
+        <option value="짠">짠</option>
         <option value="__custom__">직접입력</option>
       </select>
-      <input id="newItemCustom" type="text" placeholder="항목 이름 입력" style="display:none;">
+      <input id="newItemCustom" type="text" placeholder="입력" style="display:none;">
       <input id="newAmount" type="number" value="1" step="1" min="1" inputmode="numeric" pattern="[0-9]*">
       <button class="ghost" id="subBtn">차감</button>
       <button id="addBtn">추가</button>
@@ -436,6 +444,46 @@ const presetsEl = document.getElementById("presets");
 const newItemSelect = document.getElementById("newItem");
 const newItemCustom = document.getElementById("newItemCustom");
 let timer = null;
+
+const maintenanceToggle = document.getElementById("maintenanceToggle");
+const maintenanceStatusEl = document.getElementById("maintenanceStatus");
+
+function renderMaintenanceStatus(on) {
+  maintenanceStatusEl.textContent = on
+    ? "🔧 점검 모드 켜짐 - 나이트봇 요청에는 점검 안내 문구만 응답합니다."
+    : "정상 작동 중입니다.";
+}
+
+async function loadMaintenanceStatus() {
+  try {
+    const res = await fetch("/admin/maintenance-status", { cache: "no-store" });
+    if (!res.ok) throw new Error("unauthorized");
+    const data = await res.json();
+    maintenanceToggle.checked = !!data.on;
+    renderMaintenanceStatus(!!data.on);
+  } catch (e) {
+    maintenanceStatusEl.textContent = "점검 모드 상태를 불러오지 못했습니다.";
+  }
+}
+
+maintenanceToggle.addEventListener("change", async (e) => {
+  const on = e.target.checked;
+  maintenanceStatusEl.textContent = "변경 중...";
+  try {
+    const res = await fetch("/admin/maintenance", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ on }),
+    });
+    if (!res.ok) throw new Error("failed");
+    renderMaintenanceStatus(on);
+  } catch (err) {
+    maintenanceStatusEl.textContent = "변경하지 못했습니다.";
+    maintenanceToggle.checked = !on;
+  }
+});
+
+loadMaintenanceStatus();
 
 PRESETS.forEach(p => {
   const b = document.createElement("button");
@@ -934,6 +982,29 @@ function checkAuth(req: Request): boolean {
   }
 }
 
+// 점검 모드: 켜져 있으면 나이트봇이 호출하는 메인 API가 실제 스택 데이터 대신
+// 고정된 점검 안내 문구만 응답합니다. (Admin/Monitor/History 페이지는 그대로 동작)
+const MAINTENANCE_KEY = "system_maintenance";
+const MAINTENANCE_MESSAGE = "⚙ 점검 중입니다. 잠시 후 다시 시도해주세요.";
+
+async function getMaintenanceMode(
+  blob: { getJSON: (k: string) => Promise<unknown> },
+): Promise<boolean> {
+  try {
+    const v = await blob.getJSON(MAINTENANCE_KEY) as { on?: boolean } | null;
+    return !!v?.on;
+  } catch {
+    return false;
+  }
+}
+
+async function setMaintenanceMode(
+  blob: { setJSON: (k: string, v: unknown) => Promise<void> },
+  on: boolean,
+): Promise<void> {
+  await blob.setJSON(MAINTENANCE_KEY, { on });
+}
+
 function unauthorizedResponse(): Response {
   return new Response("인증이 필요합니다.", {
     status: 401,
@@ -982,6 +1053,31 @@ export default async function (req: Request): Promise<Response> {
     });
   }
 
+  // ── 점검 모드 상태 조회 API (관리자 전용) ──────────────────
+  if (url.pathname === "/admin/maintenance-status") {
+    if (!checkAuth(req)) return unauthorizedResponse();
+    const on = await getMaintenanceMode(blob);
+    return new Response(JSON.stringify({ on }), {
+      headers: { "content-type": "application/json; charset=utf-8" },
+    });
+  }
+
+  // ── 점검 모드 켜기/끄기 API (관리자 전용) ──────────────────
+  if (url.pathname === "/admin/maintenance" && req.method === "POST") {
+    if (!checkAuth(req)) return unauthorizedResponse();
+    let body: { on?: boolean } = {};
+    try {
+      body = await req.json();
+    } catch {
+      body = {};
+    }
+    const on = body.on === true;
+    await setMaintenanceMode(blob, on);
+    return new Response(JSON.stringify({ on }), {
+      headers: { "content-type": "application/json; charset=utf-8" },
+    });
+  }
+
   // ── 기록(히스토리) 조회 API: ?ch=채널&history=1 → JSON 배열 ──────────────────
   if (url.searchParams.get("history") === "1") {
     const historyChannel = (url.searchParams.get("ch") || "default").trim();
@@ -994,6 +1090,14 @@ export default async function (req: Request): Promise<Response> {
     }
     return new Response(JSON.stringify(history), {
       headers: { "content-type": "application/json; charset=utf-8" },
+    });
+  }
+
+  // ── 점검 모드일 때는 나이트봇으로 나가는 응답을 안내 문구로 대체하고,
+  //    스택 조회/수정을 하지 않습니다. ──────────────────────────────
+  if (await getMaintenanceMode(blob)) {
+    return new Response(MAINTENANCE_MESSAGE, {
+      headers: { "content-type": "text/plain; charset=utf-8" },
     });
   }
 
