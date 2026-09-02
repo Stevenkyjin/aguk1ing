@@ -1,4 +1,4 @@
-//Update. 2026-09-02. ver. 0.0.4.
+//Update. 2026-09-02. ver. 0.0.5. (화이트/블루 라이트 테마 적용)
 /**
  * 사용법 (배포 후 나이트봇 명령어):
  * !스택 $(urlfetch https://aguking-stack.val.run/?ch=$(eval encodeURIComponent("$(channel)"))&q=$(querystring))
@@ -14,6 +14,11 @@
  *   !스택 초기화             -> 해당 채널의 스택 초기화
  *
  * 채널(ch)별로 따로 저장되므로 여러 방송 채널에서 같이 써도 데이터가 섞이지 않습니다.
+ *
+ * ── 이번 업데이트 ──────────────────────────────────────────
+ * 디자인을 다크 그린 톤에서 화이트/블루 톤 라이트 테마로 변경했습니다.
+ * (Monitor / Admin / History 3개 페이지 모두 동일하게 적용)
+ * 로직/기능은 변경 사항 없음 (색상 관련 CSS만 수정).
  */
 
 const EMOJI_MAP: Record<string, string> = {
@@ -63,14 +68,14 @@ const MONITOR_HTML = `<!DOCTYPE html>
 <title>Stack Monitoring</title>
 <style>
   :root {
-    --bg: #0e1210;
-    --panel: #161c19;
-    --line: #2a332e;
-    --text: #e7ede9;
-    --dim: #7d8e85;
-    --accent: #5fd38d;
-    
-    --warn: #e0a94f;
+    --bg: #f5f8fc;
+    --panel: #ffffff;
+    --line: #dde6f0;
+    --text: #1c2733;
+    --dim: #7891a8;
+    --accent: #3b82f6;
+    --input-bg: #eef3f9;
+    --warn: #f0a02a;
   }
   * { box-sizing: border-box; }
   body {
@@ -90,6 +95,7 @@ const MONITOR_HTML = `<!DOCTYPE html>
     font-size: 12px; color: var(--dim); text-decoration: none;
     border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px;
     display: inline-flex; align-items: center; gap: 4px;
+    background: var(--panel);
   }
   .admin-link:hover { color: var(--text); border-color: var(--accent); }
 
@@ -99,6 +105,7 @@ const MONITOR_HTML = `<!DOCTYPE html>
     border-radius: 10px;
     padding: 16px;
     margin-bottom: 14px;
+    box-shadow: 0 1px 2px rgba(59, 130, 246, 0.06);
   }
 
   label { display: block; font-size: 12px; color: var(--dim); margin-bottom: 6px; }
@@ -107,7 +114,7 @@ const MONITOR_HTML = `<!DOCTYPE html>
   input[type="text"] {
     flex: 1;
     min-width: 0;
-    background: #0b0f0d;
+    background: var(--input-bg);
     border: 1px solid var(--line);
     border-radius: 6px;
     color: var(--text);
@@ -119,7 +126,7 @@ const MONITOR_HTML = `<!DOCTYPE html>
 
   button {
     background: var(--accent);
-    color: #08130d;
+    color: #ffffff;
     border: none;
     border-radius: 6px;
     padding: 9px 14px;
@@ -140,7 +147,7 @@ const MONITOR_HTML = `<!DOCTYPE html>
 
   .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
   .preset {
-    background: transparent;
+    background: var(--panel);
     border: 1px solid var(--line);
     color: var(--dim);
     padding: 5px 10px;
@@ -156,14 +163,14 @@ const MONITOR_HTML = `<!DOCTYPE html>
   .auto input { accent-color: var(--accent); }
 
   .status { font-size: 12px; color: var(--dim); margin: 10px 0 4px; min-height: 16px; }
-  .status.err { color: #e07d6f; }
+  .status.err { color: #e0455a; }
 
   .items { display: flex; flex-direction: column; gap: 8px; }
   .item {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    background: #0b0f0d;
+    background: var(--input-bg);
     border: 1px solid var(--line);
     border-radius: 8px;
     padding: 10px 12px;
@@ -308,13 +315,14 @@ const ADMIN_HTML = `<!DOCTYPE html>
 <title>Stack Admin</title>
 <style>
   :root {
-    --bg: #0e1210;
-    --panel: #161c19;
-    --line: #2a332e;
-    --text: #e7ede9;
-    --dim: #7d8e85;
-    --accent: #5fd38d;
-    --danger: #e0736a;
+    --bg: #f5f8fc;
+    --panel: #ffffff;
+    --line: #dde6f0;
+    --text: #1c2733;
+    --dim: #7891a8;
+    --accent: #3b82f6;
+    --input-bg: #eef3f9;
+    --danger: #e0455a;
   }
   * { box-sizing: border-box; }
   body {
@@ -328,26 +336,26 @@ const ADMIN_HTML = `<!DOCTYPE html>
   .wrap { max-width: 560px; margin: 0 auto; }
   h1 { font-size: 15px; font-weight: 600; color: var(--dim); margin: 0 0 20px; }
   h1 span { color: var(--accent); }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 14px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 14px; box-shadow: 0 1px 2px rgba(59, 130, 246, 0.06); }
   label { display: block; font-size: 12px; color: var(--dim); margin-bottom: 6px; }
   .row { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
   input[type="text"], input[type="number"], select {
-    flex: 1; min-width: 0; background: #0b0f0d; border: 1px solid var(--line); border-radius: 6px;
+    flex: 1; min-width: 0; background: var(--input-bg); border: 1px solid var(--line); border-radius: 6px;
     color: var(--text); padding: 9px 10px; font-family: inherit; font-size: 16px;
   }
   input:focus, select:focus { outline: none; border-color: var(--accent); }
   button {
-    background: var(--accent); color: #08130d; border: none; border-radius: 6px;
+    background: var(--accent); color: #ffffff; border: none; border-radius: 6px;
     padding: 9px 14px; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
     min-height: 40px;
   }
   button:hover { filter: brightness(1.08); }
   button.ghost { background: transparent; color: var(--dim); border: 1px solid var(--line); font-weight: 500; }
   button.ghost:hover { color: var(--text); border-color: var(--accent); }
-  button.danger { background: var(--danger); color: #1a0805; }
+  button.danger { background: var(--danger); color: #ffffff; }
   button.small { padding: 5px 9px; font-size: 12px; min-height: 32px; }
   .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-  .preset { background: transparent; border: 1px solid var(--line); color: var(--dim); padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; min-height: 32px; }
+  .preset { background: var(--panel); border: 1px solid var(--line); color: var(--dim); padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; min-height: 32px; }
   .preset:hover { color: var(--text); border-color: var(--accent); }
   .preset.active { color: var(--accent); border-color: var(--accent); }
   .toolbar { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; flex-wrap: wrap; gap: 8px; }
@@ -356,7 +364,7 @@ const ADMIN_HTML = `<!DOCTYPE html>
   .status { font-size: 12px; color: var(--dim); margin: 10px 0 4px; min-height: 16px; }
   .status.err { color: var(--danger); }
   .items { display: flex; flex-direction: column; gap: 8px; }
-  .item { display: flex; align-items: center; justify-content: space-between; background: #0b0f0d; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; gap: 8px; flex-wrap: wrap; }
+  .item { display: flex; align-items: center; justify-content: space-between; background: var(--input-bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; gap: 8px; flex-wrap: wrap; }
   .item .name { font-size: 14px; flex: 1; word-break: break-word; min-width: 80px; }
   .item .count { font-size: 14px; font-weight: 700; color: var(--accent); min-width: 28px; text-align: right; }
   .item .btns { display: flex; gap: 4px; align-items: center; }
@@ -672,13 +680,14 @@ const HISTORY_HTML = `<!DOCTYPE html>
 <title>Stack History</title>
 <style>
   :root {
-    --bg: #0e1210;
-    --panel: #161c19;
-    --line: #2a332e;
-    --text: #e7ede9;
-    --dim: #7d8e85;
-    --accent: #5fd38d;
-    --warn: #e0a94f;
+    --bg: #f5f8fc;
+    --panel: #ffffff;
+    --line: #dde6f0;
+    --text: #1c2733;
+    --dim: #7891a8;
+    --accent: #3b82f6;
+    --input-bg: #eef3f9;
+    --warn: #f0a02a;
   }
   * { box-sizing: border-box; }
   body {
@@ -698,6 +707,7 @@ const HISTORY_HTML = `<!DOCTYPE html>
     font-size: 12px; color: var(--dim); text-decoration: none;
     border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px;
     display: inline-flex; align-items: center; gap: 4px;
+    background: var(--panel);
   }
   .admin-link:hover { color: var(--text); border-color: var(--accent); }
 
@@ -707,6 +717,7 @@ const HISTORY_HTML = `<!DOCTYPE html>
     border-radius: 10px;
     padding: 16px;
     margin-bottom: 14px;
+    box-shadow: 0 1px 2px rgba(59, 130, 246, 0.06);
   }
 
   label { display: block; font-size: 12px; color: var(--dim); margin-bottom: 6px; }
@@ -715,7 +726,7 @@ const HISTORY_HTML = `<!DOCTYPE html>
   input[type="text"] {
     flex: 1;
     min-width: 0;
-    background: #0b0f0d;
+    background: var(--input-bg);
     border: 1px solid var(--line);
     border-radius: 6px;
     color: var(--text);
@@ -727,7 +738,7 @@ const HISTORY_HTML = `<!DOCTYPE html>
 
   button {
     background: var(--accent);
-    color: #08130d;
+    color: #ffffff;
     border: none;
     border-radius: 6px;
     padding: 9px 14px;
@@ -748,7 +759,7 @@ const HISTORY_HTML = `<!DOCTYPE html>
 
   .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
   .preset {
-    background: transparent;
+    background: var(--panel);
     border: 1px solid var(--line);
     color: var(--dim);
     padding: 5px 10px;
@@ -764,14 +775,14 @@ const HISTORY_HTML = `<!DOCTYPE html>
   .auto input { accent-color: var(--accent); }
 
   .status { font-size: 12px; color: var(--dim); margin: 10px 0 4px; min-height: 16px; }
-  .status.err { color: #e07d6f; }
+  .status.err { color: #e0455a; }
 
   .log { display: flex; flex-direction: column; gap: 6px; }
   .entry {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    background: #0b0f0d;
+    background: var(--input-bg);
     border: 1px solid var(--line);
     border-radius: 8px;
     padding: 10px 12px;
@@ -783,8 +794,8 @@ const HISTORY_HTML = `<!DOCTYPE html>
   .entry .action { font-weight: 700; }
   .entry .action.add { color: var(--accent); }
   .entry .action.sub { color: var(--warn); }
-  .entry .action.del { color: #e07d6f; }
-  .entry .action.reset { color: #e07d6f; }
+  .entry .action.del { color: #e0455a; }
+  .entry .action.reset { color: #e0455a; }
   .entry .count { font-size: 12px; color: var(--dim); white-space: nowrap; }
 
   .empty {
