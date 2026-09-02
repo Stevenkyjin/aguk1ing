@@ -382,7 +382,7 @@ const ADMIN_HTML = `<!DOCTYPE html>
 
   <div class="panel">
     <label class="auto" style="margin-bottom:0;">
-      <input type="checkbox" id="maintenanceToggle"> 점검 모드 (나이트봇 응답 차단)
+      <input type="checkbox" id="maintenanceToggle"> Maintenance mode
     </label>
     <div class="status" id="maintenanceStatus">상태 확인 중...</div>
   </div>
@@ -450,7 +450,7 @@ const maintenanceStatusEl = document.getElementById("maintenanceStatus");
 
 function renderMaintenanceStatus(on) {
   maintenanceStatusEl.textContent = on
-    ? "🔧 점검 모드 켜짐 - 나이트봇 요청에는 점검 안내 문구만 응답합니다."
+    ? "🔧 ON - 나이트봇 요청에는 점검 안내 문구만 응답합니다."
     : "정상 작동 중입니다.";
 }
 
@@ -985,7 +985,7 @@ function checkAuth(req: Request): boolean {
 // 점검 모드: 켜져 있으면 나이트봇이 호출하는 메인 API가 실제 스택 데이터 대신
 // 고정된 점검 안내 문구만 응답합니다. (Admin/Monitor/History 페이지는 그대로 동작)
 const MAINTENANCE_KEY = "system_maintenance";
-const MAINTENANCE_MESSAGE = "⚙ 점검 중입니다. 잠시 후 다시 시도해주세요.";
+const MAINTENANCE_MESSAGE = "⚙ 스택명령어 점검중입니다.";
 
 async function getMaintenanceMode(
   blob: { getJSON: (k: string) => Promise<unknown> },
