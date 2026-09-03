@@ -1262,3 +1262,56 @@ function formatStack(stack: Record<string, number>): string {
   if (keys.length === 0) return "저장된 항목이 없습니다.";
   return keys.map((k) => `${label(k)} ${stack[k]}`).join(", ");
 }
+
+// ── YouTube Live 자동 초기화 설정 ──────────────────────────────
+const YOUTUBE_CHANNEL_ID = "UC1LiqB9tfyRge5fZ2-7BTVQ";
+const YOUTUBE_STACK_CHANNEL = "암본이수혁";
+const YOUTUBE_API_KEY = Deno.env.get("YOUTUBE_API_KEY") || "";
+const YOUTUBE_AUTO_RESET_KEY = "youtube_live_auto_reset";
+
+type YouTubeLiveState = {
+  videoId?: string;
+  wasLive?: boolean;
+};
+
+async function getYouTubeLiveVideoId(): Promise<string | null> {
+  if (!YOUTUBE_API_KEY) return null;
+
+  const youtubeUrl = new URL("https://www.googleapis.com/youtube/v3/search");
+  youtubeUrl.searchParams.set("part", "id");
+  youtubeUrl.searchParams.set("channelId", YOUTUBE_CHANNEL_ID);
+  youtubeUrl.searchParams.set("eventType", "live");
+  youtubeUrl.searchParams.set("type", "video");
+  youtubeUrl.searchParams.set("maxResults", "1");
+  youtubeUrl.searchParams.set("key", YOUTUBE_API_KEY);
+
+  try {
+    const response = await fetch(youtubeUrl);
+    if (!response.ok) return null;
+
+    const data = await response.json() as {
+      items?: Array<{ id?: { videoId?: string } }>;
+    };
+    return data.items?.[0]?.id?.videoId || null;
+  } catch {
+    return null;
+  }
+}
+
+async function getYouTubeLiveState(
+  blob: { getJSON: (key: string) => Promise<unknown> },
+): Promise<YouTubeLiveState> {
+  try {
+    return ((await blob.getJSON(YOUTUBE_AUTO_RESET_KEY)) as YouTubeLiveState) ||
+      {};
+  } catch {
+    return {};
+  }
+}
+
+async function setYouTubeLiveState(
+  blob: { setJSON: (key: string, value: unknown) => Promise<void> },
+  state: YouTubeLiveState,
+): Promise<void> {
+  await blob.setJSON(YOUTUBE_AUTO_RESET_KEY, state);
+}
