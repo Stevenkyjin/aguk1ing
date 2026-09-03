@@ -1,6 +1,7 @@
-// Update. 2026-09-03. ver. 0.0.7.
+// Update. 2026-09-03. ver. 0.0.8.
 // YouTube Live 자동 초기화 + 소수점 지원 + DOM 안전 처리
-// History 기본 채널 자동 선택 및 자동 조회
+// History / Monitor / Admin 기본 채널 자동 선택 및 자동 조회
+
 /**
  * 이번 업데이트:
  *
@@ -13,7 +14,11 @@
  * 7. Monitor의 preset DOM 처리 오류 수정
  * 8. History 기본 채널을 "암본이수혁aguking"으로 자동 선택
  * 9. History 접속 시 자동으로 기록 조회
- *
+ * 10. Admin 기본 채널을 "암본이수혁aguking"으로 자동 선택 및 조회
+ * 11. Monitor 기본 채널을 "암본이수혁aguking"으로 자동 선택 및 조회
+ */
+
+/**
  * 사용법 (배포 후 나이트봇 명령어):
  * !스택 $(urlfetch https://aguking-stack.val.run/?ch=$(eval encodeURIComponent("$(channel)"))&q=$(querystring))
  * Timer $(urlfetch https://aguking-stack.val.run/?ch=$(eval encodeURIComponent("$(channel)"))&q=)
@@ -334,6 +339,7 @@ const MONITOR_HTML = `<!DOCTYPE html>
       <input
         id="ch"
         type="text"
+        value="암본이수혁aguking"
         placeholder="ex) 런던보안관"
       >
       <button id="loadBtn">확인</button>
@@ -401,7 +407,6 @@ function setStatus(msg, isErr) {
   statusEl.className = "status" + (isErr ? " err" : "");
 }
 
-// 소수점까지 파싱
 function parseStackText(text) {
   const t = text.trim();
 
@@ -412,7 +417,6 @@ function parseStackText(text) {
   return t.split(",").map(chunk => {
     const c = chunk.trim();
 
-    // 정수 + 소수 모두 허용
     const m = c.match(/^(.*)\\s(-?\\d+(?:\\.\\d+)?)$/);
 
     if (!m) {
@@ -511,6 +515,12 @@ chInput.addEventListener("keydown", (e) => {
     load();
   }
 });
+
+// 기본 채널 자동 선택 및 즉시 조회
+if (PRESETS.length > 0) {
+  chInput.value = PRESETS[0].value;
+  load();
+}
 </script>
 
 </body>
@@ -831,7 +841,12 @@ const ADMIN_HTML = `<!DOCTYPE html>
     <label for="ch">채널</label>
 
     <div class="row">
-      <input id="ch" type="text" placeholder="ex) 런던보안관">
+      <input
+        id="ch"
+        type="text"
+        value="암본이수혁aguking"
+        placeholder="ex) 런던보안관"
+      >
       <button id="loadBtn">불러오기</button>
     </div>
 
@@ -1428,6 +1443,13 @@ chInput.addEventListener("keydown", (e) => {
     load();
   }
 });
+
+// 기본 채널 자동 선택 및 즉시 조회
+if (PRESETS.length > 0) {
+  chInput.value = PRESETS[0].value;
+  highlightPreset(chInput.value);
+  load();
+}
 </script>
 
 </body>
@@ -2827,9 +2849,10 @@ export default async function (
         responseText = `${label(item)} ${stack[item]}`;
       }
 
-      // ───────────────────────────────────────
-      // 차감 / 빼기
-      // ───────────────────────────────────────
+    // ───────────────────────────────────────
+    // 차감 / 빼기
+    // ───────────────────────────────────────
+
     } else if (
       command === "차감" ||
       command === "빼기"
@@ -2907,9 +2930,10 @@ export default async function (
         }
       }
 
-      // ───────────────────────────────────────
-      // 삭제
-      // ───────────────────────────────────────
+    // ───────────────────────────────────────
+    // 삭제
+    // ───────────────────────────────────────
+
     } else if (
       command === "삭제"
     ) {
@@ -2946,9 +2970,10 @@ export default async function (
         responseText = `${label(item)} 삭제했습니다.`;
       }
 
-      // ───────────────────────────────────────
-      // 초기화
-      // ───────────────────────────────────────
+    // ───────────────────────────────────────
+    // 초기화
+    // ───────────────────────────────────────
+
     } else if (
       command === "초기화"
     ) {
@@ -2966,9 +2991,10 @@ export default async function (
 
       responseText = "스택을 초기화했습니다.";
 
-      // ───────────────────────────────────────
-      // History 초기화
-      // ───────────────────────────────────────
+    // ───────────────────────────────────────
+    // History 초기화
+    // ───────────────────────────────────────
+
     } else if (
       command === "기록초기화"
     ) {
@@ -2978,9 +3004,10 @@ export default async function (
 
       responseText = "기록 (History) 을 초기화했습니다.";
 
-      // ───────────────────────────────────────
-      // 알 수 없는 명령
-      // ───────────────────────────────────────
+    // ───────────────────────────────────────
+    // 알 수 없는 명령
+    // ───────────────────────────────────────
+
     } else {
       responseText =
         "알 수 없는 명령입니다. (추가/차감/삭제/초기화/기록초기화 지원)";
