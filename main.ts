@@ -13,10 +13,10 @@
  * 5. parseStrictPositiveInt -> parseStrictPositiveNumber 로 이름 수정
  * 6. Monitor / Admin / History 에서 사용자 입력값을 innerHTML 로 직접 삽입하지 않도록 수정
  * 7. Monitor 의 preset DOM 처리 오류 수정
- * 8. History 기본 채널을 "암본이수혁 aguking"으로 자동 선택
+ * 8. History 기본 채널을 "암본이수혁aguking"으로 자동 선택
  * 9. History 접속 시 자동으로 기록 조회
- * 10. Admin 기본 채널을 "암본이수혁 aguking"으로 자동 선택 및 조회
- * 11. Monitor 기본 채널을 "암본이수혁 aguking"으로 자동 선택 및 조회
+ * 10. Admin 기본 채널을 "암본이수혁aguking"으로 자동 선택 및 조회
+ * 11. Monitor 기본 채널을 "암본이수혁aguking"으로 자동 선택 및 조회
  * 12. STACK_API_SECRET 인증 추가 (스택 변경 명령 인증)
  * 13. YOUTUBE_CHECK_SECRET fail-closed (미설정 시 500 반환)
  * 14. /admin/maintenance POST 에 Origin/Referer 검증 추가
@@ -53,7 +53,7 @@ const EMOJI_MAP: Record<string, string> = {
 
 // 채널 표시 이름 매핑
 const CHANNEL_NAME_MAP: Record<string, string> = {
-  "암본이수혁 aguking": "암본이수혁 aguking",
+  "암본이수혁aguking": "암본이수혁aguking",
 };
 
 // 자동 새로고침 주기 (ms)
@@ -343,7 +343,7 @@ const MONITOR_HTML = `<!DOCTYPE html>
       <input
         id="ch"
         type="text"
-        value="암본이수혁 aguking"
+        value="암본이수혁aguking"
         placeholder="ex) 런던보안관"
       >
       <button id="loadBtn">확인</button>
@@ -377,8 +377,8 @@ const API = "/";
 
 const PRESETS = [
   {
-    label: "암본이수혁 aguking",
-    value: "암본이수혁 aguking"
+    label: "암본이수혁aguking",
+    value: "암본이수혁aguking"
   },
 ];
 
@@ -848,7 +848,7 @@ const ADMIN_HTML = `<!DOCTYPE html>
       <input
         id="ch"
         type="text"
-        value="암본이수혁 aguking"
+        value="암본이수혁aguking"
         placeholder="ex) 런던보안관"
       >
       <button id="loadBtn">불러오기</button>
@@ -933,8 +933,8 @@ const API = "/";
 
 const PRESETS = [
   {
-    label: "암본이수혁 aguking",
-    value: "암본이수혁 aguking"
+    label: "암본이수혁aguking",
+    value: "암본이수혁aguking"
   },
 ];
 
@@ -1765,7 +1765,7 @@ const HISTORY_HTML = `<!DOCTYPE html>
       <input
         id="ch"
         type="text"
-        value="암본이수혁 aguking"
+        value="암본이수혁aguking"
         placeholder="ex) 런던보안관"
       >
       <button id="loadBtn">확인</button>
@@ -1801,8 +1801,8 @@ const API = "/";
 
 const PRESETS = [
   {
-    label: "암본이수혁 aguking",
-    value: "암본이수혁 aguking"
+    label: "암본이수혁aguking",
+    value: "암본이수혁aguking"
   },
 ];
 
@@ -2343,7 +2343,7 @@ function formatStack(
 
 const YOUTUBE_CHANNEL_ID = "UC1LiqB9tfyRge5fZ2-7BTVQ";
 
-const YOUTUBE_STACK_CHANNEL = "암본이수혁 aguking";
+const YOUTUBE_STACK_CHANNEL = "암본이수혁aguking";
 
 const YOUTUBE_API_KEY = Deno.env.get(
   "YOUTUBE_API_KEY",
