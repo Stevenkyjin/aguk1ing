@@ -1,6 +1,7 @@
-// Update. 2026-09-03. ver. 0.0.8.
+// Update. 2026-09-03. ver. 0.0.9-security.
 // YouTube Live 자동 초기화 + 소수점 지원 + DOM 안전 처리
 // History / Monitor / Admin 기본 채널 자동 선택 및 자동 조회
+// 보안 패치: STACK_API_SECRET 인증, YouTube fail-closed, Origin 검증
 
 /**
  * 이번 업데이트:
@@ -8,20 +9,23 @@
  * 1. setYouTubeLiveState() 중복 함수 제거
  * 2. /youtube-check 중복 로직 제거
  * 3. YouTube Live 자동 초기화를 KST 기준 "하루 첫 방송" 방식으로 통일
- * 4. Monitor에서 소수점 수량 표시 지원
+ * 4. Monitor 에서 소수점 수량 표시 지원
  * 5. parseStrictPositiveInt -> parseStrictPositiveNumber 로 이름 수정
- * 6. Monitor / Admin / History에서 사용자 입력값을 innerHTML로 직접 삽입하지 않도록 수정
- * 7. Monitor의 preset DOM 처리 오류 수정
- * 8. History 기본 채널을 "암본이수혁aguking"으로 자동 선택
+ * 6. Monitor / Admin / History 에서 사용자 입력값을 innerHTML 로 직접 삽입하지 않도록 수정
+ * 7. Monitor 의 preset DOM 처리 오류 수정
+ * 8. History 기본 채널을 "암본이수혁 aguking"으로 자동 선택
  * 9. History 접속 시 자동으로 기록 조회
- * 10. Admin 기본 채널을 "암본이수혁aguking"으로 자동 선택 및 조회
- * 11. Monitor 기본 채널을 "암본이수혁aguking"으로 자동 선택 및 조회
+ * 10. Admin 기본 채널을 "암본이수혁 aguking"으로 자동 선택 및 조회
+ * 11. Monitor 기본 채널을 "암본이수혁 aguking"으로 자동 선택 및 조회
+ * 12. STACK_API_SECRET 인증 추가 (스택 변경 명령 인증)
+ * 13. YOUTUBE_CHECK_SECRET fail-closed (미설정 시 500 반환)
+ * 14. /admin/maintenance POST 에 Origin/Referer 검증 추가
  */
 
 /**
  * 사용법 (배포 후 나이트봇 명령어):
- * !스택 $(urlfetch https://aguking-stack.val.run/?ch=$(eval encodeURIComponent("$(channel)"))&q=$(querystring))
- * Timer $(urlfetch https://aguking-stack.val.run/?ch=$(eval encodeURIComponent("$(channel)"))&q=)
+ * !스택 $(urlfetch https://aguking-stack.val.run/?ch=$(eval encodeURIComponent("$(channel)"))&q=$(querystring)&key=$(STACK_API_SECRET))
+ * Timer $(urlfetch https://aguking-stack.val.run/?ch=$(eval encodeURIComponent("$(channel)"))&q=&key=$(STACK_API_SECRET))
  *
  * 동작:
  *   !스택                    -> 저장된 항목 전체 조회
@@ -49,7 +53,7 @@ const EMOJI_MAP: Record<string, string> = {
 
 // 채널 표시 이름 매핑
 const CHANNEL_NAME_MAP: Record<string, string> = {
-  "암본이수혁aguking": "암본이수혁aguking",
+  "암본이수혁 aguking": "암본이수혁 aguking",
 };
 
 // 자동 새로고침 주기 (ms)
@@ -339,7 +343,7 @@ const MONITOR_HTML = `<!DOCTYPE html>
       <input
         id="ch"
         type="text"
-        value="암본이수혁aguking"
+        value="암본이수혁 aguking"
         placeholder="ex) 런던보안관"
       >
       <button id="loadBtn">확인</button>
@@ -373,8 +377,8 @@ const API = "/";
 
 const PRESETS = [
   {
-    label: "암본이수혁aguking",
-    value: "암본이수혁aguking"
+    label: "암본이수혁 aguking",
+    value: "암본이수혁 aguking"
   },
 ];
 
@@ -844,7 +848,7 @@ const ADMIN_HTML = `<!DOCTYPE html>
       <input
         id="ch"
         type="text"
-        value="암본이수혁aguking"
+        value="암본이수혁 aguking"
         placeholder="ex) 런던보안관"
       >
       <button id="loadBtn">불러오기</button>
@@ -929,8 +933,8 @@ const API = "/";
 
 const PRESETS = [
   {
-    label: "암본이수혁aguking",
-    value: "암본이수혁aguking"
+    label: "암본이수혁 aguking",
+    value: "암본이수혁 aguking"
   },
 ];
 
@@ -1761,7 +1765,7 @@ const HISTORY_HTML = `<!DOCTYPE html>
       <input
         id="ch"
         type="text"
-        value="암본이수혁aguking"
+        value="암본이수혁 aguking"
         placeholder="ex) 런던보안관"
       >
       <button id="loadBtn">확인</button>
@@ -1797,8 +1801,8 @@ const API = "/";
 
 const PRESETS = [
   {
-    label: "암본이수혁aguking",
-    value: "암본이수혁aguking"
+    label: "암본이수혁 aguking",
+    value: "암본이수혁 aguking"
   },
 ];
 
@@ -2131,6 +2135,29 @@ function checkAuth(req: Request): boolean {
 }
 
 // ─────────────────────────────────────────────
+// 스택 API 인증
+// ─────────────────────────────────────────────
+
+const STACK_API_SECRET = Deno.env.get("STACK_API_SECRET") || "";
+
+function checkStackApiKey(req: Request): boolean {
+  if (!STACK_API_SECRET) return false;
+
+  const url = new URL(req.url);
+  const queryKey = url.searchParams.get("key");
+  const headerKey = req.headers.get("x-stack-key");
+
+  return queryKey === STACK_API_SECRET || headerKey === STACK_API_SECRET;
+}
+
+function forbiddenResponse(): Response {
+  return new Response("권한이 없습니다.", {
+    status: 403,
+    headers: { "content-type": "text/plain; charset=utf-8" },
+  });
+}
+
+// ─────────────────────────────────────────────
 // Maintenance
 // ─────────────────────────────────────────────
 
@@ -2316,7 +2343,7 @@ function formatStack(
 
 const YOUTUBE_CHANNEL_ID = "UC1LiqB9tfyRge5fZ2-7BTVQ";
 
-const YOUTUBE_STACK_CHANNEL = "암본이수혁aguking";
+const YOUTUBE_STACK_CHANNEL = "암본이수혁 aguking";
 
 const YOUTUBE_API_KEY = Deno.env.get(
   "YOUTUBE_API_KEY",
@@ -2521,11 +2548,20 @@ export default async function (
       "YOUTUBE_CHECK_SECRET",
     ) || "";
 
+    if (!checkSecret) {
+      return new Response(
+        "YouTube check is disabled: missing YOUTUBE_CHECK_SECRET",
+        {
+          status: 500,
+          headers: {
+            "content-type": "text/plain; charset=utf-8",
+          },
+        },
+      );
+    }
+
     if (
-      checkSecret &&
-      url.searchParams.get(
-          "secret",
-        ) !== checkSecret
+      url.searchParams.get("secret") !== checkSecret
     ) {
       return new Response(
         "권한이 없습니다.",
@@ -2675,6 +2711,22 @@ export default async function (
       return unauthorizedResponse();
     }
 
+    const origin = req.headers.get("origin");
+    const referer = req.headers.get("referer");
+
+    const isSameOrigin = (value: string | null): boolean => {
+      if (!value) return false;
+      try {
+        return new URL(value).origin === url.origin;
+      } catch {
+        return false;
+      }
+    };
+
+    if (!isSameOrigin(origin) && !isSameOrigin(referer)) {
+      return new Response("Forbidden: cross-origin request", { status: 403 });
+    }
+
     let body: { on?: boolean } = {};
 
     try {
@@ -2762,15 +2814,21 @@ export default async function (
   // 기존 스택 API
   // ─────────────────────────────────────────
 
+  const requestedQuery = (
+    url.searchParams.get("q") ||
+    ""
+  ).trim();
+
+  if (requestedQuery && !checkStackApiKey(req)) {
+    return forbiddenResponse();
+  }
+
   const channel = (
     url.searchParams.get("ch") ||
     "default"
   ).trim();
 
-  const query = (
-    url.searchParams.get("q") ||
-    ""
-  ).trim();
+  const query = requestedQuery;
 
   const key = `stack_${channel}`;
 
@@ -2849,10 +2907,9 @@ export default async function (
         responseText = `${label(item)} ${stack[item]}`;
       }
 
-    // ───────────────────────────────────────
-    // 차감 / 빼기
-    // ───────────────────────────────────────
-
+      // ───────────────────────────────────────
+      // 차감 / 빼기
+      // ───────────────────────────────────────
     } else if (
       command === "차감" ||
       command === "빼기"
@@ -2930,10 +2987,9 @@ export default async function (
         }
       }
 
-    // ───────────────────────────────────────
-    // 삭제
-    // ───────────────────────────────────────
-
+      // ───────────────────────────────────────
+      // 삭제
+      // ───────────────────────────────────────
     } else if (
       command === "삭제"
     ) {
@@ -2970,10 +3026,9 @@ export default async function (
         responseText = `${label(item)} 삭제했습니다.`;
       }
 
-    // ───────────────────────────────────────
-    // 초기화
-    // ───────────────────────────────────────
-
+      // ───────────────────────────────────────
+      // 초기화
+      // ───────────────────────────────────────
     } else if (
       command === "초기화"
     ) {
@@ -2991,10 +3046,9 @@ export default async function (
 
       responseText = "스택을 초기화했습니다.";
 
-    // ───────────────────────────────────────
-    // History 초기화
-    // ───────────────────────────────────────
-
+      // ───────────────────────────────────────
+      // History 초기화
+      // ───────────────────────────────────────
     } else if (
       command === "기록초기화"
     ) {
@@ -3004,10 +3058,9 @@ export default async function (
 
       responseText = "기록 (History) 을 초기화했습니다.";
 
-    // ───────────────────────────────────────
-    // 알 수 없는 명령
-    // ───────────────────────────────────────
-
+      // ───────────────────────────────────────
+      // 알 수 없는 명령
+      // ───────────────────────────────────────
     } else {
       responseText =
         "알 수 없는 명령입니다. (추가/차감/삭제/초기화/기록초기화 지원)";
