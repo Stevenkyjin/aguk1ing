@@ -219,7 +219,7 @@ const MONITOR_HTML = `<!DOCTYPE html>
 
     <div class="toolbar">
       <label class="auto"><input type="checkbox" id="autoRefresh"> ${
-  AUTO_REFRESH_INTERVAL_MS / 15000
+  AUTO_REFRESH_INTERVAL_MS / 1000
 }초마다 자동 새로고침</label>
       <button class="ghost" id="refreshBtn">새로고침 (수동)</button>
     </div>
@@ -411,7 +411,7 @@ const ADMIN_HTML = `<!DOCTYPE html>
 
     <div class="toolbar">
       <label class="auto"><input type="checkbox" id="autoRefresh"> ${
-  AUTO_REFRESH_INTERVAL_MS / 15000
+  AUTO_REFRESH_INTERVAL_MS / 1000
 }초마다 자동 새로고침</label>
       <button class="ghost" id="refreshBtn">새로고침 (수동)</button>
     </div>
@@ -836,7 +836,7 @@ const HISTORY_HTML = `<!DOCTYPE html>
 
     <div class="toolbar">
       <label class="auto"><input type="checkbox" id="autoRefresh"> ${
-  AUTO_REFRESH_INTERVAL_MS / 15000
+  AUTO_REFRESH_INTERVAL_MS / 1000
 }초마다 자동 새로고침</label>
       <button class="ghost" id="refreshBtn">새로고침 (수동)</button>
     </div>
