@@ -1,6 +1,6 @@
-//Update. 2026-09-03. ver. 0.0.1. (소수점 숫자 지원 추가)
+//Update. 2026-09-03. ver. 0.0.5. (YouTube Live 자동 초기화 추가)
 /**
- * 이번 업데이트: !스택 추가/차감/Admin 페이지에서 소수점 숫자(예: 0.5, 1.5)를
+ * 이번 업데이트: !스택 추가/차감/Admin 페이지에서 소수점 숫자 (예: 0.5, 1.5) 를
  * 사용할 수 있도록 변경했습니다. (정수만 쓰던 기존 채널도 그대로 호환됩니다)
  *
  * 사용법 (배포 후 나이트봇 명령어):
@@ -16,12 +16,16 @@
  *   !스택 삭제 금연          -> "금연" 삭제
  *   !스택 초기화             -> 해당 채널의 스택 초기화
  *
- * 채널(ch)별로 따로 저장되므로 여러 방송 채널에서 같이 써도 데이터가 섞이지 않습니다.
+ * 채널 (ch) 별로 따로 저장되므로 여러 방송 채널에서 같이 써도 데이터가 섞이지 않습니다.
  *
  * ── 이번 업데이트 ──────────────────────────────────────────
  * 디자인을 다크 그린 톤에서 화이트/블루 톤 라이트 테마로 변경했습니다.
- * (Monitor / Admin / History 3개 페이지 모두 동일하게 적용)
- * 로직/기능은 변경 사항 없음 (색상 관련 CSS만 수정).
+ * (Monitor / Admin / History 3 개 페이지 모두 동일하게 적용)
+ * 로직/기능은 변경 사항 없음 (색상 관련 CSS 만 수정).
+ *
+ * ── ver. 0.0.2 ──────────────────────────────────────────
+ * YouTube Live 방송 시작 시 자동 초기화 기능 추가.
+ * 외부 Cron 이 1분마다 /youtube-check?secret=값 호출 필요.
  */
 
 const EMOJI_MAP: Record<string, string> = {
@@ -34,17 +38,17 @@ const EMOJI_MAP: Record<string, string> = {
   "무서움 지수": "👻",
 };
 
-// 채널 표시 이름 매핑: 왼쪽(ch 파라미터로 들어오는 실제 값) -> 오른쪽(화면에 보여줄 이름)
+// 채널 표시 이름 매핑: 왼쪽 (ch 파라미터로 들어오는 실제 값) -> 오른쪽 (화면에 보여줄 이름)
 // 새 채널을 추가하고 싶으면 이 객체에 한 줄씩 추가하면 됩니다.
 const CHANNEL_NAME_MAP: Record<string, string> = {
-  "암본이수혁": "암본이수혁aguking",
+  "암본이수혁aguking": "암본이수혁aguking",
 };
 
-// 자동 새로고침 주기(ms) - 공통 상수.
+// 자동 새로고침 주기 (ms) - 공통 상수.
 // 이 값 하나만 바꾸면 Monitor(/monitor), Admin(/admin), History(/history) 페이지의
-// 자동 새로고침 주기와 체크박스 라벨 문구("N초마다 자동 새로고침")가 전부 함께 바뀝니다.
-// 예) 60초로 바꾸려면 아래 값을 60000 으로 수정하세요.
-const AUTO_REFRESH_INTERVAL_MS = 60000;
+// 자동 새로고침 주기와 체크박스 라벨 문구 ("N 초마다 자동 새로고침") 가 전부 함께 바뀝니다.
+// 예) 60 초로 바꾸려면 아래 값을 60000 으로 수정하세요.
+const AUTO_REFRESH_INTERVAL_MS = 15000;
 
 function label(item: string): string {
   const emoji = EMOJI_MAP[item];
@@ -188,7 +192,6 @@ const MONITOR_HTML = `<!DOCTYPE html>
     font-size: 13px;
     padding: 28px 0;
   }
-
   .updated { text-align: right; font-size: 11px; color: var(--dim); margin-top: 10px; }
 
   @media (max-width: 380px) {
@@ -201,7 +204,7 @@ const MONITOR_HTML = `<!DOCTYPE html>
 <body>
 <div class="wrap">
   <div class="header">
-    <h1>Stack Monitoring <span>·</span> aguking-stack</h1>
+    <h1>Stack Monitoring <span> · </span> aguking-stack</h1>
     <a class="admin-link" href="/history">🕒 History</a>
     <a class="admin-link" href="/admin">⚙ Admin</a>
   </div>
@@ -209,16 +212,16 @@ const MONITOR_HTML = `<!DOCTYPE html>
   <div class="panel">
     <label for="ch">채널</label>
     <div class="row">
-      <input id="ch" type="text" placeholder="ex)런던보안관">
+      <input id="ch" type="text" placeholder="ex) 런던보안관">
       <button id="loadBtn">확인</button>
     </div>
     <div class="presets" id="presets"></div>
 
     <div class="toolbar">
       <label class="auto"><input type="checkbox" id="autoRefresh"> ${
-  AUTO_REFRESH_INTERVAL_MS / 1000
+  AUTO_REFRESH_INTERVAL_MS / 15000
 }초마다 자동 새로고침</label>
-      <button class="ghost" id="refreshBtn">새로고침(수동)</button>
+      <button class="ghost" id="refreshBtn">새로고침 (수동)</button>
     </div>
   </div>
 
@@ -389,7 +392,7 @@ const ADMIN_HTML = `<!DOCTYPE html>
 </head>
 <body>
 <div class="wrap">
-  <h1>Stack Admin <span>·</span> aguking-stack</h1>
+  <h1>Stack Admin <span> · </span> aguking-stack</h1>
 
   <div class="panel">
     <label class="auto" style="margin-bottom:0;">
@@ -401,16 +404,16 @@ const ADMIN_HTML = `<!DOCTYPE html>
   <div class="panel">
     <label for="ch">채널</label>
     <div class="row">
-      <input id="ch" type="text" placeholder="ex)런던보안관">
+      <input id="ch" type="text" placeholder="ex) 런던보안관">
       <button id="loadBtn">불러오기</button>
     </div>
     <div class="presets" id="presets"></div>
 
     <div class="toolbar">
       <label class="auto"><input type="checkbox" id="autoRefresh"> ${
-  AUTO_REFRESH_INTERVAL_MS / 1000
+  AUTO_REFRESH_INTERVAL_MS / 15000
 }초마다 자동 새로고침</label>
-      <button class="ghost" id="refreshBtn">새로고침(수동)</button>
+      <button class="ghost" id="refreshBtn">새로고침 (수동)</button>
     </div>
   </div>
 
@@ -435,8 +438,8 @@ const ADMIN_HTML = `<!DOCTYPE html>
     </div>
 
     <div class="footer-actions">
-      <button class="ghost danger" id="resetHistoryBtn">History Reset</button>
       <button class="ghost danger" id="resetBtn">Channel Reset</button>
+      <button class="ghost danger" id="resetHistoryBtn">History Reset</button>
     </div>
   </div>
 </div>
@@ -551,7 +554,7 @@ async function load() {
   }
 }
 
-// 양수(정수 또는 소수) 문자열인지 검사합니다. ("1", "1.5", "0.25" 등 허용 / 음수, 지수표기, 빈 문자열 등은 거부)
+// 양수 (정수 또는 소수) 문자열인지 검사합니다. ("1", "1.5", "0.25" 등 허용 / 음수, 지수표기, 빈 문자열 등은 거부)
 function parseStrictPositiveInt(raw) {
   const s = String(raw).trim();
   if (!/^\\d+(\\.\\d+)?$/.test(s)) return null;
@@ -583,12 +586,12 @@ function render(items) {
     const getStep = () => parseStrictPositiveInt(stepInput.value);
     row.querySelector('[data-act="plus"]').onclick = () => {
       const n = getStep();
-      if (n === null) { setStatus("숫자는 0보다 큰 값(소수 가능)만 입력할 수 있습니다.", true); return; }
+      if (n === null) { setStatus("숫자는 0 보다 큰 값 (소수 가능) 만 입력할 수 있습니다.", true); return; }
       runCommand("추가 " + it.rawName + " " + n);
     };
     row.querySelector('[data-act="minus"]').onclick = () => {
       const n = getStep();
-      if (n === null) { setStatus("숫자는 0보다 큰 값(소수 가능)만 입력할 수 있습니다.", true); return; }
+      if (n === null) { setStatus("숫자는 0 보다 큰 값 (소수 가능) 만 입력할 수 있습니다.", true); return; }
       runCommand("차감 " + it.rawName + " " + n);
     };
     row.querySelector('[data-act="del"]').onclick = () => {
@@ -633,7 +636,7 @@ function getNewAmount() {
   const raw = document.getElementById("newAmount").value;
   const n = parseStrictPositiveInt(raw);
   if (n === null) {
-    setStatus("숫자는 0보다 큰 값(소수 가능)만 입력할 수 있습니다.", true);
+    setStatus("숫자는 0 보다 큰 값 (소수 가능) 만 입력할 수 있습니다.", true);
     return null;
   }
   return n;
@@ -666,7 +669,7 @@ document.getElementById("resetBtn").onclick = () => {
 document.getElementById("resetHistoryBtn").onclick = () => {
   const ch = chInput.value.trim();
   if (!ch) { setStatus("채널을 입력해주세요.", true); return; }
-  if (confirm(ch + " 채널의 기록(History)을 모두 삭제할까요? 되돌릴 수 없습니다.")) {
+  if (confirm(ch + " 채널의 기록 (History) 을 모두 삭제할까요? 되돌릴 수 없습니다.")) {
     runCommand("기록초기화");
   }
 };
@@ -819,23 +822,23 @@ const HISTORY_HTML = `<!DOCTYPE html>
 <body>
 <div class="wrap">
   <div class="header">
-    <h1>Stack History <span>·</span> aguking-stack</h1>
+    <h1>Stack History <span> · </span> aguking-stack</h1>
     <a class="admin-link" href="/monitor">📊 Monitor</a>
   </div>
 
   <div class="panel">
     <label for="ch">채널</label>
     <div class="row">
-      <input id="ch" type="text" placeholder="ex)런던보안관">
+      <input id="ch" type="text" placeholder="ex) 런던보안관">
       <button id="loadBtn">확인</button>
     </div>
     <div class="presets" id="presets"></div>
 
     <div class="toolbar">
       <label class="auto"><input type="checkbox" id="autoRefresh"> ${
-  AUTO_REFRESH_INTERVAL_MS / 1000
+  AUTO_REFRESH_INTERVAL_MS / 15000
 }초마다 자동 새로고침</label>
-      <button class="ghost" id="refreshBtn">새로고침(수동)</button>
+      <button class="ghost" id="refreshBtn">새로고침 (수동)</button>
     </div>
   </div>
 
@@ -935,19 +938,19 @@ chInput.addEventListener("keydown", (e) => { if (e.key === "Enter") load(); });
 
 // 관리자 인증: 계정별 비밀번호 지원
 //
-// Val Town → Env vars에 아래처럼 한 개만 추가합니다.
+// Val Town → Env vars 에 아래처럼 한 개만 추가합니다.
 //
 // Name:  ADMIN_ACCOUNTS
-// Value: admin1:비밀번호1,manager1:비밀번호2,mod_kim:비밀번호3
+// Value: admin1: 비밀번호 1,manager1: 비밀번호 2,mod_kim: 비밀번호 3
 //
 // 주의:
-// - 계정과 비밀번호 사이는 콜론(:)으로 구분합니다.
-// - 계정 묶음 사이는 쉼표(,)로 구분합니다.
-// - 아이디/비밀번호에는 쉼표(,)와 콜론(:)을 사용하지 마세요.
+// - 계정과 비밀번호 사이는 콜론 (:) 으로 구분합니다.
+// - 계정 묶음 사이는 쉼표 (,) 로 구분합니다.
+// - 아이디/비밀번호에는 쉼표 (,) 와 콜론 (:) 을 사용하지 마세요.
 function checkAuth(req: Request): boolean {
   const rawAccounts = Deno.env.get("ADMIN_ACCOUNTS") || "";
 
-  // "아이디:비밀번호,아이디:비밀번호"를 Map으로 변환
+  // "아이디:비밀번호,아이디:비밀번호" 를 Map 으로 변환
   const accounts = new Map<string, string>();
 
   for (const entry of rawAccounts.split(",")) {
@@ -996,7 +999,7 @@ function checkAuth(req: Request): boolean {
   }
 }
 
-// 점검 모드: 켜져 있으면 나이트봇이 호출하는 메인 API가 실제 스택 데이터 대신
+// 점검 모드: 켜져 있으면 나이트봇이 호출하는 메인 API 가 실제 스택 데이터 대신
 // 고정된 점검 안내 문구만 응답합니다. (Admin/Monitor/History 페이지는 그대로 동작)
 const MAINTENANCE_KEY = "system_maintenance";
 const MAINTENANCE_MESSAGE = "⚙ 스택명령어 점검중입니다.";
@@ -1029,22 +1032,115 @@ function unauthorizedResponse(): Response {
   });
 }
 
-// 소수점 오차(예: 0.1 + 0.2 = 0.30000000000000004)를 방지하기 위해
-// 계산 후 소수점 6자리로 반올림합니다.
+// 소수점 오차 (예: 0.1 + 0.2 = 0.30000000000000004) 를 방지하기 위해
+// 계산 후 소수점 6 자리로 반올림합니다.
 function roundAmount(n: number): number {
   return Math.round(n * 1e6) / 1e6;
 }
 
 // "추가 오늘의 재미 1" 처럼 항목 이름에 공백이 들어가도 되도록,
-// 맨 뒤 토큰이 숫자(정수 또는 소수)면 수량으로, 나머지는 전부 항목 이름으로 합칩니다.
+// 맨 뒤 토큰이 숫자 (정수 또는 소수) 면 수량으로, 나머지는 전부 항목 이름으로 합칩니다.
 function splitItemAndAmount(rest: string[]): { item: string; amount: number } {
-  if (rest.length > 1 && /^-?\d+(\.\d+)?$/.test(rest[rest.length - 1])) {
+  if (rest.length > 1 && /^-?\\d+(\\.\\d+)?$/.test(rest[rest.length - 1])) {
     return {
       item: rest.slice(0, -1).join(" "),
       amount: roundAmount(parseFloat(rest[rest.length - 1])),
     };
   }
   return { item: rest.join(" "), amount: 1 };
+}
+
+// 기록 (히스토리) 항목 최대 보관 개수 (채널당)
+const MAX_HISTORY_ENTRIES = 200;
+
+interface HistoryEntry {
+  time: string; // ISO timestamp
+  action: "추가" | "차감" | "삭제" | "초기화";
+  item?: string;
+  amount?: number;
+  count?: number;
+}
+
+async function appendHistory(
+  blob: {
+    getJSON: (k: string) => Promise<unknown>;
+    setJSON: (k: string, v: unknown) => Promise<void>;
+  },
+  channel: string,
+  entry: HistoryEntry,
+): Promise<void> {
+  const key = `history_${channel}`;
+  let history: HistoryEntry[] = [];
+  try {
+    const existing = await blob.getJSON(key);
+    if (Array.isArray(existing)) history = existing as HistoryEntry[];
+  } catch {
+    history = [];
+  }
+  history.push(entry);
+  if (history.length > MAX_HISTORY_ENTRIES) {
+    history = history.slice(history.length - MAX_HISTORY_ENTRIES);
+  }
+  await blob.setJSON(key, history);
+}
+
+function formatStack(stack: Record<string, number>): string {
+  const keys = Object.keys(stack);
+  if (keys.length === 0) return "저장된 항목이 없습니다.";
+  return keys.map((k) => `${label(k)} ${stack[k]}`).join(", ");
+}
+
+// ── YouTube Live 자동 초기화 설정 ──────────────────────────────
+const YOUTUBE_CHANNEL_ID = "UC1LiqB9tfyRge5fZ2-7BTVQ";
+const YOUTUBE_STACK_CHANNEL = "암본이수혁aguking";
+const YOUTUBE_API_KEY = Deno.env.get("YOUTUBE_API_KEY") || "";
+const YOUTUBE_AUTO_RESET_KEY = "youtube_live_auto_reset";
+
+type YouTubeLiveState = {
+  videoId?: string;
+  wasLive?: boolean;
+};
+
+async function getYouTubeLiveVideoId(): Promise<string | null> {
+  if (!YOUTUBE_API_KEY) return null;
+
+  const youtubeUrl = new URL("https://www.googleapis.com/youtube/v3/search");
+  youtubeUrl.searchParams.set("part", "id");
+  youtubeUrl.searchParams.set("channelId", YOUTUBE_CHANNEL_ID);
+  youtubeUrl.searchParams.set("eventType", "live");
+  youtubeUrl.searchParams.set("type", "video");
+  youtubeUrl.searchParams.set("maxResults", "1");
+  youtubeUrl.searchParams.set("key", YOUTUBE_API_KEY);
+
+  try {
+    const response = await fetch(youtubeUrl);
+    if (!response.ok) return null;
+
+    const data = await response.json() as {
+      items?: Array<{ id?: { videoId?: string } }>;
+    };
+    return data.items?.[0]?.id?.videoId || null;
+  } catch {
+    return null;
+  }
+}
+
+async function getYouTubeLiveState(
+  blob: { getJSON: (key: string) => Promise<unknown> },
+): Promise<YouTubeLiveState> {
+  try {
+    return ((await blob.getJSON(YOUTUBE_AUTO_RESET_KEY)) as YouTubeLiveState) ||
+      {};
+  } catch {
+    return {};
+  }
+}
+
+async function setYouTubeLiveState(
+  blob: { setJSON: (key: string, value: unknown) => Promise<void> },
+  state: YouTubeLiveState,
+): Promise<void> {
+  await blob.setJSON(YOUTUBE_AUTO_RESET_KEY, state);
 }
 
 export default async function (req: Request): Promise<Response> {
@@ -1066,11 +1162,90 @@ export default async function (req: Request): Promise<Response> {
     });
   }
 
-  // ── 기록(히스토리) 페이지: 언제 무엇이 추가/차감/삭제됐는지 로그 ──────────────────
+  // ── 기록 (히스토리) 페이지: 언제 무엇이 추가/차감/삭제됐는지 로그 ──────────────────
   if (url.pathname === "/history") {
     return new Response(HISTORY_HTML, {
       headers: { "content-type": "text/html; charset=utf-8" },
     });
+  }
+
+  // ── YouTube Live 상태 확인 및 자동 초기화 API ──────────────────
+  // 외부 Cron 이 1 분마다 호출:
+  // https://aguking-stack.val.run/youtube-check?secret=설정한값
+  if (url.pathname === "/youtube-check") {
+    const checkSecret = Deno.env.get("YOUTUBE_CHECK_SECRET") || "";
+
+    // YOUTUBE_CHECK_SECRET 이 설정된 경우에만 secret 검증
+    if (checkSecret && url.searchParams.get("secret") !== checkSecret) {
+      return new Response("권한이 없습니다.", {
+        status: 403,
+        headers: { "content-type": "text/plain; charset=utf-8" },
+      });
+    }
+
+    if (!YOUTUBE_API_KEY) {
+      return new Response(
+        JSON.stringify({
+          ok: false,
+          error: "YOUTUBE_API_KEY 환경변수가 설정되지 않았습니다.",
+        }),
+        {
+          status: 500,
+          headers: { "content-type": "application/json; charset=utf-8" },
+        },
+      );
+    }
+
+    const liveVideoId = await getYouTubeLiveVideoId();
+    const previous = await getYouTubeLiveState(blob);
+
+    // 라이브가 아닌 경우: 다음 라이브 시작 때 초기화할 수 있도록 상태 변경
+    if (!liveVideoId) {
+      await setYouTubeLiveState(blob, { wasLive: false });
+
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          live: false,
+          reset: false,
+          channel: YOUTUBE_STACK_CHANNEL,
+        }),
+        {
+          headers: { "content-type": "application/json; charset=utf-8" },
+        },
+      );
+    }
+
+    // 오프라인 → 라이브 전환 또는 새 라이브 영상일 때 한 번만 초기화
+    const shouldReset = !previous.wasLive || previous.videoId !== liveVideoId;
+
+    if (shouldReset) {
+      await blob.delete(`stack_${YOUTUBE_STACK_CHANNEL}`);
+
+      await appendHistory(blob, YOUTUBE_STACK_CHANNEL, {
+        time: new Date().toISOString(),
+        action: "초기화",
+      });
+    }
+
+    // 같은 라이브에서 반복 초기화되지 않도록 방송 ID 저장
+    await setYouTubeLiveState(blob, {
+      videoId: liveVideoId,
+      wasLive: true,
+    });
+
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        live: true,
+        reset: shouldReset,
+        videoId: liveVideoId,
+        channel: YOUTUBE_STACK_CHANNEL,
+      }),
+      {
+        headers: { "content-type": "application/json; charset=utf-8" },
+      },
+    );
   }
 
   // ── 점검 모드 상태 조회 API (관리자 전용) ──────────────────
@@ -1098,7 +1273,7 @@ export default async function (req: Request): Promise<Response> {
     });
   }
 
-  // ── 기록(히스토리) 조회 API: ?ch=채널&history=1 → JSON 배열 ──────────────────
+  // ── 기록 (히스토리) 조회 API: ?ch=채널&history=1 → JSON 배열 ──────────────────
   if (url.searchParams.get("history") === "1") {
     const historyChannel = (url.searchParams.get("ch") || "default").trim();
     let history: HistoryEntry[] = [];
@@ -1136,12 +1311,13 @@ export default async function (req: Request): Promise<Response> {
   if (query === "") {
     responseText = formatStack(stack);
   } else {
-    const parts = query.split(/\s+/);
+    const parts = query.split(/\\s+/);
     const command = parts[0];
     if (command === "추가") {
       const { item, amount } = splitItemAndAmount(parts.slice(1));
       if (!item) {
-        responseText = "사용법 : !스택 추가 [항목] [숫자(생략가능, 소수 가능)]";
+        responseText =
+          "사용법 : !스택 추가 [항목] [숫자 (생략가능, 소수 가능)]";
       } else {
         stack[item] = roundAmount((stack[item] || 0) + amount);
         await blob.setJSON(key, stack);
@@ -1158,7 +1334,7 @@ export default async function (req: Request): Promise<Response> {
       const { item, amount } = splitItemAndAmount(parts.slice(1));
       if (!item) {
         responseText =
-          "사용법 : !스택 차감(빼기) [항목] [숫자(생략가능, 소수 가능)]";
+          "사용법 : !스택 차감 (빼기) [항목] [숫자 (생략가능, 소수 가능)]";
       } else if (!(item in stack)) {
         responseText = `${label(item)} 항목이 없습니다.`;
       } else {
@@ -1210,9 +1386,9 @@ export default async function (req: Request): Promise<Response> {
       });
       responseText = "스택을 초기화했습니다.";
     } else if (command === "기록초기화") {
-      // 스택(항목/수량) 자체는 건드리지 않고, 히스토리 로그만 비웁니다.
+      // 스택 (항목/수량) 자체는 건드리지 않고, 히스토리 로그만 비웁니다.
       await blob.delete(`history_${channel}`);
-      responseText = "기록(History)을 초기화했습니다.";
+      responseText = "기록 (History) 을 초기화했습니다.";
     } else {
       responseText =
         "알 수 없는 명령입니다. (추가/차감/삭제/초기화/기록초기화 지원)";
@@ -1221,97 +1397,4 @@ export default async function (req: Request): Promise<Response> {
   return new Response(responseText, {
     headers: { "content-type": "text/plain; charset=utf-8" },
   });
-}
-
-// 기록(히스토리) 항목 최대 보관 개수 (채널당)
-const MAX_HISTORY_ENTRIES = 200;
-
-interface HistoryEntry {
-  time: string; // ISO timestamp
-  action: "추가" | "차감" | "삭제" | "초기화";
-  item?: string;
-  amount?: number;
-  count?: number;
-}
-
-async function appendHistory(
-  blob: {
-    getJSON: (k: string) => Promise<unknown>;
-    setJSON: (k: string, v: unknown) => Promise<void>;
-  },
-  channel: string,
-  entry: HistoryEntry,
-): Promise<void> {
-  const key = `history_${channel}`;
-  let history: HistoryEntry[] = [];
-  try {
-    const existing = await blob.getJSON(key);
-    if (Array.isArray(existing)) history = existing as HistoryEntry[];
-  } catch {
-    history = [];
-  }
-  history.push(entry);
-  if (history.length > MAX_HISTORY_ENTRIES) {
-    history = history.slice(history.length - MAX_HISTORY_ENTRIES);
-  }
-  await blob.setJSON(key, history);
-}
-
-function formatStack(stack: Record<string, number>): string {
-  const keys = Object.keys(stack);
-  if (keys.length === 0) return "저장된 항목이 없습니다.";
-  return keys.map((k) => `${label(k)} ${stack[k]}`).join(", ");
-}
-
-// ── YouTube Live 자동 초기화 설정 ──────────────────────────────
-const YOUTUBE_CHANNEL_ID = "UC1LiqB9tfyRge5fZ2-7BTVQ";
-const YOUTUBE_STACK_CHANNEL = "암본이수혁";
-const YOUTUBE_API_KEY = Deno.env.get("YOUTUBE_API_KEY") || "";
-const YOUTUBE_AUTO_RESET_KEY = "youtube_live_auto_reset";
-
-type YouTubeLiveState = {
-  videoId?: string;
-  wasLive?: boolean;
-};
-
-async function getYouTubeLiveVideoId(): Promise<string | null> {
-  if (!YOUTUBE_API_KEY) return null;
-
-  const youtubeUrl = new URL("https://www.googleapis.com/youtube/v3/search");
-  youtubeUrl.searchParams.set("part", "id");
-  youtubeUrl.searchParams.set("channelId", YOUTUBE_CHANNEL_ID);
-  youtubeUrl.searchParams.set("eventType", "live");
-  youtubeUrl.searchParams.set("type", "video");
-  youtubeUrl.searchParams.set("maxResults", "1");
-  youtubeUrl.searchParams.set("key", YOUTUBE_API_KEY);
-
-  try {
-    const response = await fetch(youtubeUrl);
-    if (!response.ok) return null;
-
-    const data = await response.json() as {
-      items?: Array<{ id?: { videoId?: string } }>;
-    };
-    return data.items?.[0]?.id?.videoId || null;
-  } catch {
-    return null;
-  }
-}
-
-async function getYouTubeLiveState(
-  blob: { getJSON: (key: string) => Promise<unknown> },
-): Promise<YouTubeLiveState> {
-  try {
-    return ((await blob.getJSON(YOUTUBE_AUTO_RESET_KEY)) as YouTubeLiveState) ||
-      {};
-  } catch {
-    return {};
-  }
-}
-
-async function setYouTubeLiveState(
-  blob: { setJSON: (key: string, value: unknown) => Promise<void> },
-  state: YouTubeLiveState,
-): Promise<void> {
-  await blob.setJSON(YOUTUBE_AUTO_RESET_KEY, state);
 }
