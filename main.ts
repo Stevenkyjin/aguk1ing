@@ -1,5 +1,6 @@
-// Update. 2026-09-03. ver. 0.0.6.
+// Update. 2026-09-03. ver. 0.0.7.
 // YouTube Live 자동 초기화 + 소수점 지원 + DOM 안전 처리
+// History 기본 채널 자동 선택 및 자동 조회
 /**
  * 이번 업데이트:
  *
@@ -9,6 +10,9 @@
  * 4. Monitor에서 소수점 수량 표시 지원
  * 5. parseStrictPositiveInt -> parseStrictPositiveNumber 로 이름 수정
  * 6. Monitor / Admin / History에서 사용자 입력값을 innerHTML로 직접 삽입하지 않도록 수정
+ * 7. Monitor의 preset DOM 처리 오류 수정
+ * 8. History 기본 채널을 "암본이수혁aguking"으로 자동 선택
+ * 9. History 접속 시 자동으로 기록 조회
  *
  * 사용법 (배포 후 나이트봇 명령어):
  * !스택 $(urlfetch https://aguking-stack.val.run/?ch=$(eval encodeURIComponent("$(channel)"))&q=$(querystring))
@@ -327,7 +331,11 @@ const MONITOR_HTML = `<!DOCTYPE html>
     <label for="ch">채널</label>
 
     <div class="row">
-      <input id="ch" type="text" placeholder="ex) 런던보안관">
+      <input
+        id="ch"
+        type="text"
+        placeholder="ex) 런던보안관"
+      >
       <button id="loadBtn">확인</button>
     </div>
 
@@ -369,10 +377,14 @@ const statusEl = document.getElementById("status");
 const resultPanel = document.getElementById("resultPanel");
 const itemsEl = document.getElementById("items");
 const updatedEl = document.getElementById("updated");
+const presetsEl = document.getElementById("presets");
+
 let timer = null;
 
 PRESETS.forEach(p => {
   const b = document.createElement("button");
+
+  b.type = "button";
   b.className = "preset";
   b.textContent = p.label;
 
@@ -443,7 +455,6 @@ async function load() {
 
     resultPanel.style.display = "block";
 
-    // 기존 DOM 삭제
     itemsEl.replaceChildren();
 
     if (items.length === 0) {
@@ -1095,9 +1106,6 @@ async function load() {
   }
 }
 
-// 양수 숫자 검사
-// "1", "1.5", "0.25" 허용
-// 음수, 지수표기, 빈 문자열 등은 거부
 function parseStrictPositiveNumber(raw) {
   const s = String(raw).trim();
 
@@ -1117,7 +1125,6 @@ function parseStrictPositiveNumber(raw) {
 function render(items) {
   resultPanel.style.display = "block";
 
-  // 기존 내용 모두 제거
   itemsEl.replaceChildren();
 
   if (items.length === 0) {
@@ -1135,21 +1142,17 @@ function render(items) {
     const row = document.createElement("div");
     row.className = "item";
 
-    // 항목명
     const nameEl = document.createElement("span");
     nameEl.className = "name";
     nameEl.textContent = it.name;
 
-    // 현재 수량
     const countEl = document.createElement("span");
     countEl.className = "count";
     countEl.textContent = it.count;
 
-    // 버튼 영역
     const btns = document.createElement("span");
     btns.className = "btns";
 
-    // 수량 입력
     const stepInput = document.createElement("input");
     stepInput.type = "number";
     stepInput.className = "step";
@@ -1158,19 +1161,16 @@ function render(items) {
     stepInput.min = "0.01";
     stepInput.inputMode = "decimal";
 
-    // 차감 버튼
     const minusBtn = document.createElement("button");
     minusBtn.className = "ghost small";
     minusBtn.dataset.act = "minus";
     minusBtn.textContent = "차감";
 
-    // 추가 버튼
     const plusBtn = document.createElement("button");
     plusBtn.className = "small";
     plusBtn.dataset.act = "plus";
     plusBtn.textContent = "추가";
 
-    // 삭제 버튼
     const delBtn = document.createElement("button");
     delBtn.className = "ghost danger small";
     delBtn.dataset.act = "del";
@@ -1736,7 +1736,12 @@ const HISTORY_HTML = `<!DOCTYPE html>
     <label for="ch">채널</label>
 
     <div class="row">
-      <input id="ch" type="text" placeholder="ex) 런던보안관">
+      <input
+        id="ch"
+        type="text"
+        value="암본이수혁aguking"
+        placeholder="ex) 런던보안관"
+      >
       <button id="loadBtn">확인</button>
     </div>
 
@@ -1756,7 +1761,7 @@ const HISTORY_HTML = `<!DOCTYPE html>
   </div>
 
   <div class="status" id="status">
-    채널을 선택하거나 입력한 뒤 확인을 눌러주세요.
+    기록을 불러오는 중...
   </div>
 
   <div class="panel" id="resultPanel" style="display:none;">
@@ -1808,6 +1813,7 @@ let timer = null;
 PRESETS.forEach(p => {
   const b = document.createElement("button");
 
+  b.type = "button";
   b.className = "preset";
   b.textContent = p.label;
 
@@ -1873,7 +1879,6 @@ async function load() {
 
     resultPanel.style.display = "block";
 
-    // 기존 로그 제거
     logEl.replaceChildren();
 
     if (!entries.length) {
@@ -1905,7 +1910,6 @@ async function load() {
 
           row.className = "entry";
 
-          // 시간
           const when =
             document.createElement("span");
 
@@ -1913,7 +1917,6 @@ async function load() {
           when.textContent =
             formatTime(e.time);
 
-          // 내용
           const what =
             document.createElement("span");
 
@@ -1956,7 +1959,6 @@ async function load() {
             }
           }
 
-          // 현재 수량
           const count =
             document.createElement("span");
 
@@ -2021,6 +2023,12 @@ chInput.addEventListener("keydown", (e) => {
     load();
   }
 });
+
+// 기본 채널 자동 선택 및 즉시 History 조회
+if (PRESETS.length > 0) {
+  chInput.value = PRESETS[0].value;
+  load();
+}
 </script>
 
 </body>
@@ -2029,19 +2037,6 @@ chInput.addEventListener("keydown", (e) => {
 // ─────────────────────────────────────────────
 // 관리자 인증
 // ─────────────────────────────────────────────
-//
-// Val Town → Env vars
-//
-// Name:
-// ADMIN_ACCOUNTS
-//
-// Value:
-// admin1:비밀번호1,manager1:비밀번호2,mod_kim:비밀번호3
-//
-// 아이디/비밀번호 사이: 콜론 (:)
-// 계정 사이: 쉼표 (,)
-//
-// 아이디/비밀번호에는 쉼표와 콜론을 사용하지 마세요.
 
 function checkAuth(req: Request): boolean {
   const rawAccounts = Deno.env.get("ADMIN_ACCOUNTS") || "";
@@ -2077,8 +2072,7 @@ function checkAuth(req: Request): boolean {
     return false;
   }
 
-  const authHeader = req.headers.get("authorization") ||
-    "";
+  const authHeader = req.headers.get("authorization") || "";
 
   if (!authHeader.startsWith("Basic ")) {
     return false;
@@ -2175,15 +2169,12 @@ function unauthorizedResponse(): Response {
 // 수량 처리
 // ─────────────────────────────────────────────
 
-// 소수점 오차 방지
 function roundAmount(n: number): number {
   return Math.round(
     n * 1e6,
   ) / 1e6;
 }
 
-// "추가 오늘의 재미 1.5"
-// 마지막 숫자를 수량으로 인식
 function splitItemAndAmount(
   rest: string[],
 ): {
@@ -2413,7 +2404,6 @@ async function getYouTubeLiveState(
   }
 }
 
-// 중복 제거: 이 함수는 하나만 존재합니다.
 async function setYouTubeLiveState(
   blob: {
     setJSON: (
@@ -2499,8 +2489,7 @@ export default async function (
 
   // ─────────────────────────────────────────
   // YouTube Live 자동 초기화
-  //
-  // KST 기준 하루 첫 방송에서만 초기화
+  // KST 기준 하루 첫 방송
   // ─────────────────────────────────────────
 
   if (
@@ -2510,7 +2499,6 @@ export default async function (
       "YOUTUBE_CHECK_SECRET",
     ) || "";
 
-    // secret 환경변수가 설정되어 있을 때만 검사
     if (
       checkSecret &&
       url.searchParams.get(
@@ -2545,19 +2533,11 @@ export default async function (
 
     const liveVideoId = await getYouTubeLiveVideoId();
 
-    const previous = await getYouTubeLiveState(blob);
+    const previous = await getYouTubeLiveState(
+      blob,
+    );
 
     const todayKst = getKstDateKey();
-
-    // ───────────────────────────────────────
-    // 현재 방송 중이 아닌 경우
-    //
-    // 중요:
-    // lastResetDate는 유지합니다.
-    //
-    // 따라서 같은 날 방송을 종료했다가
-    // 다시 켜더라도 재초기화되지 않습니다.
-    // ───────────────────────────────────────
 
     if (!liveVideoId) {
       await setYouTubeLiveState(
@@ -2585,23 +2565,14 @@ export default async function (
       );
     }
 
-    // ───────────────────────────────────────
-    // KST 기준 오늘 첫 라이브인지 확인
-    //
-    // 날짜가 다르면 초기화
-    // 같은 날짜면 초기화하지 않음
-    // ───────────────────────────────────────
-
     const shouldReset = previous.lastResetDate !==
       todayKst;
 
     if (shouldReset) {
-      // 해당 채널 스택 삭제
       await blob.delete(
         `stack_${YOUTUBE_STACK_CHANNEL}`,
       );
 
-      // History에는 자동 초기화 기록 남김
       await appendHistory(
         blob,
         YOUTUBE_STACK_CHANNEL,
@@ -2613,7 +2584,6 @@ export default async function (
       );
     }
 
-    // 현재 YouTube 상태 저장
     await setYouTubeLiveState(
       blob,
       {
@@ -2751,10 +2721,6 @@ export default async function (
 
   // ─────────────────────────────────────────
   // Maintenance mode
-  //
-  // Admin / Monitor / History 페이지는
-  // 위에서 이미 처리했기 때문에
-  // 이 부분은 메인 Nightbot API에만 적용
   // ─────────────────────────────────────────
 
   if (
@@ -2888,7 +2854,6 @@ export default async function (
             amount,
         );
 
-        // 0 이하가 되면 삭제
         if (
           stack[item] <= 0
         ) {
