@@ -1,5 +1,8 @@
-//Update. 2026-09-02. ver. 0.0.5. (화이트/블루 라이트 테마 적용)
+//Update. 2026-09-03. ver. 0.0.1. (소수점 숫자 지원 추가)
 /**
+ * 이번 업데이트: !스택 추가/차감/Admin 페이지에서 소수점 숫자(예: 0.5, 1.5)를
+ * 사용할 수 있도록 변경했습니다. (정수만 쓰던 기존 채널도 그대로 호환됩니다)
+ *
  * 사용법 (배포 후 나이트봇 명령어):
  * !스택 $(urlfetch https://aguking-stack.val.run/?ch=$(eval encodeURIComponent("$(channel)"))&q=$(querystring))
  * Timer $(urlfetch https://aguking-stack.val.run/?ch=$(eval encodeURIComponent("$(channel)"))&q=)
@@ -426,7 +429,7 @@ const ADMIN_HTML = `<!DOCTYPE html>
         <option value="__custom__">직접입력</option>
       </select>
       <input id="newItemCustom" type="text" placeholder="입력" style="display:none;">
-      <input id="newAmount" type="number" value="1" step="1" min="1" inputmode="numeric" pattern="[0-9]*">
+      <input id="newAmount" type="number" value="1" step="any" min="0.01" inputmode="decimal">
       <button class="ghost" id="subBtn">차감</button>
       <button id="addBtn">추가</button>
     </div>
@@ -517,7 +520,7 @@ function parseStackText(text) {
   if (t === "저장된 항목이 없습니다.") return [];
   return t.split(",").map(chunk => {
     const c = chunk.trim();
-    const m = c.match(/^(.*)\\s(-?\\d+)$/);
+    const m = c.match(/^(.*)\\s(-?\\d+(?:\\.\\d+)?)$/);
     if (!m) return { name: c, rawName: c, count: "" };
     const displayName = m[1].trim();
     return { name: displayName, rawName: stripEmoji(displayName), count: m[2] };
@@ -548,12 +551,12 @@ async function load() {
   }
 }
 
-// 순수 양의 정수 문자열인지 검사(소수점, 지수표기, 앞뒤 공백 포함 문자 등은 모두 거부)
+// 양수(정수 또는 소수) 문자열인지 검사합니다. ("1", "1.5", "0.25" 등 허용 / 음수, 지수표기, 빈 문자열 등은 거부)
 function parseStrictPositiveInt(raw) {
   const s = String(raw).trim();
-  if (!/^\\d+$/.test(s)) return null;
+  if (!/^\\d+(\\.\\d+)?$/.test(s)) return null;
   const n = Number(s);
-  if (!Number.isSafeInteger(n) || n <= 0) return null;
+  if (!Number.isFinite(n) || n <= 0) return null;
   return n;
 }
 
@@ -571,7 +574,7 @@ function render(items) {
       '<span class="name">' + it.name + '</span>' +
       '<span class="count">' + it.count + '</span>' +
       '<span class="btns">' +
-        '<input type="number" class="step" value="1" step="1" min="1" inputmode="numeric" pattern="[0-9]*">' +
+        '<input type="number" class="step" value="1" step="any" min="0.01" inputmode="decimal">' +
         '<button class="ghost small" data-act="minus">차감</button>' +
         '<button class="small" data-act="plus">추가</button>' +
         '<button class="ghost danger small" data-act="del">삭제</button>' +
@@ -580,12 +583,12 @@ function render(items) {
     const getStep = () => parseStrictPositiveInt(stepInput.value);
     row.querySelector('[data-act="plus"]').onclick = () => {
       const n = getStep();
-      if (n === null) { setStatus("숫자는 1 이상의 정수만 입력할 수 있습니다.", true); return; }
+      if (n === null) { setStatus("숫자는 0보다 큰 값(소수 가능)만 입력할 수 있습니다.", true); return; }
       runCommand("추가 " + it.rawName + " " + n);
     };
     row.querySelector('[data-act="minus"]').onclick = () => {
       const n = getStep();
-      if (n === null) { setStatus("숫자는 1 이상의 정수만 입력할 수 있습니다.", true); return; }
+      if (n === null) { setStatus("숫자는 0보다 큰 값(소수 가능)만 입력할 수 있습니다.", true); return; }
       runCommand("차감 " + it.rawName + " " + n);
     };
     row.querySelector('[data-act="del"]').onclick = () => {
@@ -630,7 +633,7 @@ function getNewAmount() {
   const raw = document.getElementById("newAmount").value;
   const n = parseStrictPositiveInt(raw);
   if (n === null) {
-    setStatus("숫자는 1 이상의 정수만 입력할 수 있습니다.", true);
+    setStatus("숫자는 0보다 큰 값(소수 가능)만 입력할 수 있습니다.", true);
     return null;
   }
   return n;
@@ -1026,13 +1029,19 @@ function unauthorizedResponse(): Response {
   });
 }
 
+// 소수점 오차(예: 0.1 + 0.2 = 0.30000000000000004)를 방지하기 위해
+// 계산 후 소수점 6자리로 반올림합니다.
+function roundAmount(n: number): number {
+  return Math.round(n * 1e6) / 1e6;
+}
+
 // "추가 오늘의 재미 1" 처럼 항목 이름에 공백이 들어가도 되도록,
-// 맨 뒤 토큰이 숫자면 수량으로, 나머지는 전부 항목 이름으로 합칩니다.
+// 맨 뒤 토큰이 숫자(정수 또는 소수)면 수량으로, 나머지는 전부 항목 이름으로 합칩니다.
 function splitItemAndAmount(rest: string[]): { item: string; amount: number } {
-  if (rest.length > 1 && /^-?\d+$/.test(rest[rest.length - 1])) {
+  if (rest.length > 1 && /^-?\d+(\.\d+)?$/.test(rest[rest.length - 1])) {
     return {
       item: rest.slice(0, -1).join(" "),
-      amount: parseInt(rest[rest.length - 1], 10),
+      amount: roundAmount(parseFloat(rest[rest.length - 1])),
     };
   }
   return { item: rest.join(" "), amount: 1 };
@@ -1132,9 +1141,9 @@ export default async function (req: Request): Promise<Response> {
     if (command === "추가") {
       const { item, amount } = splitItemAndAmount(parts.slice(1));
       if (!item) {
-        responseText = "사용법 : !스택 추가 [항목] [숫자(생략가능)]";
+        responseText = "사용법 : !스택 추가 [항목] [숫자(생략가능, 소수 가능)]";
       } else {
-        stack[item] = (stack[item] || 0) + amount;
+        stack[item] = roundAmount((stack[item] || 0) + amount);
         await blob.setJSON(key, stack);
         await appendHistory(blob, channel, {
           time: new Date().toISOString(),
@@ -1148,11 +1157,12 @@ export default async function (req: Request): Promise<Response> {
     } else if (command === "차감" || command === "빼기") {
       const { item, amount } = splitItemAndAmount(parts.slice(1));
       if (!item) {
-        responseText = "사용법 : !스택 차감(빼기) [항목] [숫자(생략가능)]";
+        responseText =
+          "사용법 : !스택 차감(빼기) [항목] [숫자(생략가능, 소수 가능)]";
       } else if (!(item in stack)) {
         responseText = `${label(item)} 항목이 없습니다.`;
       } else {
-        stack[item] -= amount;
+        stack[item] = roundAmount(stack[item] - amount);
         if (stack[item] <= 0) {
           delete stack[item];
           await blob.setJSON(key, stack);
