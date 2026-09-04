@@ -1,28 +1,5 @@
-// Update. 2026-09-05. ver. 2.3 - 전송 테스트
-//
-// 변경사항
-// 1. "암본이수혁 aguking" → "암본이수혁aguking" 통일
-// 2. 기존 데이터 자동 마이그레이션
-// 3. Admin 403 문제 수정 — credentials: "same-origin" 유지
-// 4. Admin API 오류 표시 개선
-// 5. 음수/0 수량 입력 방지
-// 6. Monitor / History / Admin / YouTube 자동 초기화 유지
-// 7. [수정] /monitor, /admin 에서 API 호출 경로 문제 해결 — window.location.origin 사용
-// 8. [수정] 채널명 검증 강화 — 빈 문자열, 100 자 초과, 제어 문자 차단
-// 9. [수정] normalizeChannel 안전 처리 — 빈 값이면 PRIMARY_CHANNEL 반환
-//
-// 보안
-// - Stack API: 관리자 Basic Auth + Nightbot key 호환
-// - Admin Basic 인증
-// - YouTube check secret fail-closed
-// - Admin maintenance Origin / Referer 검증
-// - DOM textContent 기반 렌더링
-//
-// Nightbot
-// !스택 $(urlfetch $(eval `https://aguking-stack.val.run/?ch=${encodeURIComponent("$(channel)")}&q=${encodeURIComponent("$(querystring)")}&key=A`))
-//
-// Timer
-// $(urlfetch $(eval `https://aguking-stack.val.run/?ch=${encodeURIComponent("$(channel)")}&q=&key=A`))
+// Complete Merged Source Code (main (5).ts + main_final_updated.ts)
+// Update. 2026-09-05. ver. 2.2 Final Patched
 
 const EMOJI_MAP: Record<string, string> = {
   "금연": "🚭",
@@ -57,6 +34,37 @@ function label(item: string): string {
 
 function channelLabel(ch: string): string {
   return CHANNEL_NAME_MAP[ch] || ch;
+}
+
+// ─────────────────────────────────────────────
+// Channel Validation Helpers (Patched)
+// ─────────────────────────────────────────────
+
+const MAX_CHANNEL_LENGTH = 100;
+const MAX_ITEM_LENGTH = 100;
+
+function normalizeChannel(channel: string): string {
+  const trimmed = String(channel ?? "").trim();
+  if (trimmed === "암본이수혁 aguking") return PRIMARY_CHANNEL;
+  return trimmed || PRIMARY_CHANNEL;
+}
+
+function isSafeChannelName(channel: string): boolean {
+  return (
+    typeof channel === "string" &&
+    channel.length > 0 &&
+    channel.length <= MAX_CHANNEL_LENGTH &&
+    !/[\x00-\x1F\x7F]/.test(channel)
+  );
+}
+
+function isSafeItemName(item: string): boolean {
+  return (
+    typeof item === "string" &&
+    item.length > 0 &&
+    item.length <= MAX_ITEM_LENGTH &&
+    !/[\x00-\x1F\x7F]/.test(item)
+  );
 }
 
 // ─────────────────────────────────────────────
@@ -979,21 +987,20 @@ function renderMaintenanceStatus(on) {
       : "정상 작동 중입니다.";
 }
 
-async function readError(res) {
-  const text = await res.text();
-  if (text) {
-    return "HTTP " + res.status + ": " + text;
-  }
-  return "HTTP " + res.status;
-}
-
 async function fetchAdmin(path, options) {
   const res = await fetch(path, {
     cache: "no-store",
     credentials: "same-origin",
     ...(options || {})
   });
-  if (!res.ok) throw new Error(await readError(res));
+
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(
+      "HTTP " + res.status + (text ? ": " + text : "")
+    );
+  }
+
   return res;
 }
 
@@ -1250,7 +1257,7 @@ async function runCommand(q) {
   try {
     const result = await callApi(ch, q);
     await load();
-    setStatus("처리 완료: " + result);
+    setStatus("처리 완료 : " + result);
   } catch (e) {
     setStatus(
       "처리 실패: " +
@@ -1386,7 +1393,7 @@ load();
 </html>`;
 
 // ─────────────────────────────────────────────
-// History HTML (기존 유지, API 경로만 동일하게 수정)
+// History HTML
 // ─────────────────────────────────────────────
 
 const HISTORY_HTML = `<!DOCTYPE html>
@@ -2059,7 +2066,7 @@ function roundAmount(n: number): number {
 
 function parsePositiveAmount(value: string): number | null {
   const s = String(value).trim();
-  if (!/^\\d+(?:\\.\\d+)?$/.test(s)) return null;
+  if (!/^\d+(?:\.\d+)?$/.test(s)) return null;
 
   const n = Number(s);
   if (!Number.isFinite(n) || n <= 0) return null;
@@ -2079,7 +2086,7 @@ type ParsedCommandAmount = {
 };
 
 function endsWithBareNumber(item: string): boolean {
-  return /(^|\\s)-?\\d+(?:\\.\\d+)?$/.test(item.trim());
+  return /(^|\s)-?\d+(?:\.\d+)?$/.test(item.trim());
 }
 
 function splitItemAndAmount(rest: string[]): ParsedCommandAmount {
@@ -2104,7 +2111,7 @@ function splitItemAndAmount(rest: string[]): ParsedCommandAmount {
   }
 
   const last = tokens[tokens.length - 1];
-  const lastLooksNumeric = /^-?(?:\\d+(?:\\.\\d+)?)$/.test(last);
+  const lastLooksNumeric = /^-?(?:\d+(?:\.\d+)?)$/.test(last);
 
   if (!lastLooksNumeric) {
     return {
@@ -2185,38 +2192,6 @@ function formatStack(stack: Record<string, number>): string {
   return keys
     .map((k) => `${label(k)} ${roundAmount(stack[k])}`)
     .join(", ");
-}
-
-// ─────────────────────────────────────────────
-// 채널명 정규화 (수정됨)
-// ─────────────────────────────────────────────
-
-function normalizeChannel(channel: string): string {
-  const trimmed = String(channel || "").trim();
-  if (trimmed === "암본이수혁 aguking") return PRIMARY_CHANNEL;
-  // 빈 문자열이면 기본 채널명 반환
-  return trimmed || PRIMARY_CHANNEL;
-}
-
-const MAX_CHANNEL_LENGTH = 100;
-const MAX_ITEM_LENGTH = 100;
-
-function isSafeChannelName(channel: string): boolean {
-  return (
-    typeof channel === "string" &&
-    channel.length > 0 &&
-    channel.length <= MAX_CHANNEL_LENGTH &&
-    !/[\\u0000-\\u001F\\u007F]/.test(channel)
-  );
-}
-
-function isSafeItemName(item: string): boolean {
-  return (
-    typeof item === "string" &&
-    item.length > 0 &&
-    item.length <= MAX_ITEM_LENGTH &&
-    !/[\\u0000-\\u001F\\u007F]/.test(item)
-  );
 }
 
 // ─────────────────────────────────────────────
@@ -2562,10 +2537,27 @@ export default async function (req: Request): Promise<Response> {
     });
   }
 
+  // 5. Patched History Route Opening
   if (url.searchParams.get("history") === "1") {
-    const historyChannel = normalizeChannel(
-      url.searchParams.get("ch") || "default",
-    );
+    const rawHistoryChannel = (url.searchParams.get("ch") || "").trim();
+
+    if (!rawHistoryChannel || !isSafeChannelName(rawHistoryChannel)) {
+      const error = !rawHistoryChannel
+        ? "채널명을 입력해주세요."
+        : rawHistoryChannel.length > MAX_CHANNEL_LENGTH
+        ? `채널명이 너무 깁니다. (현재 ${rawHistoryChannel.length}자, 최대 ${MAX_CHANNEL_LENGTH}자)`
+        : "채널명에 허용되지 않는 제어 문자가 포함되어 있습니다.";
+
+      return new Response(JSON.stringify({ error }), {
+        status: 400,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "no-store",
+        },
+      });
+    }
+
+    const historyChannel = normalizeChannel(rawHistoryChannel);
 
     let history: HistoryEntry[] = [];
     try {
@@ -2588,38 +2580,43 @@ export default async function (req: Request): Promise<Response> {
     });
   }
 
+  // 4. Patched Command Route & Validation Setup
   const requestedQuery = (url.searchParams.get("q") || "").trim();
 
   if (requestedQuery && !(await checkStackCommandAuth(req))) {
     return forbiddenResponse();
   }
 
-  // ─────────────────────────────────────────────
-  // 채널명 검증 (수정됨) — raw 값 먼저 검사
-  // ─────────────────────────────────────────────
   const rawChannel = (url.searchParams.get("ch") || "").trim();
 
   if (!rawChannel) {
     return new Response("채널명을 입력해주세요.", {
       status: 400,
-      headers: { "content-type": "text/plain; charset=utf-8" },
+      headers: {
+        "content-type": "text/plain; charset=utf-8",
+        "cache-control": "no-store",
+      },
     });
   }
 
-  if (
-    rawChannel.length > MAX_CHANNEL_LENGTH ||
-    /[\\u0000-\\u001F\\u007F]/.test(rawChannel)
-  ) {
-    return new Response("채널명은 1~100 자로 입력해주세요.", {
+  if (!isSafeChannelName(rawChannel)) {
+    const errorMessage = rawChannel.length > MAX_CHANNEL_LENGTH
+      ? `채널명이 너무 깁니다. (현재 ${rawChannel.length}자, 최대 ${MAX_CHANNEL_LENGTH}자)`
+      : "채널명에 허용되지 않는 제어 문자가 포함되어 있습니다.";
+
+    return new Response(errorMessage, {
       status: 400,
-      headers: { "content-type": "text/plain; charset=utf-8" },
+      headers: {
+        "content-type": "text/plain; charset=utf-8",
+        "cache-control": "no-store",
+      },
     });
   }
 
-  const channelForLock = normalizeChannel(rawChannel);
+  const channel = normalizeChannel(rawChannel);
 
-  return await withChannelLock(channelForLock, async () => {
-    const channel = normalizeChannel(rawChannel);
+  return await withChannelLock(channel, async () => {
+    const query = requestedQuery;
     const key = `stack_${channel}`;
 
     let stack: Record<string, number> = Object.create(null);
@@ -2664,7 +2661,7 @@ export default async function (req: Request): Promise<Response> {
     if (query === "") {
       responseText = formatStack(stack);
     } else {
-      const parts = query.split(/\\s+/);
+      const parts = query.split(/\s+/);
       const command = parts[0];
 
       if (command === "추가") {
