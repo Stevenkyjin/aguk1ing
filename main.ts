@@ -2,7 +2,8 @@
 //
 // 변경사항
 // 1. "암본이수혁 aguking" → "암본이수혁aguking" 통일
-// 2. 기존 데이터 자동 마이그레이션
+// 2. 기존 데이터 자동 마이그레이션 (1회 실행)
+// 7. Stack / History 변경 작업을 채널별 직렬화
 // 3. Admin 403 문제 수정
 // 4. Admin API 오류 표시 개선
 // 5. 음수/0 수량 입력 방지
@@ -1172,6 +1173,10 @@ function stripEmoji(name) {
     : name;
 }
 
+function looksLikeNameWithNumber(name) {
+  return /(^|\\s)-?\\d+(?:\\.\\d+)?$/.test(name.trim());
+}
+
 async function callApi(ch, q) {
 
   const url =
@@ -1242,11 +1247,12 @@ async function load() {
 function parseStrictPositiveNumber(raw) {
 
   const s =
-    String(raw ?? "").trim();
+    String(raw).trim();
 
-  // 관리자 화면에서 수량을 비워두면 기본값 1로 처리
-  if (!s) {
-    return 1;
+  if (
+    !/^\\d+(?:\\.\\d+)?$/.test(s)
+  ) {
+    return null;
   }
 
   const n = Number(s);
@@ -1368,6 +1374,16 @@ function render(items) {
           true
         );
         return;
+      }
+
+      if (looksLikeNameWithNumber(it.rawName)) {
+        if (!confirm(
+          "이 항목의 실제 이름이 \\"" + it.rawName + "\\" 입니다. " +
+          "이름 끝에 숫자가 포함되어 있는데, 이 이름 그대로 계속 추가할까요?\\n" +
+          "(잘못 생성된 항목이면 취소를 누르고 먼저 삭제 후 새로 추가하세요.)"
+        )) {
+          return;
+        }
       }
 
       runCommand(
@@ -1539,7 +1555,7 @@ function getNewAmount() {
   if (n === null) {
 
     setStatus(
-      "수량은 0보다 큰 숫자만 입력할 수 있습니다.",
+      "수량은 0보다 큰 숫자만 입력할 수 있습니다. (입력값: \\"" + raw + "\\")",
       true
     );
 
@@ -1559,6 +1575,15 @@ document.getElementById(
   if (!name) {
     setStatus(
       "항목 이름을 입력해주세요.",
+      true
+    );
+    return;
+  }
+
+  if (looksLikeNameWithNumber(name)) {
+    setStatus(
+      "항목 이름(\\"" + name + "\\") 끝에 숫자가 포함되어 있습니다. " +
+      "이름과 수량은 반드시 분리된 칸에 각각 입력해주세요.",
       true
     );
     return;
@@ -1596,6 +1621,15 @@ document.getElementById(
   if (!name) {
     setStatus(
       "항목 이름을 입력해주세요.",
+      true
+    );
+    return;
+  }
+
+  if (looksLikeNameWithNumber(name)) {
+    setStatus(
+      "항목 이름(\\"" + name + "\\") 끝에 숫자가 포함되어 있습니다. " +
+      "이름과 수량은 반드시 분리된 칸에 각각 입력해주세요.",
       true
     );
     return;
@@ -2401,77 +2435,36 @@ load();
 // ─────────────────────────────────────────────
 
 function checkAuth(req: Request): boolean {
-  const rawAccounts = Deno.env.get("ADMIN_ACCOUNTS") ||
-    "";
+  const rawAccounts = Deno.env.get("ADMIN_ACCOUNTS") || "";
 
   const accounts = new Map<string, string>();
 
-  for (
-    const entry of rawAccounts.split(",")
-  ) {
+  for (const entry of rawAccounts.split(",")) {
     const separatorIndex = entry.indexOf(":");
+    if (separatorIndex <= 0) continue;
 
-    if (separatorIndex <= 0) {
-      continue;
-    }
-
-    const username = entry
-      .slice(0, separatorIndex)
-      .trim();
-
-    const password = entry
-      .slice(separatorIndex + 1)
-      .trim();
+    const username = entry.slice(0, separatorIndex).trim();
+    const password = entry.slice(separatorIndex + 1).trim();
 
     if (username && password) {
-      accounts.set(
-        username,
-        password,
-      );
+      accounts.set(username, password);
     }
   }
 
-  if (!accounts.size) {
-    return false;
-  }
+  if (!accounts.size) return false;
 
-  const authHeader = req.headers.get(
-    "authorization",
-  ) || "";
-
-  if (
-    !authHeader.startsWith(
-      "Basic ",
-    )
-  ) {
-    return false;
-  }
+  const authHeader = req.headers.get("authorization") || "";
+  if (!authHeader.startsWith("Basic ")) return false;
 
   try {
-    const decoded = atob(
-      authHeader.slice(
-        "Basic ".length,
-      ),
-    );
-
+    const decoded = atob(authHeader.slice("Basic ".length));
     const separatorIndex = decoded.indexOf(":");
+    if (separatorIndex < 0) return false;
 
-    if (separatorIndex < 0) {
-      return false;
-    }
+    const inputUser = decoded.slice(0, separatorIndex).trim();
+    const inputPassword = decoded.slice(separatorIndex + 1);
 
-    const inputUser = decoded
-      .slice(0, separatorIndex)
-      .trim();
-
-    const inputPassword = decoded.slice(
-      separatorIndex + 1,
-    );
-
-    return (
-      accounts.get(inputUser) ===
-        inputPassword
-    );
+    return accounts.get(inputUser) === inputPassword;
   } catch {
     return false;
   }
@@ -2481,71 +2474,39 @@ function checkAuth(req: Request): boolean {
 // Stack API 인증
 // ─────────────────────────────────────────────
 
-const STACK_API_SECRET = Deno.env.get(
-  "STACK_API_SECRET",
-) || "";
+const STACK_API_SECRET = Deno.env.get("STACK_API_SECRET") || "";
 
-function checkStackApiKey(
-  req: Request,
-): boolean {
-  if (!STACK_API_SECRET) {
-    return false;
-  }
+function checkStackApiKey(req: Request): boolean {
+  if (!STACK_API_SECRET) return false;
 
   const url = new URL(req.url);
-
   const queryKey = url.searchParams.get("key");
+  const headerKey = req.headers.get("x-stack-key");
 
-  const headerKey = req.headers.get(
-    "x-stack-key",
-  );
-
-  return (
-    queryKey === STACK_API_SECRET ||
-    headerKey === STACK_API_SECRET
-  );
+  return queryKey === STACK_API_SECRET || headerKey === STACK_API_SECRET;
 }
 
-function checkStackCommandAuth(
-  req: Request,
-): boolean {
-  // Nightbot / Timer
-  if (checkStackApiKey(req)) {
-    return true;
-  }
-
-  // Admin 화면
-  if (checkAuth(req)) {
-    return true;
-  }
-
+function checkStackCommandAuth(req: Request): boolean {
+  if (checkStackApiKey(req)) return true;
+  if (checkAuth(req)) return true;
   return false;
 }
 
 function forbiddenResponse(): Response {
-  return new Response(
-    "권한이 없습니다.",
-    {
-      status: 403,
-      headers: {
-        "content-type": "text/plain; charset=utf-8",
-      },
-    },
-  );
+  return new Response("권한이 없습니다.", {
+    status: 403,
+    headers: { "content-type": "text/plain; charset=utf-8" },
+  });
 }
 
 function unauthorizedResponse(): Response {
-  return new Response(
-    "인증이 필요합니다.",
-    {
-      status: 401,
-      headers: {
-        "content-type": "text/plain; charset=utf-8",
-
-        "WWW-Authenticate": 'Basic realm="Admin Area", charset="UTF-8"',
-      },
+  return new Response("인증이 필요합니다.", {
+    status: 401,
+    headers: {
+      "content-type": "text/plain; charset=utf-8",
+      "WWW-Authenticate": 'Basic realm="Admin Area", charset="UTF-8"',
     },
-  );
+  });
 }
 
 // ─────────────────────────────────────────────
@@ -2553,21 +2514,13 @@ function unauthorizedResponse(): Response {
 // ─────────────────────────────────────────────
 
 const MAINTENANCE_KEY = "system_maintenance";
-
 const MAINTENANCE_MESSAGE = "⚙ 스택명령어 점검중입니다.";
 
 async function getMaintenanceMode(
-  blob: {
-    getJSON: (k: string) => Promise<unknown>;
-  },
+  blob: { getJSON: (k: string) => Promise<unknown> },
 ): Promise<boolean> {
   try {
-    const v = await blob.getJSON(
-      MAINTENANCE_KEY,
-    ) as {
-      on?: boolean;
-    } | null;
-
+    const v = await blob.getJSON(MAINTENANCE_KEY) as { on?: boolean } | null;
     return !!v?.on;
   } catch {
     return false;
@@ -2575,51 +2528,26 @@ async function getMaintenanceMode(
 }
 
 async function setMaintenanceMode(
-  blob: {
-    setJSON: (
-      k: string,
-      v: unknown,
-    ) => Promise<void>;
-  },
+  blob: { setJSON: (k: string, v: unknown) => Promise<void> },
   on: boolean,
 ): Promise<void> {
-  await blob.setJSON(
-    MAINTENANCE_KEY,
-    { on },
-  );
+  await blob.setJSON(MAINTENANCE_KEY, { on });
 }
 
 // ─────────────────────────────────────────────
-// 수량
+// 수량 / 항목명 파싱
 // ─────────────────────────────────────────────
 
-function roundAmount(
-  n: number,
-): number {
-  return Math.round(
-    n * 1e6,
-  ) / 1e6;
+function roundAmount(n: number): number {
+  return Math.round(n * 1e6) / 1e6;
 }
 
-function parsePositiveAmount(
-  value: string,
-): number | null {
+function parsePositiveAmount(value: string): number | null {
   const s = String(value).trim();
-
-  if (
-    !/^\\d+(?:\\.\\d+)?$/.test(s)
-  ) {
-    return null;
-  }
+  if (!/^\d+(?:\.\d+)?$/.test(s)) return null;
 
   const n = Number(s);
-
-  if (
-    !Number.isFinite(n) ||
-    n <= 0
-  ) {
-    return null;
-  }
+  if (!Number.isFinite(n) || n <= 0) return null;
 
   return roundAmount(n);
 }
@@ -2628,20 +2556,29 @@ type ParsedCommandAmount = {
   item: string;
   amount: number;
   valid: boolean;
+  // 진단용: 실제로 무엇을 어떻게 해석했는지 남긴다
+  debug: {
+    tokens: string[];
+    lastToken: string | null;
+    treatedLastAsAmount: boolean;
+  };
 };
 
-function splitItemAndAmount(
-  rest: string[],
-): ParsedCommandAmount {
-  const tokens = rest
-    .map((token) => token.trim())
-    .filter(Boolean);
+// 항목 이름 끝에 "숫자만 있는 토큰"이 남아있으면 잘못 입력된 것일 확률이 매우 높다.
+// (ex: 관리자 화면에서 "직접입력"란에 "흡연 1"처럼 이름칸에 수량까지 같이 쳐서 넣은 경우)
+function endsWithBareNumber(item: string): boolean {
+  return /(^|\s)-?\d+(?:\.\d+)?$/.test(item.trim());
+}
+
+function splitItemAndAmount(rest: string[]): ParsedCommandAmount {
+  const tokens = rest.map((token) => token.trim()).filter(Boolean);
 
   if (tokens.length === 0) {
     return {
       item: "",
       amount: 1,
       valid: true,
+      debug: { tokens, lastToken: null, treatedLastAsAmount: false },
     };
   }
 
@@ -2650,16 +2587,19 @@ function splitItemAndAmount(
       item: tokens[0],
       amount: 1,
       valid: true,
+      debug: { tokens, lastToken: tokens[0], treatedLastAsAmount: false },
     };
   }
 
   const last = tokens[tokens.length - 1];
+  const lastLooksNumeric = /^-?(?:\d+(?:\.\d+)?)$/.test(last);
 
-  if (!/^-?(?:\d+(?:\.\d+)?)$/.test(last)) {
+  if (!lastLooksNumeric) {
     return {
       item: tokens.join(" "),
       amount: 1,
       valid: true,
+      debug: { tokens, lastToken: last, treatedLastAsAmount: false },
     };
   }
 
@@ -2667,21 +2607,49 @@ function splitItemAndAmount(
 
   if (amount === null) {
     return {
-      item: tokens
-        .slice(0, -1)
-        .join(" "),
+      item: tokens.slice(0, -1).join(" "),
       amount: 0,
       valid: false,
+      debug: { tokens, lastToken: last, treatedLastAsAmount: true },
     };
   }
 
   return {
-    item: tokens
-      .slice(0, -1)
-      .join(" "),
+    item: tokens.slice(0, -1).join(" "),
     amount,
     valid: true,
+    debug: { tokens, lastToken: last, treatedLastAsAmount: true },
   };
+}
+
+// ─────────────────────────────────────────────
+// 동시 변경 직렬화
+// ─────────────────────────────────────────────
+// Blob API가 compare-and-swap/transaction을 제공하지 않으므로,
+// 같은 런타임에서 같은 채널의 read-modify-write를 순서대로 처리한다.
+const channelMutationTails = new Map<string, Promise<void>>();
+
+async function withChannelMutationLock<T>(
+  channel: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const previous = channelMutationTails.get(channel) || Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  channelMutationTails.set(channel, current);
+  await previous;
+
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (channelMutationTails.get(channel) === current) {
+      channelMutationTails.delete(channel);
+    }
+  }
 }
 
 // ─────────────────────────────────────────────
@@ -2692,13 +2660,7 @@ const MAX_HISTORY_ENTRIES = 200;
 
 interface HistoryEntry {
   time: string;
-
-  action:
-    | "추가"
-    | "차감"
-    | "삭제"
-    | "초기화";
-
+  action: "추가" | "차감" | "삭제" | "초기화";
   item?: string;
   amount?: number;
   count?: number;
@@ -2706,28 +2668,18 @@ interface HistoryEntry {
 
 async function appendHistory(
   blob: {
-    getJSON: (
-      k: string,
-    ) => Promise<unknown>;
-
-    setJSON: (
-      k: string,
-      v: unknown,
-    ) => Promise<void>;
+    getJSON: (k: string) => Promise<unknown>;
+    setJSON: (k: string, v: unknown) => Promise<void>;
   },
   channel: string,
   entry: HistoryEntry,
 ): Promise<void> {
   const key = `history_${channel}`;
-
   let history: HistoryEntry[] = [];
 
   try {
     const existing = await blob.getJSON(key);
-
-    if (
-      Array.isArray(existing)
-    ) {
+    if (Array.isArray(existing)) {
       history = existing as HistoryEntry[];
     }
   } catch {
@@ -2736,35 +2688,19 @@ async function appendHistory(
 
   history.push(entry);
 
-  if (
-    history.length >
-      MAX_HISTORY_ENTRIES
-  ) {
-    history = history.slice(
-      history.length -
-        MAX_HISTORY_ENTRIES,
-    );
+  if (history.length > MAX_HISTORY_ENTRIES) {
+    history = history.slice(history.length - MAX_HISTORY_ENTRIES);
   }
 
-  await blob.setJSON(
-    key,
-    history,
-  );
+  await blob.setJSON(key, history);
 }
 
-function formatStack(
-  stack: Record<string, number>,
-): string {
+function formatStack(stack: Record<string, number>): string {
   const keys = Object.keys(stack);
-
-  if (!keys.length) {
-    return "저장된 항목이 없습니다.";
-  }
+  if (!keys.length) return "저장된 항목이 없습니다.";
 
   return keys
-    .map(
-      (k) => `${label(k)} ${roundAmount(stack[k])}`,
-    )
+    .map((k) => `${label(k)} ${roundAmount(stack[k])}`)
     .join(", ");
 }
 
@@ -2772,87 +2708,39 @@ function formatStack(
 // 채널명 정규화
 // ─────────────────────────────────────────────
 
-function normalizeChannel(
-  channel: string,
-): string {
+function normalizeChannel(channel: string): string {
   const trimmed = channel.trim();
-
-  if (
-    trimmed ===
-      "암본이수혁 aguking"
-  ) {
-    return PRIMARY_CHANNEL;
-  }
-
+  if (trimmed === "암본이수혁 aguking") return PRIMARY_CHANNEL;
   return trimmed || "default";
 }
 
 // ─────────────────────────────────────────────
 // 기존 데이터 자동 마이그레이션
 // ─────────────────────────────────────────────
-//
-// 기존:
-// stack_암본이수혁 aguking
-// history_암본이수혁 aguking
-//
-// ↓
-//
-// 신규:
-// stack_암본이수혁aguking
-// history_암본이수혁aguking
-//
-// 이미 신규 데이터가 존재하면 두 데이터를 합친다.
-// History는 시간순으로 합치고 최대 200개를 유지한다.
 
-async function migrateLegacyChannelData(
+async function migrateLegacyChannelDataOnce(
   blob: {
-    getJSON: (
-      k: string,
-    ) => Promise<unknown>;
-
-    setJSON: (
-      k: string,
-      v: unknown,
-    ) => Promise<void>;
-
-    delete: (
-      k: string,
-    ) => Promise<void>;
+    getJSON: (k: string) => Promise<unknown>;
+    setJSON: (k: string, v: unknown) => Promise<void>;
+    delete: (k: string) => Promise<void>;
   },
 ): Promise<void> {
   const newStackKey = `stack_${PRIMARY_CHANNEL}`;
-
   const newHistoryKey = `history_${PRIMARY_CHANNEL}`;
 
   let newStack: Record<string, number> = {};
-
   let newHistory: HistoryEntry[] = [];
 
   try {
-    const existing = await blob.getJSON(
-      newStackKey,
-    );
-
-    if (
-      existing &&
-      typeof existing === "object" &&
-      !Array.isArray(existing)
-    ) {
-      newStack = existing as Record<
-        string,
-        number
-      >;
+    const existing = await blob.getJSON(newStackKey);
+    if (existing && typeof existing === "object" && !Array.isArray(existing)) {
+      newStack = existing as Record<string, number>;
     }
   } catch {}
 
   try {
-    const existing = await blob.getJSON(
-      newHistoryKey,
-    );
-
-    if (
-      Array.isArray(existing)
-    ) {
+    const existing = await blob.getJSON(newHistoryKey);
+    if (Array.isArray(existing)) {
       newHistory = existing as HistoryEntry[];
     }
   } catch {}
@@ -2860,112 +2748,88 @@ async function migrateLegacyChannelData(
   let stackChanged = false;
   let historyChanged = false;
 
-  for (
-    const legacyChannel of LEGACY_CHANNELS
-  ) {
+  for (const legacyChannel of LEGACY_CHANNELS) {
     const legacyStackKey = `stack_${legacyChannel}`;
-
     const legacyHistoryKey = `history_${legacyChannel}`;
 
     let legacyStack: Record<string, number> | null = null;
-
     let legacyHistory: HistoryEntry[] | null = null;
 
     try {
-      const existing = await blob.getJSON(
-        legacyStackKey,
-      );
-
+      const existing = await blob.getJSON(legacyStackKey);
       if (
-        existing &&
-        typeof existing === "object" &&
-        !Array.isArray(existing)
+        existing && typeof existing === "object" && !Array.isArray(existing)
       ) {
-        legacyStack = existing as Record<
-          string,
-          number
-        >;
+        legacyStack = existing as Record<string, number>;
       }
     } catch {}
 
     try {
-      const existing = await blob.getJSON(
-        legacyHistoryKey,
-      );
-
-      if (
-        Array.isArray(existing)
-      ) {
+      const existing = await blob.getJSON(legacyHistoryKey);
+      if (Array.isArray(existing)) {
         legacyHistory = existing as HistoryEntry[];
       }
     } catch {}
 
     if (legacyStack) {
-      for (
-        const [item, value] of Object.entries(
-          legacyStack,
-        )
-      ) {
+      for (const [item, value] of Object.entries(legacyStack)) {
         const n = Number(value);
-
-        if (
-          Number.isFinite(n) &&
-          n > 0
-        ) {
-          newStack[item] = roundAmount(
-            (newStack[item] || 0) +
-              n,
-          );
-
+        if (Number.isFinite(n) && n > 0) {
+          newStack[item] = roundAmount((newStack[item] || 0) + n);
           stackChanged = true;
         }
       }
-
-      await blob.delete(
-        legacyStackKey,
-      );
+      await blob.delete(legacyStackKey);
     }
 
     if (legacyHistory) {
-      newHistory = newHistory.concat(
-        legacyHistory,
-      );
-
+      newHistory = newHistory.concat(legacyHistory);
       historyChanged = true;
-
-      await blob.delete(
-        legacyHistoryKey,
-      );
+      await blob.delete(legacyHistoryKey);
     }
   }
 
   if (stackChanged) {
-    await blob.setJSON(
-      newStackKey,
-      newStack,
-    );
+    await blob.setJSON(newStackKey, newStack);
   }
 
   if (historyChanged) {
     newHistory = newHistory
-      .filter(
-        (e) =>
-          e &&
-          typeof e.time === "string",
-      )
-      .sort(
-        (a, b) =>
-          new Date(a.time).getTime() -
-          new Date(b.time).getTime(),
-      )
-      .slice(
-        -MAX_HISTORY_ENTRIES,
-      );
+      .filter((e) => e && typeof e.time === "string")
+      .sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime())
+      .slice(-MAX_HISTORY_ENTRIES);
 
-    await blob.setJSON(
-      newHistoryKey,
-      newHistory,
-    );
+    await blob.setJSON(newHistoryKey, newHistory);
+  }
+}
+
+// 마이그레이션은 성공 후 완료 플래그를 남기고 이후 요청에서는 건너뛴다.
+const LEGACY_MIGRATION_DONE_KEY = "migration_legacy_channel_v2_done";
+let migrationPromise: Promise<void> | null = null;
+
+async function ensureLegacyMigration(blob: {
+  getJSON: (k: string) => Promise<unknown>;
+  setJSON: (k: string, v: unknown) => Promise<void>;
+  delete: (k: string) => Promise<void>;
+}): Promise<void> {
+  if (migrationPromise) {
+    await migrationPromise;
+    return;
+  }
+
+  const done = await blob.getJSON(LEGACY_MIGRATION_DONE_KEY).catch(() => false);
+  if (done === true) return;
+
+  migrationPromise = (async () => {
+    await migrateLegacyChannelDataOnce(blob);
+    await blob.setJSON(LEGACY_MIGRATION_DONE_KEY, true);
+  })();
+
+  try {
+    await migrationPromise;
+  } catch (error) {
+    migrationPromise = null;
+    throw error;
   }
 }
 
@@ -2974,13 +2838,8 @@ async function migrateLegacyChannelData(
 // ─────────────────────────────────────────────
 
 const YOUTUBE_CHANNEL_ID = "UC1LiqB9tfyRge5fZ2-7BTVQ";
-
 const YOUTUBE_STACK_CHANNEL = PRIMARY_CHANNEL;
-
-const YOUTUBE_API_KEY = Deno.env.get(
-  "YOUTUBE_API_KEY",
-) || "";
-
+const YOUTUBE_API_KEY = Deno.env.get("YOUTUBE_API_KEY") || "";
 const YOUTUBE_AUTO_RESET_KEY = "youtube_live_auto_reset";
 
 type YouTubeLiveState = {
@@ -2992,228 +2851,101 @@ type YouTubeLiveState = {
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
 function getKstDateKey(): string {
-  const kst = new Date(
-    Date.now() +
-      KST_OFFSET_MS,
-  );
-
-  return kst
-    .toISOString()
-    .slice(0, 10);
+  const kst = new Date(Date.now() + KST_OFFSET_MS);
+  return kst.toISOString().slice(0, 10);
 }
 
 async function getYouTubeLiveVideoId(): Promise<string | null> {
-  if (!YOUTUBE_API_KEY) {
-    return null;
-  }
+  if (!YOUTUBE_API_KEY) return null;
 
-  const youtubeUrl = new URL(
-    "https://www.googleapis.com/youtube/v3/search",
-  );
-
-  youtubeUrl.searchParams.set(
-    "part",
-    "id",
-  );
-
-  youtubeUrl.searchParams.set(
-    "channelId",
-    YOUTUBE_CHANNEL_ID,
-  );
-
-  youtubeUrl.searchParams.set(
-    "eventType",
-    "live",
-  );
-
-  youtubeUrl.searchParams.set(
-    "type",
-    "video",
-  );
-
-  youtubeUrl.searchParams.set(
-    "maxResults",
-    "1",
-  );
-
-  youtubeUrl.searchParams.set(
-    "key",
-    YOUTUBE_API_KEY,
-  );
+  const youtubeUrl = new URL("https://www.googleapis.com/youtube/v3/search");
+  youtubeUrl.searchParams.set("part", "id");
+  youtubeUrl.searchParams.set("channelId", YOUTUBE_CHANNEL_ID);
+  youtubeUrl.searchParams.set("eventType", "live");
+  youtubeUrl.searchParams.set("type", "video");
+  youtubeUrl.searchParams.set("maxResults", "1");
+  youtubeUrl.searchParams.set("key", YOUTUBE_API_KEY);
 
   try {
-    const response = await fetch(
-      youtubeUrl,
-    );
-
-    if (!response.ok) {
-      return null;
-    }
+    const response = await fetch(youtubeUrl);
+    if (!response.ok) return null;
 
     const data = await response.json() as {
-      items?: Array<{
-        id?: {
-          videoId?: string;
-        };
-      }>;
+      items?: Array<{ id?: { videoId?: string } }>;
     };
 
-    return (
-      data.items?.[0]?.id?.videoId ||
-      null
-    );
+    return data.items?.[0]?.id?.videoId || null;
   } catch {
     return null;
   }
 }
 
 async function getYouTubeLiveState(
-  blob: {
-    getJSON: (
-      key: string,
-    ) => Promise<unknown>;
-  },
+  blob: { getJSON: (key: string) => Promise<unknown> },
 ): Promise<YouTubeLiveState> {
   try {
-    return (
-      (
-        await blob.getJSON(
-          YOUTUBE_AUTO_RESET_KEY,
-        )
-      ) as YouTubeLiveState
-    ) || {};
+    return (await blob.getJSON(YOUTUBE_AUTO_RESET_KEY)) as YouTubeLiveState ||
+      {};
   } catch {
     return {};
   }
 }
 
 async function setYouTubeLiveState(
-  blob: {
-    setJSON: (
-      key: string,
-      value: unknown,
-    ) => Promise<void>;
-  },
+  blob: { setJSON: (key: string, value: unknown) => Promise<void> },
   state: YouTubeLiveState,
 ): Promise<void> {
-  await blob.setJSON(
-    YOUTUBE_AUTO_RESET_KEY,
-    state,
-  );
+  await blob.setJSON(YOUTUBE_AUTO_RESET_KEY, state);
 }
 
 // ─────────────────────────────────────────────
 // Main
 // ─────────────────────────────────────────────
 
-export default async function (
-  req: Request,
-): Promise<Response> {
-  const { blob } = await import(
-    "https://esm.town/v/std/blob"
-  );
+export default async function (req: Request): Promise<Response> {
+  const { blob } = await import("https://esm.town/v/std/blob");
 
   const url = new URL(req.url);
 
-  // 최초 요청 때 기존 채널명 데이터 자동 이전
-  await migrateLegacyChannelData(
-    blob,
-  );
+  await ensureLegacyMigration(blob);
 
-  // ─────────────────────────────────────────
-  // Admin
-  // ─────────────────────────────────────────
-
-  if (
-    url.pathname === "/admin"
-  ) {
-    if (!checkAuth(req)) {
-      return unauthorizedResponse();
-    }
-
-    return new Response(
-      ADMIN_HTML,
-      {
-        headers: {
-          "content-type": "text/html; charset=utf-8",
-        },
-      },
-    );
+  if (url.pathname === "/admin") {
+    if (!checkAuth(req)) return unauthorizedResponse();
+    return new Response(ADMIN_HTML, {
+      headers: { "content-type": "text/html; charset=utf-8" },
+    });
   }
 
-  // ─────────────────────────────────────────
-  // Monitor
-  // ─────────────────────────────────────────
-
-  if (
-    url.pathname === "/monitor"
-  ) {
-    return new Response(
-      MONITOR_HTML,
-      {
-        headers: {
-          "content-type": "text/html; charset=utf-8",
-        },
-      },
-    );
+  if (url.pathname === "/monitor") {
+    return new Response(MONITOR_HTML, {
+      headers: { "content-type": "text/html; charset=utf-8" },
+    });
   }
 
-  // ─────────────────────────────────────────
-  // History
-  // ─────────────────────────────────────────
-
-  if (
-    url.pathname === "/history"
-  ) {
-    return new Response(
-      HISTORY_HTML,
-      {
-        headers: {
-          "content-type": "text/html; charset=utf-8",
-        },
-      },
-    );
+  if (url.pathname === "/history") {
+    return new Response(HISTORY_HTML, {
+      headers: { "content-type": "text/html; charset=utf-8" },
+    });
   }
 
-  // ─────────────────────────────────────────
-  // YouTube Live 자동 초기화
-  // KST 하루 첫 방송
-  // ─────────────────────────────────────────
-
-  if (
-    url.pathname ===
-      "/youtube-check"
-  ) {
-    const checkSecret = Deno.env.get(
-      "YOUTUBE_CHECK_SECRET",
-    ) || "";
+  if (url.pathname === "/youtube-check") {
+    const checkSecret = Deno.env.get("YOUTUBE_CHECK_SECRET") || "";
 
     if (!checkSecret) {
       return new Response(
         "YouTube check is disabled: missing YOUTUBE_CHECK_SECRET",
         {
           status: 500,
-          headers: {
-            "content-type": "text/plain; charset=utf-8",
-          },
+          headers: { "content-type": "text/plain; charset=utf-8" },
         },
       );
     }
 
-    if (
-      url.searchParams.get(
-        "secret",
-      ) !== checkSecret
-    ) {
-      return new Response(
-        "권한이 없습니다.",
-        {
-          status: 403,
-          headers: {
-            "content-type": "text/plain; charset=utf-8",
-          },
-        },
-      );
+    if (url.searchParams.get("secret") !== checkSecret) {
+      return new Response("권한이 없습니다.", {
+        status: 403,
+        headers: { "content-type": "text/plain; charset=utf-8" },
+      });
     }
 
     if (!YOUTUBE_API_KEY) {
@@ -3224,76 +2956,45 @@ export default async function (
         }),
         {
           status: 500,
-          headers: {
-            "content-type": "application/json; charset=utf-8",
-          },
+          headers: { "content-type": "application/json; charset=utf-8" },
         },
       );
     }
 
     const liveVideoId = await getYouTubeLiveVideoId();
-
-    const previous = await getYouTubeLiveState(
-      blob,
-    );
-
+    const previous = await getYouTubeLiveState(blob);
     const todayKst = getKstDateKey();
 
     if (!liveVideoId) {
-      await setYouTubeLiveState(
-        blob,
-        {
-          ...previous,
-          wasLive: false,
-        },
-      );
+      await setYouTubeLiveState(blob, { ...previous, wasLive: false });
 
       return new Response(
         JSON.stringify({
           ok: true,
           live: false,
           reset: false,
-          resetDate: previous.lastResetDate ||
-            null,
+          resetDate: previous.lastResetDate || null,
           channel: YOUTUBE_STACK_CHANNEL,
         }),
-        {
-          headers: {
-            "content-type": "application/json; charset=utf-8",
-          },
-        },
+        { headers: { "content-type": "application/json; charset=utf-8" } },
       );
     }
 
-    const shouldReset = previous.lastResetDate !==
-      todayKst;
+    const shouldReset = previous.lastResetDate !== todayKst;
 
     if (shouldReset) {
-      await blob.delete(
-        `stack_${YOUTUBE_STACK_CHANNEL}`,
-      );
-
-      await appendHistory(
-        blob,
-        YOUTUBE_STACK_CHANNEL,
-        {
-          time: new Date().toISOString(),
-
-          action: "초기화",
-        },
-      );
+      await blob.delete(`stack_${YOUTUBE_STACK_CHANNEL}`);
+      await appendHistory(blob, YOUTUBE_STACK_CHANNEL, {
+        time: new Date().toISOString(),
+        action: "초기화",
+      });
     }
 
-    await setYouTubeLiveState(
-      blob,
-      {
-        videoId: liveVideoId,
-
-        wasLive: true,
-
-        lastResetDate: shouldReset ? todayKst : previous.lastResetDate,
-      },
-    );
+    await setYouTubeLiveState(blob, {
+      videoId: liveVideoId,
+      wasLive: true,
+      lastResetDate: shouldReset ? todayKst : previous.lastResetDate,
+    });
 
     return new Response(
       JSON.stringify({
@@ -3301,95 +3002,42 @@ export default async function (
         live: true,
         reset: shouldReset,
         videoId: liveVideoId,
-
         resetDate: shouldReset ? todayKst : previous.lastResetDate,
-
         channel: YOUTUBE_STACK_CHANNEL,
       }),
-      {
-        headers: {
-          "content-type": "application/json; charset=utf-8",
-        },
-      },
+      { headers: { "content-type": "application/json; charset=utf-8" } },
     );
   }
 
-  // ─────────────────────────────────────────
-  // Maintenance 상태
-  // ─────────────────────────────────────────
+  if (url.pathname === "/admin/maintenance-status") {
+    if (!checkAuth(req)) return unauthorizedResponse();
 
-  if (
-    url.pathname ===
-      "/admin/maintenance-status"
-  ) {
-    if (!checkAuth(req)) {
-      return unauthorizedResponse();
-    }
-
-    const on = await getMaintenanceMode(
-      blob,
-    );
-
-    return new Response(
-      JSON.stringify({ on }),
-      {
-        headers: {
-          "content-type": "application/json; charset=utf-8",
-        },
-      },
-    );
+    const on = await getMaintenanceMode(blob);
+    return new Response(JSON.stringify({ on }), {
+      headers: { "content-type": "application/json; charset=utf-8" },
+    });
   }
 
-  // ─────────────────────────────────────────
-  // Maintenance ON/OFF
-  // ─────────────────────────────────────────
-
-  if (
-    url.pathname ===
-      "/admin/maintenance" &&
-    req.method === "POST"
-  ) {
-    if (!checkAuth(req)) {
-      return unauthorizedResponse();
-    }
+  if (url.pathname === "/admin/maintenance" && req.method === "POST") {
+    if (!checkAuth(req)) return unauthorizedResponse();
 
     const origin = req.headers.get("origin");
-
     const referer = req.headers.get("referer");
 
-    const isSameOrigin = (
-      value: string | null,
-    ): boolean => {
-      if (!value) {
-        return false;
-      }
-
+    const isSameOrigin = (value: string | null): boolean => {
+      if (!value) return false;
       try {
-        return (
-          new URL(value).origin ===
-            url.origin
-        );
+        return new URL(value).origin === url.origin;
       } catch {
         return false;
       }
     };
 
-    if (
-      !isSameOrigin(origin) &&
-      !isSameOrigin(referer)
-    ) {
-      return new Response(
-        "Forbidden: cross-origin request",
-        {
-          status: 403,
-        },
-      );
+    if (!isSameOrigin(origin) && !isSameOrigin(referer)) {
+      return new Response("Forbidden: cross-origin request", { status: 403 });
     }
 
-    let body: {
-      on?: boolean;
-    } = {};
-
+    let body: { on?: boolean } = {};
     try {
       body = await req.json();
     } catch {
@@ -3397,401 +3045,212 @@ export default async function (
     }
 
     const on = body.on === true;
+    await setMaintenanceMode(blob, on);
 
-    await setMaintenanceMode(
-      blob,
-      on,
-    );
-
-    return new Response(
-      JSON.stringify({ on }),
-      {
-        headers: {
-          "content-type": "application/json; charset=utf-8",
-        },
-      },
-    );
+    return new Response(JSON.stringify({ on }), {
+      headers: { "content-type": "application/json; charset=utf-8" },
+    });
   }
 
-  // ─────────────────────────────────────────
-  // History API
-  // ?ch=채널&history=1
-  // ─────────────────────────────────────────
-
-  if (
-    url.searchParams.get(
-      "history",
-    ) === "1"
-  ) {
+  if (url.searchParams.get("history") === "1") {
     const historyChannel = normalizeChannel(
-      url.searchParams.get("ch") ||
-        "default",
+      url.searchParams.get("ch") || "default",
     );
 
     let history: HistoryEntry[] = [];
-
     try {
-      const existing = await blob.getJSON(
-        `history_${historyChannel}`,
-      );
-
-      if (
-        Array.isArray(existing)
-      ) {
+      const existing = await blob.getJSON(`history_${historyChannel}`);
+      if (Array.isArray(existing)) {
         history = existing as HistoryEntry[];
       }
     } catch {
       history = [];
     }
 
-    return new Response(
-      JSON.stringify(history),
-      {
-        headers: {
-          "content-type": "application/json; charset=utf-8",
-        },
-      },
-    );
+    return new Response(JSON.stringify(history), {
+      headers: { "content-type": "application/json; charset=utf-8" },
+    });
   }
 
-  // ─────────────────────────────────────────
-  // Maintenance mode
-  // ─────────────────────────────────────────
-
-  if (
-    await getMaintenanceMode(blob)
-  ) {
-    return new Response(
-      MAINTENANCE_MESSAGE,
-      {
-        headers: {
-          "content-type": "text/plain; charset=utf-8",
-        },
-      },
-    );
+  if (await getMaintenanceMode(blob)) {
+    return new Response(MAINTENANCE_MESSAGE, {
+      headers: { "content-type": "text/plain; charset=utf-8" },
+    });
   }
 
-  // ─────────────────────────────────────────
-  // 기존 Stack API
-  // ─────────────────────────────────────────
+  const requestedQuery = (url.searchParams.get("q") || "").trim();
 
-  const requestedQuery = (
-    url.searchParams.get("q") ||
-    ""
-  ).trim();
-
-  // 명령어 변경 요청은
-  // STACK_API_SECRET 또는 Admin Basic 인증 필요
-  if (
-    requestedQuery &&
-    !checkStackCommandAuth(req)
-  ) {
+  if (requestedQuery && !checkStackCommandAuth(req)) {
     return forbiddenResponse();
   }
 
-  const rawChannel = (
-    url.searchParams.get("ch") ||
-    "default"
-  ).trim();
-
-  const channel = normalizeChannel(
-    rawChannel,
-  );
-
+  const rawChannel = (url.searchParams.get("ch") || "default").trim();
+  const channel = normalizeChannel(rawChannel);
   const query = requestedQuery;
-
   const key = `stack_${channel}`;
 
-  let stack: Record<string, number> = {};
+  const responseText = await withChannelMutationLock(channel, async () => {
+    let stack: Record<string, number> = {};
 
-  try {
-    const existing = await blob.getJSON(key);
-
-    if (
-      existing &&
-      typeof existing === "object" &&
-      !Array.isArray(existing)
-    ) {
-      stack = existing as Record<
-        string,
-        number
-      >;
-    }
-  } catch {
-    stack = {};
-  }
-
-  // 기존 데이터에 혹시 음수/NaN 등이
-  // 남아있다면 조회/명령 시 정리
-  let stackSanitized = false;
-
-  for (
-    const item of Object.keys(stack)
-  ) {
-    const n = Number(stack[item]);
-
-    if (
-      !Number.isFinite(n) ||
-      n <= 0
-    ) {
-      delete stack[item];
-      stackSanitized = true;
-    } else {
-      const rounded = roundAmount(n);
-
+    try {
+      const existing = await blob.getJSON(key);
       if (
-        rounded !== stack[item]
+        existing && typeof existing === "object" && !Array.isArray(existing)
       ) {
-        stack[item] = rounded;
-        stackSanitized = true;
+        stack = existing as Record<string, number>;
       }
+    } catch {
+      stack = {};
     }
-  }
 
-  if (stackSanitized) {
-    await blob.setJSON(
-      key,
-      stack,
-    );
-  }
+    let stackSanitized = false;
 
-  let responseText: string;
+    for (const item of Object.keys(stack)) {
+      const n = Number(stack[item]);
 
-  // ─────────────────────────────────────────
-  // 조회
-  // ─────────────────────────────────────────
-
-  if (query === "") {
-    responseText = formatStack(stack);
-  } else {
-    const parts = query.split(/\s+/);
-
-    const command = parts[0];
-
-    // ───────────────────────────────────────
-    // 추가
-    // ───────────────────────────────────────
-
-    if (
-      command === "추가"
-    ) {
-      const parsed = splitItemAndAmount(
-        parts.slice(1),
-      );
-
-      if (!parsed.item) {
-        responseText =
-          "사용법 : !스택 추가 [항목] [숫자 (생략가능, 소수 가능)]";
-      } else if (!parsed.valid) {
-        responseText = "수량은 0보다 큰 숫자만 입력할 수 있습니다.";
+      if (!Number.isFinite(n) || n <= 0) {
+        delete stack[item];
+        stackSanitized = true;
       } else {
-        const current = Number(
-          stack[parsed.item] || 0,
-        );
-
-        stack[parsed.item] = roundAmount(
-          Math.max(
-            0,
-            current +
-              parsed.amount,
-          ),
-        );
-
-        await blob.setJSON(
-          key,
-          stack,
-        );
-
-        await appendHistory(
-          blob,
-          channel,
-          {
-            time: new Date().toISOString(),
-
-            action: "추가",
-
-            item: parsed.item,
-
-            amount: parsed.amount,
-
-            count: stack[parsed.item],
-          },
-        );
-
-        responseText = `${label(parsed.item)} ${stack[parsed.item]}`;
-      }
-
-      // ───────────────────────────────────────
-      // 차감 / 빼기
-      // ───────────────────────────────────────
-    } else if (
-      command === "차감" ||
-      command === "빼기"
-    ) {
-      const parsed = splitItemAndAmount(
-        parts.slice(1),
-      );
-
-      if (!parsed.item) {
-        responseText =
-          "사용법 : !스택 차감 (빼기) [항목] [숫자 (생략가능, 소수 가능)]";
-      } else if (!parsed.valid) {
-        responseText = "수량은 0보다 큰 숫자만 입력할 수 있습니다.";
-      } else if (
-        !(parsed.item in stack)
-      ) {
-        responseText = `${label(parsed.item)} 항목이 없습니다.`;
-      } else {
-        const current = Number(
-          stack[parsed.item],
-        );
-
-        const next = roundAmount(
-          current -
-            parsed.amount,
-        );
-
-        if (next <= 0) {
-          delete stack[parsed.item];
-
-          await blob.setJSON(
-            key,
-            stack,
-          );
-
-          await appendHistory(
-            blob,
-            channel,
-            {
-              time: new Date().toISOString(),
-
-              action: "차감",
-
-              item: parsed.item,
-
-              amount: parsed.amount,
-
-              count: 0,
-            },
-          );
-
-          responseText = `${label(parsed.item)} 0 이하가 되어 삭제했습니다.`;
-        } else {
-          stack[parsed.item] = next;
-
-          await blob.setJSON(
-            key,
-            stack,
-          );
-
-          await appendHistory(
-            blob,
-            channel,
-            {
-              time: new Date().toISOString(),
-
-              action: "차감",
-
-              item: parsed.item,
-
-              amount: parsed.amount,
-
-              count: next,
-            },
-          );
-
-          responseText = `${label(parsed.item)} ${next}`;
+        const rounded = roundAmount(n);
+        if (rounded !== stack[item]) {
+          stack[item] = rounded;
+          stackSanitized = true;
         }
       }
-
-      // ───────────────────────────────────────
-      // 삭제
-      // ───────────────────────────────────────
-    } else if (
-      command === "삭제"
-    ) {
-      const item = parts
-        .slice(1)
-        .join(" ");
-
-      if (!item) {
-        responseText = "사용법 : !스택 삭제 [항목]";
-      } else if (
-        !(item in stack)
-      ) {
-        responseText = `${label(item)} 항목이 없습니다.`;
-      } else {
-        delete stack[item];
-
-        await blob.setJSON(
-          key,
-          stack,
-        );
-
-        await appendHistory(
-          blob,
-          channel,
-          {
-            time: new Date().toISOString(),
-
-            action: "삭제",
-
-            item,
-          },
-        );
-
-        responseText = `${label(item)} 삭제했습니다.`;
-      }
-
-      // ───────────────────────────────────────
-      // 초기화
-      // ───────────────────────────────────────
-    } else if (
-      command === "초기화"
-    ) {
-      await blob.delete(
-        key,
-      );
-
-      await appendHistory(
-        blob,
-        channel,
-        {
-          time: new Date().toISOString(),
-
-          action: "초기화",
-        },
-      );
-
-      responseText = "스택을 초기화했습니다.";
-
-      // ───────────────────────────────────────
-      // History 초기화
-      // ───────────────────────────────────────
-    } else if (
-      command === "기록초기화"
-    ) {
-      await blob.delete(
-        `history_${channel}`,
-      );
-
-      responseText = "기록 (History) 을 초기화했습니다.";
-
-      // ───────────────────────────────────────
-      // 알 수 없는 명령
-      // ───────────────────────────────────────
-    } else {
-      responseText =
-        "알 수 없는 명령입니다. (추가/차감/삭제/초기화/기록초기화 지원)";
     }
-  }
 
-  return new Response(
-    responseText,
-    {
-      headers: {
-        "content-type": "text/plain; charset=utf-8",
-      },
-    },
-  );
+    if (stackSanitized) {
+      await blob.setJSON(key, stack);
+    }
+
+    let responseText: string;
+
+    if (query === "") {
+      responseText = formatStack(stack);
+    } else {
+      const parts = query.split(/\s+/);
+      const command = parts[0];
+
+      if (command === "추가") {
+        const parsed = splitItemAndAmount(parts.slice(1));
+
+        if (!parsed.item) {
+          responseText =
+            "사용법 : !스택 추가 [항목] [숫자 (생략가능, 소수 가능)]";
+        } else if (!parsed.valid) {
+          // 진단 정보를 함께 보여줘서, 실제로 어떤 값이 전달됐는지 바로 알 수 있게 한다.
+          responseText = `수량은 0보다 큰 숫자만 입력할 수 있습니다. ` +
+            `(받은 값: "${query}", 인식된 수량 토큰: "${
+              parsed.debug.lastToken ?? ""
+            }")`;
+        } else if (endsWithBareNumber(parsed.item)) {
+          // 항목 이름 자체 끝에 숫자가 남아있다 = 이름칸에 수량까지 같이 입력했을 가능성이 매우 높다.
+          responseText =
+            `항목 이름("${parsed.item}") 끝에 숫자가 포함되어 있어 추가하지 않았습니다. ` +
+            `항목 이름과 수량을 분리해서 다시 입력해주세요. (받은 값: "${query}")`;
+        } else {
+          const current = Number(stack[parsed.item] || 0);
+          stack[parsed.item] = roundAmount(
+            Math.max(0, current + parsed.amount),
+          );
+
+          await blob.setJSON(key, stack);
+
+          await appendHistory(blob, channel, {
+            time: new Date().toISOString(),
+            action: "추가",
+            item: parsed.item,
+            amount: parsed.amount,
+            count: stack[parsed.item],
+          });
+
+          responseText = `${label(parsed.item)} ${stack[parsed.item]}`;
+        }
+      } else if (command === "차감" || command === "빼기") {
+        const parsed = splitItemAndAmount(parts.slice(1));
+
+        if (!parsed.item) {
+          responseText =
+            "사용법 : !스택 차감 (빼기) [항목] [숫자 (생략가능, 소수 가능)]";
+        } else if (!parsed.valid) {
+          responseText = `수량은 0보다 큰 숫자만 입력할 수 있습니다. ` +
+            `(받은 값: "${query}", 인식된 수량 토큰: "${
+              parsed.debug.lastToken ?? ""
+            }")`;
+        } else if (!(parsed.item in stack)) {
+          responseText = `${label(parsed.item)} 항목이 없습니다.`;
+        } else {
+          const current = Number(stack[parsed.item]);
+          const next = roundAmount(current - parsed.amount);
+
+          if (next <= 0) {
+            delete stack[parsed.item];
+            await blob.setJSON(key, stack);
+
+            await appendHistory(blob, channel, {
+              time: new Date().toISOString(),
+              action: "차감",
+              item: parsed.item,
+              amount: parsed.amount,
+              count: 0,
+            });
+
+            responseText = `${label(parsed.item)} 0 이하가 되어 삭제했습니다.`;
+          } else {
+            stack[parsed.item] = next;
+            await blob.setJSON(key, stack);
+
+            await appendHistory(blob, channel, {
+              time: new Date().toISOString(),
+              action: "차감",
+              item: parsed.item,
+              amount: parsed.amount,
+              count: next,
+            });
+
+            responseText = `${label(parsed.item)} ${next}`;
+          }
+        }
+      } else if (command === "삭제") {
+        const item = parts.slice(1).join(" ");
+
+        if (!item) {
+          responseText = "사용법 : !스택 삭제 [항목]";
+        } else if (!(item in stack)) {
+          responseText = `${label(item)} 항목이 없습니다.`;
+        } else {
+          delete stack[item];
+          await blob.setJSON(key, stack);
+
+          await appendHistory(blob, channel, {
+            time: new Date().toISOString(),
+            action: "삭제",
+            item,
+          });
+
+          responseText = `${label(item)} 삭제했습니다.`;
+        }
+      } else if (command === "초기화") {
+        await blob.delete(key);
+
+        await appendHistory(blob, channel, {
+          time: new Date().toISOString(),
+          action: "초기화",
+        });
+
+        responseText = "스택을 초기화했습니다.";
+      } else if (command === "기록초기화") {
+        await blob.delete(`history_${channel}`);
+        responseText = "기록 (History) 을 초기화했습니다.";
+      } else {
+        responseText =
+          "알 수 없는 명령입니다. (추가/차감/삭제/초기화/기록초기화 지원)";
+      }
+    }
+    return responseText;
+  });
+  return new Response(responseText, {
+    headers: { "content-type": "text/plain; charset=utf-8" },
+  });
 }
