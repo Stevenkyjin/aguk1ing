@@ -16,10 +16,10 @@
 // - DOM textContent 기반 렌더링
 //
 // Nightbot
-// !스택 $(urlfetch https://aguking-stack.val.run/?ch=$(eval encodeURIComponent("$(channel)"))&q=$(querystring)&key=$(STACK_API_SECRET))
+// !스택 $(urlfetch $(eval `https://aguking-stack.val.run/?ch=${encodeURIComponent("$(channel)")}&q=${encodeURIComponent("$(querystring)")}&key=A`))
 //
 // Timer
-// $(urlfetch https://aguking-stack.val.run/?ch=$(eval encodeURIComponent("$(channel)"))&q=&key=$(STACK_API_SECRET))
+// $(urlfetch $(eval `https://aguking-stack.val.run/?ch=${encodeURIComponent("$(channel)")}&q=&key=A`))
 
 const EMOJI_MAP: Record<string, string> = {
   "금연": "🚭",
