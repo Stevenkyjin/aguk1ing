@@ -1242,12 +1242,11 @@ async function load() {
 function parseStrictPositiveNumber(raw) {
 
   const s =
-    String(raw).trim();
+    String(raw ?? "").trim();
 
-  if (
-    !/^\\d+(?:\\.\\d+)?$/.test(s)
-  ) {
-    return null;
+  // 관리자 화면에서 수량을 비워두면 기본값 1로 처리
+  if (!s) {
+    return 1;
   }
 
   const n = Number(s);
@@ -2634,7 +2633,11 @@ type ParsedCommandAmount = {
 function splitItemAndAmount(
   rest: string[],
 ): ParsedCommandAmount {
-  if (!rest.length) {
+  const tokens = rest
+    .map((token) => token.trim())
+    .filter(Boolean);
+
+  if (tokens.length === 0) {
     return {
       item: "",
       amount: 1,
@@ -2642,45 +2645,41 @@ function splitItemAndAmount(
     };
   }
 
-  const last = rest[rest.length - 1];
-
-  // 마지막 값이 숫자 형태라면 반드시
-  // 양수여야 한다.
-  //
-  // -1
-  // 0
-  // -0.5
-  // 등은 명령어 수량으로 허용하지 않는다.
-
-  if (
-    /^-?(?:\\d+(?:\\.\\d+)?)$/.test(
-      last,
-    )
-  ) {
-    const amount = parsePositiveAmount(last);
-
-    if (amount === null) {
-      return {
-        item: rest
-          .slice(0, -1)
-          .join(" "),
-        amount: 0,
-        valid: false,
-      };
-    }
-
+  if (tokens.length === 1) {
     return {
-      item: rest
-        .slice(0, -1)
-        .join(" "),
-      amount,
+      item: tokens[0],
+      amount: 1,
       valid: true,
     };
   }
 
+  const last = tokens[tokens.length - 1];
+
+  if (!/^-?(?:\d+(?:\.\d+)?)$/.test(last)) {
+    return {
+      item: tokens.join(" "),
+      amount: 1,
+      valid: true,
+    };
+  }
+
+  const amount = parsePositiveAmount(last);
+
+  if (amount === null) {
+    return {
+      item: tokens
+        .slice(0, -1)
+        .join(" "),
+      amount: 0,
+      valid: false,
+    };
+  }
+
   return {
-    item: rest.join(" "),
-    amount: 1,
+    item: tokens
+      .slice(0, -1)
+      .join(" "),
+    amount,
     valid: true,
   };
 }
