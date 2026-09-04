@@ -2,8 +2,7 @@
 //
 // 변경사항
 // 1. "암본이수혁 aguking" → "암본이수혁aguking" 통일
-// 2. 기존 데이터 자동 마이그레이션 (1회 실행)
-// 7. Stack / History 변경 작업을 채널별 직렬화
+// 2. 기존 데이터 자동 마이그레이션
 // 3. Admin 403 문제 수정
 // 4. Admin API 오류 표시 개선
 // 5. 음수/0 수량 입력 방지
@@ -1111,6 +1110,11 @@ PRESETS.forEach(p => {
   presetsEl.appendChild(b);
 });
 
+async function initStackKeyThenLoad() {
+  await loadStackKey();
+  load();
+}
+
 function highlightPreset(value) {
 
   [...presetsEl.children]
@@ -1177,6 +1181,44 @@ function looksLikeNameWithNumber(name) {
   return /(^|\\s)-?\\d+(?:\\.\\d+)?$/.test(name.trim());
 }
 
+let stackKey = null;
+
+async function loadStackKey() {
+
+  try {
+
+    const res =
+      await fetch(
+        "/admin/stack-key",
+        {
+          cache:"no-store"
+        }
+      );
+
+    if (!res.ok) {
+      throw new Error(
+        await readError(res)
+      );
+    }
+
+    const data =
+      await res.json();
+
+    stackKey = data.key || null;
+
+  } catch (e) {
+
+    setStatus(
+      "내부 인증 키 로드 실패: " +
+      (e && e.message
+        ? e.message
+        : "알 수 없는 오류") +
+      " - 명령 실행이 되지 않을 수 있습니다.",
+      true
+    );
+  }
+}
+
 async function callApi(ch, q) {
 
   const url =
@@ -1186,9 +1228,16 @@ async function callApi(ch, q) {
     "&q=" +
     encodeURIComponent(q);
 
+  const headers = {};
+
+  if (stackKey) {
+    headers["x-stack-key"] = stackKey;
+  }
+
   const res =
     await fetch(url, {
-      cache:"no-store"
+      cache:"no-store",
+      headers
     });
 
   if (!res.ok) {
@@ -1719,7 +1768,7 @@ highlightPreset(
   chInput.value
 );
 
-load();
+initStackKeyThenLoad();
 </script>
 
 </body>
@@ -2623,36 +2672,6 @@ function splitItemAndAmount(rest: string[]): ParsedCommandAmount {
 }
 
 // ─────────────────────────────────────────────
-// 동시 변경 직렬화
-// ─────────────────────────────────────────────
-// Blob API가 compare-and-swap/transaction을 제공하지 않으므로,
-// 같은 런타임에서 같은 채널의 read-modify-write를 순서대로 처리한다.
-const channelMutationTails = new Map<string, Promise<void>>();
-
-async function withChannelMutationLock<T>(
-  channel: string,
-  fn: () => Promise<T>,
-): Promise<T> {
-  const previous = channelMutationTails.get(channel) || Promise.resolve();
-  let release!: () => void;
-  const current = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-
-  channelMutationTails.set(channel, current);
-  await previous;
-
-  try {
-    return await fn();
-  } finally {
-    release();
-    if (channelMutationTails.get(channel) === current) {
-      channelMutationTails.delete(channel);
-    }
-  }
-}
-
-// ─────────────────────────────────────────────
 // History
 // ─────────────────────────────────────────────
 
@@ -2718,7 +2737,7 @@ function normalizeChannel(channel: string): string {
 // 기존 데이터 자동 마이그레이션
 // ─────────────────────────────────────────────
 
-async function migrateLegacyChannelDataOnce(
+async function migrateLegacyChannelData(
   blob: {
     getJSON: (k: string) => Promise<unknown>;
     setJSON: (k: string, v: unknown) => Promise<void>;
@@ -2803,36 +2822,6 @@ async function migrateLegacyChannelDataOnce(
   }
 }
 
-// 마이그레이션은 성공 후 완료 플래그를 남기고 이후 요청에서는 건너뛴다.
-const LEGACY_MIGRATION_DONE_KEY = "migration_legacy_channel_v2_done";
-let migrationPromise: Promise<void> | null = null;
-
-async function ensureLegacyMigration(blob: {
-  getJSON: (k: string) => Promise<unknown>;
-  setJSON: (k: string, v: unknown) => Promise<void>;
-  delete: (k: string) => Promise<void>;
-}): Promise<void> {
-  if (migrationPromise) {
-    await migrationPromise;
-    return;
-  }
-
-  const done = await blob.getJSON(LEGACY_MIGRATION_DONE_KEY).catch(() => false);
-  if (done === true) return;
-
-  migrationPromise = (async () => {
-    await migrateLegacyChannelDataOnce(blob);
-    await blob.setJSON(LEGACY_MIGRATION_DONE_KEY, true);
-  })();
-
-  try {
-    await migrationPromise;
-  } catch (error) {
-    migrationPromise = null;
-    throw error;
-  }
-}
-
 // ─────────────────────────────────────────────
 // YouTube Live 자동 초기화
 // ─────────────────────────────────────────────
@@ -2907,7 +2896,7 @@ export default async function (req: Request): Promise<Response> {
 
   const url = new URL(req.url);
 
-  await ensureLegacyMigration(blob);
+  await migrateLegacyChannelData(blob);
 
   if (url.pathname === "/admin") {
     if (!checkAuth(req)) return unauthorizedResponse();
@@ -3009,6 +2998,29 @@ export default async function (req: Request): Promise<Response> {
     );
   }
 
+  // 관리자 화면이 이후의 스택 명령 호출(추가/차감/삭제/초기화)에
+  // Basic Auth 자동 재전송에 의존하지 않고, 명시적으로
+  // x-stack-key 헤더를 사용하도록 하기 위한 발급 엔드포인트.
+  if (url.pathname === "/admin/stack-key") {
+    if (!checkAuth(req)) return unauthorizedResponse();
+
+    if (!STACK_API_SECRET) {
+      return new Response(
+        JSON.stringify({
+          error: "STACK_API_SECRET 환경변수가 설정되지 않았습니다.",
+        }),
+        {
+          status: 500,
+          headers: { "content-type": "application/json; charset=utf-8" },
+        },
+      );
+    }
+
+    return new Response(JSON.stringify({ key: STACK_API_SECRET }), {
+      headers: { "content-type": "application/json; charset=utf-8" },
+    });
+  }
+
   if (url.pathname === "/admin/maintenance-status") {
     if (!checkAuth(req)) return unauthorizedResponse();
 
@@ -3089,167 +3101,161 @@ export default async function (req: Request): Promise<Response> {
   const query = requestedQuery;
   const key = `stack_${channel}`;
 
-  const responseText = await withChannelMutationLock(channel, async () => {
-    let stack: Record<string, number> = {};
+  let stack: Record<string, number> = {};
 
-    try {
-      const existing = await blob.getJSON(key);
-      if (
-        existing && typeof existing === "object" && !Array.isArray(existing)
-      ) {
-        stack = existing as Record<string, number>;
-      }
-    } catch {
-      stack = {};
+  try {
+    const existing = await blob.getJSON(key);
+    if (existing && typeof existing === "object" && !Array.isArray(existing)) {
+      stack = existing as Record<string, number>;
     }
+  } catch {
+    stack = {};
+  }
 
-    let stackSanitized = false;
+  let stackSanitized = false;
 
-    for (const item of Object.keys(stack)) {
-      const n = Number(stack[item]);
+  for (const item of Object.keys(stack)) {
+    const n = Number(stack[item]);
 
-      if (!Number.isFinite(n) || n <= 0) {
-        delete stack[item];
-        stackSanitized = true;
-      } else {
-        const rounded = roundAmount(n);
-        if (rounded !== stack[item]) {
-          stack[item] = rounded;
-          stackSanitized = true;
-        }
-      }
-    }
-
-    if (stackSanitized) {
-      await blob.setJSON(key, stack);
-    }
-
-    let responseText: string;
-
-    if (query === "") {
-      responseText = formatStack(stack);
+    if (!Number.isFinite(n) || n <= 0) {
+      delete stack[item];
+      stackSanitized = true;
     } else {
-      const parts = query.split(/\s+/);
-      const command = parts[0];
+      const rounded = roundAmount(n);
+      if (rounded !== stack[item]) {
+        stack[item] = rounded;
+        stackSanitized = true;
+      }
+    }
+  }
 
-      if (command === "추가") {
-        const parsed = splitItemAndAmount(parts.slice(1));
+  if (stackSanitized) {
+    await blob.setJSON(key, stack);
+  }
 
-        if (!parsed.item) {
-          responseText =
-            "사용법 : !스택 추가 [항목] [숫자 (생략가능, 소수 가능)]";
-        } else if (!parsed.valid) {
-          // 진단 정보를 함께 보여줘서, 실제로 어떤 값이 전달됐는지 바로 알 수 있게 한다.
-          responseText = `수량은 0보다 큰 숫자만 입력할 수 있습니다. ` +
-            `(받은 값: "${query}", 인식된 수량 토큰: "${
-              parsed.debug.lastToken ?? ""
-            }")`;
-        } else if (endsWithBareNumber(parsed.item)) {
-          // 항목 이름 자체 끝에 숫자가 남아있다 = 이름칸에 수량까지 같이 입력했을 가능성이 매우 높다.
-          responseText =
-            `항목 이름("${parsed.item}") 끝에 숫자가 포함되어 있어 추가하지 않았습니다. ` +
-            `항목 이름과 수량을 분리해서 다시 입력해주세요. (받은 값: "${query}")`;
-        } else {
-          const current = Number(stack[parsed.item] || 0);
-          stack[parsed.item] = roundAmount(
-            Math.max(0, current + parsed.amount),
-          );
+  let responseText: string;
 
-          await blob.setJSON(key, stack);
+  if (query === "") {
+    responseText = formatStack(stack);
+  } else {
+    const parts = query.split(/\s+/);
+    const command = parts[0];
 
-          await appendHistory(blob, channel, {
-            time: new Date().toISOString(),
-            action: "추가",
-            item: parsed.item,
-            amount: parsed.amount,
-            count: stack[parsed.item],
-          });
+    if (command === "추가") {
+      const parsed = splitItemAndAmount(parts.slice(1));
 
-          responseText = `${label(parsed.item)} ${stack[parsed.item]}`;
-        }
-      } else if (command === "차감" || command === "빼기") {
-        const parsed = splitItemAndAmount(parts.slice(1));
+      if (!parsed.item) {
+        responseText =
+          "사용법 : !스택 추가 [항목] [숫자 (생략가능, 소수 가능)]";
+      } else if (!parsed.valid) {
+        // 진단 정보를 함께 보여줘서, 실제로 어떤 값이 전달됐는지 바로 알 수 있게 한다.
+        responseText = `수량은 0보다 큰 숫자만 입력할 수 있습니다. ` +
+          `(받은 값: "${query}", 인식된 수량 토큰: "${
+            parsed.debug.lastToken ?? ""
+          }")`;
+      } else if (endsWithBareNumber(parsed.item)) {
+        // 항목 이름 자체 끝에 숫자가 남아있다 = 이름칸에 수량까지 같이 입력했을 가능성이 매우 높다.
+        responseText =
+          `항목 이름("${parsed.item}") 끝에 숫자가 포함되어 있어 추가하지 않았습니다. ` +
+          `항목 이름과 수량을 분리해서 다시 입력해주세요. (받은 값: "${query}")`;
+      } else {
+        const current = Number(stack[parsed.item] || 0);
+        stack[parsed.item] = roundAmount(Math.max(0, current + parsed.amount));
 
-        if (!parsed.item) {
-          responseText =
-            "사용법 : !스택 차감 (빼기) [항목] [숫자 (생략가능, 소수 가능)]";
-        } else if (!parsed.valid) {
-          responseText = `수량은 0보다 큰 숫자만 입력할 수 있습니다. ` +
-            `(받은 값: "${query}", 인식된 수량 토큰: "${
-              parsed.debug.lastToken ?? ""
-            }")`;
-        } else if (!(parsed.item in stack)) {
-          responseText = `${label(parsed.item)} 항목이 없습니다.`;
-        } else {
-          const current = Number(stack[parsed.item]);
-          const next = roundAmount(current - parsed.amount);
-
-          if (next <= 0) {
-            delete stack[parsed.item];
-            await blob.setJSON(key, stack);
-
-            await appendHistory(blob, channel, {
-              time: new Date().toISOString(),
-              action: "차감",
-              item: parsed.item,
-              amount: parsed.amount,
-              count: 0,
-            });
-
-            responseText = `${label(parsed.item)} 0 이하가 되어 삭제했습니다.`;
-          } else {
-            stack[parsed.item] = next;
-            await blob.setJSON(key, stack);
-
-            await appendHistory(blob, channel, {
-              time: new Date().toISOString(),
-              action: "차감",
-              item: parsed.item,
-              amount: parsed.amount,
-              count: next,
-            });
-
-            responseText = `${label(parsed.item)} ${next}`;
-          }
-        }
-      } else if (command === "삭제") {
-        const item = parts.slice(1).join(" ");
-
-        if (!item) {
-          responseText = "사용법 : !스택 삭제 [항목]";
-        } else if (!(item in stack)) {
-          responseText = `${label(item)} 항목이 없습니다.`;
-        } else {
-          delete stack[item];
-          await blob.setJSON(key, stack);
-
-          await appendHistory(blob, channel, {
-            time: new Date().toISOString(),
-            action: "삭제",
-            item,
-          });
-
-          responseText = `${label(item)} 삭제했습니다.`;
-        }
-      } else if (command === "초기화") {
-        await blob.delete(key);
+        await blob.setJSON(key, stack);
 
         await appendHistory(blob, channel, {
           time: new Date().toISOString(),
-          action: "초기화",
+          action: "추가",
+          item: parsed.item,
+          amount: parsed.amount,
+          count: stack[parsed.item],
         });
 
-        responseText = "스택을 초기화했습니다.";
-      } else if (command === "기록초기화") {
-        await blob.delete(`history_${channel}`);
-        responseText = "기록 (History) 을 초기화했습니다.";
-      } else {
-        responseText =
-          "알 수 없는 명령입니다. (추가/차감/삭제/초기화/기록초기화 지원)";
+        responseText = `${label(parsed.item)} ${stack[parsed.item]}`;
       }
+    } else if (command === "차감" || command === "빼기") {
+      const parsed = splitItemAndAmount(parts.slice(1));
+
+      if (!parsed.item) {
+        responseText =
+          "사용법 : !스택 차감 (빼기) [항목] [숫자 (생략가능, 소수 가능)]";
+      } else if (!parsed.valid) {
+        responseText = `수량은 0보다 큰 숫자만 입력할 수 있습니다. ` +
+          `(받은 값: "${query}", 인식된 수량 토큰: "${
+            parsed.debug.lastToken ?? ""
+          }")`;
+      } else if (!(parsed.item in stack)) {
+        responseText = `${label(parsed.item)} 항목이 없습니다.`;
+      } else {
+        const current = Number(stack[parsed.item]);
+        const next = roundAmount(current - parsed.amount);
+
+        if (next <= 0) {
+          delete stack[parsed.item];
+          await blob.setJSON(key, stack);
+
+          await appendHistory(blob, channel, {
+            time: new Date().toISOString(),
+            action: "차감",
+            item: parsed.item,
+            amount: parsed.amount,
+            count: 0,
+          });
+
+          responseText = `${label(parsed.item)} 0 이하가 되어 삭제했습니다.`;
+        } else {
+          stack[parsed.item] = next;
+          await blob.setJSON(key, stack);
+
+          await appendHistory(blob, channel, {
+            time: new Date().toISOString(),
+            action: "차감",
+            item: parsed.item,
+            amount: parsed.amount,
+            count: next,
+          });
+
+          responseText = `${label(parsed.item)} ${next}`;
+        }
+      }
+    } else if (command === "삭제") {
+      const item = parts.slice(1).join(" ");
+
+      if (!item) {
+        responseText = "사용법 : !스택 삭제 [항목]";
+      } else if (!(item in stack)) {
+        responseText = `${label(item)} 항목이 없습니다.`;
+      } else {
+        delete stack[item];
+        await blob.setJSON(key, stack);
+
+        await appendHistory(blob, channel, {
+          time: new Date().toISOString(),
+          action: "삭제",
+          item,
+        });
+
+        responseText = `${label(item)} 삭제했습니다.`;
+      }
+    } else if (command === "초기화") {
+      await blob.delete(key);
+
+      await appendHistory(blob, channel, {
+        time: new Date().toISOString(),
+        action: "초기화",
+      });
+
+      responseText = "스택을 초기화했습니다.";
+    } else if (command === "기록초기화") {
+      await blob.delete(`history_${channel}`);
+      responseText = "기록 (History) 을 초기화했습니다.";
+    } else {
+      responseText =
+        "알 수 없는 명령입니다. (추가/차감/삭제/초기화/기록초기화 지원)";
     }
-    return responseText;
-  });
+  }
+
   return new Response(responseText, {
     headers: { "content-type": "text/plain; charset=utf-8" },
   });
