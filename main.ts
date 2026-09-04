@@ -1,45 +1,25 @@
-// Update. 2026-09-03. ver. 0.0.9-security.
-// YouTube Live 자동 초기화 + 소수점 지원 + DOM 안전 처리
-// History / Monitor / Admin 기본 채널 자동 선택 및 자동 조회
-// 보안 패치: STACK_API_SECRET 인증, YouTube fail-closed, Origin 검증
-
-/**
- * 이번 업데이트:
- *
- * 1. setYouTubeLiveState() 중복 함수 제거
- * 2. /youtube-check 중복 로직 제거
- * 3. YouTube Live 자동 초기화를 KST 기준 "하루 첫 방송" 방식으로 통일
- * 4. Monitor 에서 소수점 수량 표시 지원
- * 5. parseStrictPositiveInt -> parseStrictPositiveNumber 로 이름 수정
- * 6. Monitor / Admin / History 에서 사용자 입력값을 innerHTML 로 직접 삽입하지 않도록 수정
- * 7. Monitor 의 preset DOM 처리 오류 수정
- * 8. History 기본 채널을 "암본이수혁aguking"으로 자동 선택
- * 9. History 접속 시 자동으로 기록 조회
- * 10. Admin 기본 채널을 "암본이수혁aguking"으로 자동 선택 및 조회
- * 11. Monitor 기본 채널을 "암본이수혁aguking"으로 자동 선택 및 조회
- * 12. STACK_API_SECRET 인증 추가 (스택 변경 명령 인증)
- * 13. YOUTUBE_CHECK_SECRET fail-closed (미설정 시 500 반환)
- * 14. /admin/maintenance POST 에 Origin/Referer 검증 추가
- */
-
-/**
- * 사용법 (배포 후 나이트봇 명령어):
- * !스택 $(urlfetch https://aguking-stack.val.run/?ch=$(eval encodeURIComponent("$(channel)"))&q=$(querystring)&key=$(STACK_API_SECRET))
- * Timer $(urlfetch https://aguking-stack.val.run/?ch=$(eval encodeURIComponent("$(channel)"))&q=&key=$(STACK_API_SECRET))
- *
- * 동작:
- *   !스택                    -> 저장된 항목 전체 조회
- *   !스택 추가 금연           -> "금연" 항목 1 증가
- *   !스택 추가 금연 3         -> "금연" 항목 3 증가
- *   !스택 추가 금연 1.5       -> "금연" 항목 1.5 증가
- *   !스택 차감 금연           -> "금연" 항목 1 감소
- *   !스택 차감 금연 0.5       -> "금연" 항목 0.5 감소
- *   !스택 삭제 금연           -> "금연" 삭제
- *   !스택 초기화              -> 해당 채널의 스택 초기화
- *   !스택 기록초기화           -> 해당 채널의 History 초기화
- *
- * 채널 (ch) 별로 따로 저장되므로 여러 방송 채널에서 같이 써도 데이터가 섞이지 않습니다.
- */
+// Update. 2026-09-05. ver. 1.
+//
+// 변경사항
+// 1. "암본이수혁 aguking" → "암본이수혁aguking" 통일
+// 2. 기존 데이터 자동 마이그레이션
+// 3. Admin 403 문제 수정
+// 4. Admin API 오류 표시 개선
+// 5. 음수/0 수량 입력 방지
+// 6. Monitor / History / Admin / YouTube 자동 초기화 유지
+//
+// 보안
+// - STACK_API_SECRET 인증
+// - Admin Basic 인증
+// - YouTube check secret fail-closed
+// - Admin maintenance Origin / Referer 검증
+// - DOM textContent 기반 렌더링
+//
+// Nightbot
+// !스택 $(urlfetch https://aguking-stack.val.run/?ch=$(eval encodeURIComponent("$(channel)"))&q=$(querystring)&key=$(STACK_API_SECRET))
+//
+// Timer
+// $(urlfetch https://aguking-stack.val.run/?ch=$(eval encodeURIComponent("$(channel)"))&q=&key=$(STACK_API_SECRET))
 
 const EMOJI_MAP: Record<string, string> = {
   "금연": "🚭",
@@ -51,12 +31,20 @@ const EMOJI_MAP: Record<string, string> = {
   "무서움 지수": "👻",
 };
 
-// 채널 표시 이름 매핑
+// 현재 사용하는 정식 채널명
+const PRIMARY_CHANNEL = "암본이수혁aguking";
+
+// 기존에 사용하던 채널명
+const LEGACY_CHANNELS = [
+  "암본이수혁 aguking",
+];
+
+// 채널 표시 이름
 const CHANNEL_NAME_MAP: Record<string, string> = {
-  "암본이수혁aguking": "암본이수혁aguking",
+  [PRIMARY_CHANNEL]: PRIMARY_CHANNEL,
+  "암본이수혁 aguking": PRIMARY_CHANNEL,
 };
 
-// 자동 새로고침 주기 (ms)
 const AUTO_REFRESH_INTERVAL_MS = 15000;
 
 function label(item: string): string {
@@ -78,297 +66,309 @@ const MONITOR_HTML = `<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>Stack Monitoring</title>
+
 <style>
-  :root {
-    --bg: #f5f8fc;
-    --panel: #ffffff;
-    --line: #dde6f0;
-    --text: #1c2733;
-    --dim: #7891a8;
-    --accent: #3b82f6;
-    --input-bg: #eef3f9;
-    --warn: #f0a02a;
-  }
+:root {
+  --bg:#f5f8fc;
+  --panel:#fff;
+  --line:#dde6f0;
+  --text:#1c2733;
+  --dim:#7891a8;
+  --accent:#3b82f6;
+  --input-bg:#eef3f9;
+  --danger:#e0455a;
+}
 
-  * { box-sizing: border-box; }
+* { box-sizing:border-box; }
 
+body {
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font-family:"SF Mono","D2Coding",Consolas,monospace;
+  padding:24px 16px 60px;
+  min-height:100vh;
+}
+
+.wrap {
+  max-width:560px;
+  margin:0 auto;
+}
+
+.header {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  margin-bottom:20px;
+  flex-wrap:wrap;
+  gap:8px;
+}
+
+h1 {
+  font-size:15px;
+  font-weight:600;
+  letter-spacing:.02em;
+  color:var(--dim);
+  margin:0;
+}
+
+h1 span {
+  color:var(--accent);
+}
+
+.admin-link {
+  font-size:12px;
+  color:var(--dim);
+  text-decoration:none;
+  border:1px solid var(--line);
+  border-radius:999px;
+  padding:5px 12px;
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  background:var(--panel);
+}
+
+.admin-link:hover {
+  color:var(--text);
+  border-color:var(--accent);
+}
+
+.panel {
+  background:var(--panel);
+  border:1px solid var(--line);
+  border-radius:10px;
+  padding:16px;
+  margin-bottom:14px;
+  box-shadow:0 1px 2px rgba(59,130,246,.06);
+}
+
+label {
+  display:block;
+  font-size:12px;
+  color:var(--dim);
+  margin-bottom:6px;
+}
+
+.row {
+  display:flex;
+  gap:8px;
+  margin-bottom:10px;
+  flex-wrap:wrap;
+}
+
+input[type="text"] {
+  flex:1;
+  min-width:0;
+  background:var(--input-bg);
+  border:1px solid var(--line);
+  border-radius:6px;
+  color:var(--text);
+  padding:9px 10px;
+  font-family:inherit;
+  font-size:16px;
+}
+
+input[type="text"]:focus {
+  outline:none;
+  border-color:var(--accent);
+}
+
+button {
+  background:var(--accent);
+  color:#fff;
+  border:none;
+  border-radius:6px;
+  padding:9px 14px;
+  font-family:inherit;
+  font-size:13px;
+  font-weight:600;
+  cursor:pointer;
+  min-height:40px;
+}
+
+button:hover {
+  filter:brightness(1.08);
+}
+
+button.ghost {
+  background:transparent;
+  color:var(--dim);
+  border:1px solid var(--line);
+  font-weight:500;
+}
+
+button.ghost:hover {
+  color:var(--text);
+  border-color:var(--accent);
+}
+
+.presets {
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+  margin-bottom:12px;
+}
+
+.preset {
+  background:var(--panel);
+  border:1px solid var(--line);
+  color:var(--dim);
+  padding:5px 10px;
+  border-radius:999px;
+  font-size:12px;
+  font-weight:500;
+  min-height:32px;
+}
+
+.preset:hover {
+  color:var(--text);
+  border-color:var(--accent);
+}
+
+.toolbar {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  margin-top:4px;
+  flex-wrap:wrap;
+  gap:8px;
+}
+
+.auto {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  font-size:12px;
+  color:var(--dim);
+}
+
+.auto input {
+  accent-color:var(--accent);
+}
+
+.status {
+  font-size:12px;
+  color:var(--dim);
+  margin:10px 0 4px;
+  min-height:16px;
+}
+
+.status.err {
+  color:var(--danger);
+}
+
+.items {
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+
+.item {
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  background:var(--input-bg);
+  border:1px solid var(--line);
+  border-radius:8px;
+  padding:10px 12px;
+  gap:8px;
+}
+
+.item .name {
+  font-size:14px;
+  word-break:break-word;
+}
+
+.item .count {
+  font-size:14px;
+  font-weight:700;
+  color:var(--accent);
+}
+
+.empty {
+  text-align:center;
+  color:var(--dim);
+  font-size:13px;
+  padding:28px 0;
+}
+
+.updated {
+  text-align:right;
+  font-size:11px;
+  color:var(--dim);
+  margin-top:10px;
+}
+
+@media (max-width:380px) {
   body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--text);
-    font-family: "SF Mono", "D2Coding", Consolas, monospace;
-    padding: 24px 16px 60px;
-    min-height: 100vh;
-  }
-
-  .wrap {
-    max-width: 560px;
-    margin: 0 auto;
-  }
-
-  .header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 20px;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  h1 {
-    font-size: 15px;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    color: var(--dim);
-    margin: 0;
-  }
-
-  h1 span {
-    color: var(--accent);
-  }
-
-  .admin-link {
-    font-size: 12px;
-    color: var(--dim);
-    text-decoration: none;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    padding: 5px 12px;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    background: var(--panel);
-  }
-
-  .admin-link:hover {
-    color: var(--text);
-    border-color: var(--accent);
-  }
-
-  .panel {
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    padding: 16px;
-    margin-bottom: 14px;
-    box-shadow: 0 1px 2px rgba(59, 130, 246, 0.06);
-  }
-
-  label {
-    display: block;
-    font-size: 12px;
-    color: var(--dim);
-    margin-bottom: 6px;
+    padding:16px 12px 48px;
   }
 
   .row {
-    display: flex;
-    gap: 8px;
-    margin-bottom: 10px;
-    flex-wrap: wrap;
+    flex-direction:column;
   }
 
-  input[type="text"] {
-    flex: 1;
-    min-width: 0;
-    background: var(--input-bg);
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    color: var(--text);
-    padding: 9px 10px;
-    font-family: inherit;
-    font-size: 16px;
+  .row button {
+    width:100%;
   }
-
-  input[type="text"]:focus {
-    outline: none;
-    border-color: var(--accent);
-  }
-
-  button {
-    background: var(--accent);
-    color: #ffffff;
-    border: none;
-    border-radius: 6px;
-    padding: 9px 14px;
-    font-family: inherit;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-    min-height: 40px;
-  }
-
-  button:hover {
-    filter: brightness(1.08);
-  }
-
-  button.ghost {
-    background: transparent;
-    color: var(--dim);
-    border: 1px solid var(--line);
-    font-weight: 500;
-  }
-
-  button.ghost:hover {
-    color: var(--text);
-    border-color: var(--accent);
-  }
-
-  .presets {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-bottom: 12px;
-  }
-
-  .preset {
-    background: var(--panel);
-    border: 1px solid var(--line);
-    color: var(--dim);
-    padding: 5px 10px;
-    border-radius: 999px;
-    font-size: 12px;
-    font-weight: 500;
-    min-height: 32px;
-  }
-
-  .preset:hover {
-    color: var(--text);
-    border-color: var(--accent);
-  }
-
-  .toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-top: 4px;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .auto {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    color: var(--dim);
-  }
-
-  .auto input {
-    accent-color: var(--accent);
-  }
-
-  .status {
-    font-size: 12px;
-    color: var(--dim);
-    margin: 10px 0 4px;
-    min-height: 16px;
-  }
-
-  .status.err {
-    color: #e0455a;
-  }
-
-  .items {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .item {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    background: var(--input-bg);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    padding: 10px 12px;
-    gap: 8px;
-  }
-
-  .item .name {
-    font-size: 14px;
-    word-break: break-word;
-  }
-
-  .item .count {
-    font-size: 14px;
-    font-weight: 700;
-    color: var(--accent);
-  }
-
-  .empty {
-    text-align: center;
-    color: var(--dim);
-    font-size: 13px;
-    padding: 28px 0;
-  }
-
-  .updated {
-    text-align: right;
-    font-size: 11px;
-    color: var(--dim);
-    margin-top: 10px;
-  }
-
-  @media (max-width: 380px) {
-    body {
-      padding: 16px 12px 48px;
-    }
-
-    .row {
-      flex-direction: column;
-    }
-
-    .row button {
-      width: 100%;
-    }
-  }
+}
 </style>
 </head>
 
 <body>
 <div class="wrap">
 
-  <div class="header">
-    <h1>Stack Monitoring <span> · </span> aguking-stack</h1>
-    <a class="admin-link" href="/history">🕒 History</a>
-    <a class="admin-link" href="/admin">⚙ Admin</a>
-  </div>
+<div class="header">
+  <h1>Stack Monitoring <span> · </span> aguking-stack</h1>
 
-  <div class="panel">
-    <label for="ch">채널</label>
+  <a class="admin-link" href="/history">
+    🕒 History
+  </a>
 
-    <div class="row">
-      <input
-        id="ch"
-        type="text"
-        value="암본이수혁aguking"
-        placeholder="ex) 런던보안관"
-      >
-      <button id="loadBtn">확인</button>
-    </div>
+  <a class="admin-link" href="/admin">
+    ⚙ Admin
+  </a>
+</div>
 
-    <div class="presets" id="presets"></div>
+<div class="panel">
 
-    <div class="toolbar">
-      <label class="auto">
-        <input type="checkbox" id="autoRefresh">
-        ${AUTO_REFRESH_INTERVAL_MS / 1000}초마다 자동 새로고침
-      </label>
+<label for="ch">채널</label>
 
-      <button class="ghost" id="refreshBtn">새로고침 (수동)</button>
-    </div>
-  </div>
+<div class="row">
+  <input
+    id="ch"
+    type="text"
+    value="${PRIMARY_CHANNEL}"
+    placeholder="ex) 런던보안관"
+  >
 
-  <div class="status" id="status">
-    채널을 선택하거나 입력한 뒤 확인을 눌러주세요.
-  </div>
+  <button id="loadBtn">확인</button>
+</div>
 
-  <div class="panel" id="resultPanel" style="display:none;">
-    <div class="items" id="items"></div>
-    <div class="updated" id="updated"></div>
-  </div>
+<div class="presets" id="presets"></div>
+
+<div class="toolbar">
+  <label class="auto">
+    <input type="checkbox" id="autoRefresh">
+    ${AUTO_REFRESH_INTERVAL_MS / 1000}초마다 자동 새로고침
+  </label>
+
+  <button class="ghost" id="refreshBtn">
+    새로고침 (수동)
+  </button>
+</div>
+
+</div>
+
+<div class="status" id="status">
+  불러오는 중...
+</div>
+
+<div class="panel" id="resultPanel" style="display:none;">
+  <div class="items" id="items"></div>
+  <div class="updated" id="updated"></div>
+</div>
 
 </div>
 
@@ -377,9 +377,9 @@ const API = "/";
 
 const PRESETS = [
   {
-    label: "암본이수혁aguking",
-    value: "암본이수혁aguking"
-  },
+    label: "${PRIMARY_CHANNEL}",
+    value: "${PRIMARY_CHANNEL}"
+  }
 ];
 
 const chInput = document.getElementById("ch");
@@ -408,7 +408,8 @@ PRESETS.forEach(p => {
 
 function setStatus(msg, isErr) {
   statusEl.textContent = msg;
-  statusEl.className = "status" + (isErr ? " err" : "");
+  statusEl.className =
+    "status" + (isErr ? " err" : "");
 }
 
 function parseStackText(text) {
@@ -425,14 +426,14 @@ function parseStackText(text) {
 
     if (!m) {
       return {
-        name: c,
-        count: ""
+        name:c,
+        count:""
       };
     }
 
     return {
-      name: m[1].trim(),
-      count: m[2]
+      name:m[1].trim(),
+      count:m[2]
     };
   });
 }
@@ -455,21 +456,28 @@ async function load() {
       "&q=";
 
     const res = await fetch(url, {
-      cache: "no-store"
+      cache:"no-store"
     });
 
     const text = await res.text();
+
+    if (!res.ok) {
+      throw new Error(text || "HTTP " + res.status);
+    }
+
     const items = parseStackText(text);
 
     resultPanel.style.display = "block";
-
     itemsEl.replaceChildren();
 
     if (items.length === 0) {
       const empty = document.createElement("div");
+
       empty.className = "empty";
       empty.textContent = "저장된 항목이 없습니다.";
+
       itemsEl.appendChild(empty);
+
     } else {
       items.forEach(it => {
         const row = document.createElement("div");
@@ -497,34 +505,40 @@ async function load() {
     setStatus("정상적으로 불러왔습니다.");
 
   } catch (e) {
-    setStatus("불러오지 못했습니다.", true);
+    setStatus(
+      "불러오지 못했습니다: " +
+      (e && e.message ? e.message : "알 수 없는 오류"),
+      true
+    );
   }
 }
 
 document.getElementById("loadBtn").onclick = load;
 document.getElementById("refreshBtn").onclick = load;
 
-document.getElementById("autoRefresh").onchange = (e) => {
+document.getElementById("autoRefresh").onchange = e => {
   if (e.target.checked) {
     clearInterval(timer);
-    timer = setInterval(load, ${AUTO_REFRESH_INTERVAL_MS});
+
+    timer = setInterval(
+      load,
+      ${AUTO_REFRESH_INTERVAL_MS}
+    );
+
   } else {
     clearInterval(timer);
     timer = null;
   }
 };
 
-chInput.addEventListener("keydown", (e) => {
+chInput.addEventListener("keydown", e => {
   if (e.key === "Enter") {
     load();
   }
 });
 
-// 기본 채널 자동 선택 및 즉시 조회
-if (PRESETS.length > 0) {
-  chInput.value = PRESETS[0].value;
-  load();
-}
+chInput.value = PRESETS[0].value;
+load();
 </script>
 
 </body>
@@ -542,389 +556,392 @@ const ADMIN_HTML = `<!DOCTYPE html>
 <title>Stack Admin</title>
 
 <style>
-  :root {
-    --bg: #f5f8fc;
-    --panel: #ffffff;
-    --line: #dde6f0;
-    --text: #1c2733;
-    --dim: #7891a8;
-    --accent: #3b82f6;
-    --input-bg: #eef3f9;
-    --danger: #e0455a;
-  }
+:root {
+  --bg:#f5f8fc;
+  --panel:#fff;
+  --line:#dde6f0;
+  --text:#1c2733;
+  --dim:#7891a8;
+  --accent:#3b82f6;
+  --input-bg:#eef3f9;
+  --danger:#e0455a;
+  --warn:#f0a02a;
+}
 
-  * {
-    box-sizing: border-box;
-  }
+* { box-sizing:border-box; }
 
+body {
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font-family:"SF Mono","D2Coding",Consolas,monospace;
+  padding:24px 16px 60px;
+  min-height:100vh;
+}
+
+.wrap {
+  max-width:560px;
+  margin:0 auto;
+}
+
+h1 {
+  font-size:15px;
+  font-weight:600;
+  color:var(--dim);
+  margin:0 0 20px;
+}
+
+h1 span {
+  color:var(--accent);
+}
+
+.panel {
+  background:var(--panel);
+  border:1px solid var(--line);
+  border-radius:10px;
+  padding:16px;
+  margin-bottom:14px;
+  box-shadow:0 1px 2px rgba(59,130,246,.06);
+}
+
+label {
+  display:block;
+  font-size:12px;
+  color:var(--dim);
+  margin-bottom:6px;
+}
+
+.row {
+  display:flex;
+  gap:8px;
+  margin-bottom:10px;
+  flex-wrap:wrap;
+}
+
+input[type="text"],
+input[type="number"],
+select {
+  flex:1;
+  min-width:0;
+  background:var(--input-bg);
+  border:1px solid var(--line);
+  border-radius:6px;
+  color:var(--text);
+  padding:9px 10px;
+  font-family:inherit;
+  font-size:16px;
+}
+
+input:focus,
+select:focus {
+  outline:none;
+  border-color:var(--accent);
+}
+
+button {
+  background:var(--accent);
+  color:#fff;
+  border:none;
+  border-radius:6px;
+  padding:9px 14px;
+  font-family:inherit;
+  font-size:13px;
+  font-weight:600;
+  cursor:pointer;
+  min-height:40px;
+}
+
+button:hover {
+  filter:brightness(1.08);
+}
+
+button.ghost {
+  background:transparent;
+  color:var(--dim);
+  border:1px solid var(--line);
+  font-weight:500;
+}
+
+button.ghost:hover {
+  color:var(--text);
+  border-color:var(--accent);
+}
+
+button.danger {
+  color:var(--danger);
+}
+
+button.small {
+  padding:5px 9px;
+  font-size:12px;
+  min-height:32px;
+}
+
+.presets {
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+  margin-bottom:12px;
+}
+
+.preset {
+  background:var(--panel);
+  border:1px solid var(--line);
+  color:var(--dim);
+  padding:5px 10px;
+  border-radius:999px;
+  font-size:12px;
+  font-weight:500;
+  min-height:32px;
+}
+
+.preset.active {
+  color:var(--accent);
+  border-color:var(--accent);
+}
+
+.toolbar {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  margin-top:4px;
+  flex-wrap:wrap;
+  gap:8px;
+}
+
+.auto {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  font-size:12px;
+  color:var(--dim);
+}
+
+.auto input {
+  accent-color:var(--accent);
+}
+
+.status {
+  font-size:12px;
+  color:var(--dim);
+  margin:10px 0 4px;
+  min-height:16px;
+  white-space:pre-wrap;
+  word-break:break-word;
+}
+
+.status.err {
+  color:var(--danger);
+}
+
+.items {
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+
+.item {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  background:var(--input-bg);
+  border:1px solid var(--line);
+  border-radius:8px;
+  padding:10px 12px;
+  gap:8px;
+  flex-wrap:wrap;
+}
+
+.item .name {
+  font-size:14px;
+  flex:1;
+  word-break:break-word;
+  min-width:80px;
+}
+
+.item .count {
+  font-size:14px;
+  font-weight:700;
+  color:var(--accent);
+  min-width:28px;
+  text-align:right;
+}
+
+.item .btns {
+  display:flex;
+  gap:4px;
+  align-items:center;
+}
+
+.item .step {
+  width:56px;
+  text-align:center;
+  padding:5px 4px;
+  font-size:12px;
+  min-width:0;
+}
+
+.empty {
+  text-align:center;
+  color:var(--dim);
+  font-size:13px;
+  padding:28px 0;
+}
+
+.addbar {
+  display:flex;
+  gap:6px;
+}
+
+.addbar input[type="text"] {
+  flex:2;
+}
+
+.addbar input[type="number"] {
+  flex:1;
+  max-width:80px;
+}
+
+.footer-actions {
+  display:flex;
+  justify-content:flex-end;
+  gap:8px;
+  margin-top:4px;
+  flex-wrap:wrap;
+}
+
+@media (max-width:380px) {
   body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--text);
-    font-family: "SF Mono", "D2Coding", Consolas, monospace;
-    padding: 24px 16px 60px;
-    min-height: 100vh;
+    padding:16px 12px 48px;
   }
 
-  .wrap {
-    max-width: 560px;
-    margin: 0 auto;
+  .row:not(.addbar) {
+    flex-direction:column;
   }
 
-  h1 {
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--dim);
-    margin: 0 0 20px;
-  }
-
-  h1 span {
-    color: var(--accent);
-  }
-
-  .panel {
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    padding: 16px;
-    margin-bottom: 14px;
-    box-shadow: 0 1px 2px rgba(59, 130, 246, 0.06);
-  }
-
-  label {
-    display: block;
-    font-size: 12px;
-    color: var(--dim);
-    margin-bottom: 6px;
-  }
-
-  .row {
-    display: flex;
-    gap: 8px;
-    margin-bottom: 10px;
-    flex-wrap: wrap;
-  }
-
-  input[type="text"],
-  input[type="number"],
-  select {
-    flex: 1;
-    min-width: 0;
-    background: var(--input-bg);
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    color: var(--text);
-    padding: 9px 10px;
-    font-family: inherit;
-    font-size: 16px;
-  }
-
-  input:focus,
-  select:focus {
-    outline: none;
-    border-color: var(--accent);
-  }
-
-  button {
-    background: var(--accent);
-    color: #ffffff;
-    border: none;
-    border-radius: 6px;
-    padding: 9px 14px;
-    font-family: inherit;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-    min-height: 40px;
-  }
-
-  button:hover {
-    filter: brightness(1.08);
-  }
-
-  button.ghost {
-    background: transparent;
-    color: var(--dim);
-    border: 1px solid var(--line);
-    font-weight: 500;
-  }
-
-  button.ghost:hover {
-    color: var(--text);
-    border-color: var(--accent);
-  }
-
-  button.danger {
-    color: var(--danger);
-  }
-
-  button.small {
-    padding: 5px 9px;
-    font-size: 12px;
-    min-height: 32px;
-  }
-
-  .presets {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-bottom: 12px;
-  }
-
-  .preset {
-    background: var(--panel);
-    border: 1px solid var(--line);
-    color: var(--dim);
-    padding: 5px 10px;
-    border-radius: 999px;
-    font-size: 12px;
-    font-weight: 500;
-    min-height: 32px;
-  }
-
-  .preset:hover {
-    color: var(--text);
-    border-color: var(--accent);
-  }
-
-  .preset.active {
-    color: var(--accent);
-    border-color: var(--accent);
-  }
-
-  .toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-top: 4px;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .auto {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    color: var(--dim);
-  }
-
-  .auto input {
-    accent-color: var(--accent);
-  }
-
-  .status {
-    font-size: 12px;
-    color: var(--dim);
-    margin: 10px 0 4px;
-    min-height: 16px;
-  }
-
-  .status.err {
-    color: var(--danger);
-  }
-
-  .items {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    background: var(--input-bg);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    padding: 10px 12px;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-
-  .item .name {
-    font-size: 14px;
-    flex: 1;
-    word-break: break-word;
-    min-width: 80px;
-  }
-
-  .item .count {
-    font-size: 14px;
-    font-weight: 700;
-    color: var(--accent);
-    min-width: 28px;
-    text-align: right;
-  }
-
-  .item .btns {
-    display: flex;
-    gap: 4px;
-    align-items: center;
-  }
-
-  .item .step {
-    width: 48px;
-    text-align: center;
-    padding: 5px 4px;
-    font-size: 12px;
-    min-width: 0;
-  }
-
-  .empty {
-    text-align: center;
-    color: var(--dim);
-    font-size: 13px;
-    padding: 28px 0;
-  }
-
-  .addbar {
-    display: flex;
-    gap: 6px;
-  }
-
-  .addbar input[type="text"] {
-    flex: 2;
-  }
-
-  .addbar input[type="number"] {
-    flex: 1;
-    max-width: 70px;
+  .row:not(.addbar) button {
+    width:100%;
   }
 
   .footer-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-    margin-top: 4px;
-    flex-wrap: wrap;
+    flex-direction:column;
   }
 
-  @media (max-width: 380px) {
-    body {
-      padding: 16px 12px 48px;
-    }
-
-    .row:not(.addbar) {
-      flex-direction: column;
-    }
-
-    .row:not(.addbar) button {
-      width: 100%;
-    }
-
-    .footer-actions {
-      flex-direction: column;
-    }
-
-    .footer-actions button {
-      width: 100%;
-    }
+  .footer-actions button {
+    width:100%;
   }
+}
 </style>
 </head>
 
 <body>
 <div class="wrap">
 
-  <h1>Stack Admin <span> · </span> aguking-stack</h1>
+<h1>Stack Admin <span> · </span> aguking-stack</h1>
 
-  <div class="panel">
-    <label class="auto" style="margin-bottom:0;">
-      <input type="checkbox" id="maintenanceToggle">
-      Maintenance mode
-    </label>
+<div class="panel">
 
-    <div class="status" id="maintenanceStatus">
-      상태 확인 중...
-    </div>
-  </div>
+<label class="auto" style="margin-bottom:0;">
+  <input type="checkbox" id="maintenanceToggle">
+  Maintenance mode
+</label>
 
-  <div class="panel">
+<div class="status" id="maintenanceStatus">
+  상태 확인 중...
+</div>
 
-    <label for="ch">채널</label>
+</div>
 
-    <div class="row">
-      <input
-        id="ch"
-        type="text"
-        value="암본이수혁aguking"
-        placeholder="ex) 런던보안관"
-      >
-      <button id="loadBtn">불러오기</button>
-    </div>
+<div class="panel">
 
-    <div class="presets" id="presets"></div>
+<label for="ch">채널</label>
 
-    <div class="toolbar">
-      <label class="auto">
-        <input type="checkbox" id="autoRefresh">
-        ${AUTO_REFRESH_INTERVAL_MS / 1000}초마다 자동 새로고침
-      </label>
+<div class="row">
+  <input
+    id="ch"
+    type="text"
+    value="${PRIMARY_CHANNEL}"
+    placeholder="ex) 런던보안관"
+  >
 
-      <button class="ghost" id="refreshBtn">
-        새로고침 (수동)
-      </button>
-    </div>
+  <button id="loadBtn">불러오기</button>
+</div>
 
-  </div>
+<div class="presets" id="presets"></div>
 
-  <div class="status" id="status">
-    채널을 선택하거나 입력한 뒤 불러오기를 눌러주세요.
-  </div>
+<div class="toolbar">
 
-  <div class="panel" id="resultPanel" style="display:none;">
+<label class="auto">
+  <input type="checkbox" id="autoRefresh">
+  ${AUTO_REFRESH_INTERVAL_MS / 1000}초마다 자동 새로고침
+</label>
 
-    <div class="items" id="items"></div>
+<button class="ghost" id="refreshBtn">
+  새로고침 (수동)
+</button>
 
-    <div class="row addbar" style="margin-top:12px;">
+</div>
 
-      <select id="newItem">
-        <option value="흡연">흡연</option>
-        <option value="금연">금연</option>
-        <option value="먹어">먹어</option>
-        <option value="먹지마">먹지마</option>
-        <option value="짠">짠</option>
-        <option value="__custom__">직접입력</option>
-      </select>
+</div>
 
-      <input
-        id="newItemCustom"
-        type="text"
-        placeholder="입력"
-        style="display:none;"
-      >
+<div class="status" id="status">
+  불러오는 중...
+</div>
 
-      <input
-        id="newAmount"
-        type="number"
-        value="1"
-        step="any"
-        min="0.01"
-        inputmode="decimal"
-      >
+<div class="panel" id="resultPanel" style="display:none;">
 
-      <button class="ghost" id="subBtn">
-        차감
-      </button>
+<div class="items" id="items"></div>
 
-      <button id="addBtn">
-        추가
-      </button>
+<div class="row addbar" style="margin-top:12px;">
 
-    </div>
+<select id="newItem">
+  <option value="흡연">흡연</option>
+  <option value="금연">금연</option>
+  <option value="먹어">먹어</option>
+  <option value="먹지마">먹지마</option>
+  <option value="짠">짠</option>
+  <option value="__custom__">직접입력</option>
+</select>
 
-    <div class="footer-actions">
-      <button class="ghost danger" id="resetBtn">
-        Channel Reset
-      </button>
+<input
+  id="newItemCustom"
+  type="text"
+  placeholder="입력"
+  style="display:none;"
+>
 
-      <button class="ghost danger" id="resetHistoryBtn">
-        History Reset
-      </button>
-    </div>
+<input
+  id="newAmount"
+  type="number"
+  value="1"
+  step="any"
+  min="0.01"
+  inputmode="decimal"
+>
 
-  </div>
+<button class="ghost" id="subBtn">
+  차감
+</button>
+
+<button id="addBtn">
+  추가
+</button>
+
+</div>
+
+<div class="footer-actions">
+
+<button class="ghost danger" id="resetBtn">
+  Channel Reset
+</button>
+
+<button class="ghost danger" id="resetHistoryBtn">
+  History Reset
+</button>
+
+</div>
+
+</div>
 
 </div>
 
@@ -933,21 +950,31 @@ const API = "/";
 
 const PRESETS = [
   {
-    label: "암본이수혁aguking",
-    value: "암본이수혁aguking"
-  },
+    label:"${PRIMARY_CHANNEL}",
+    value:"${PRIMARY_CHANNEL}"
+  }
 ];
 
-const chInput = document.getElementById("ch");
-const statusEl = document.getElementById("status");
-const resultPanel = document.getElementById("resultPanel");
-const itemsEl = document.getElementById("items");
-const presetsEl = document.getElementById("presets");
+const chInput =
+  document.getElementById("ch");
 
-const newItemSelect = document.getElementById("newItem");
-const newItemCustom = document.getElementById("newItemCustom");
+const statusEl =
+  document.getElementById("status");
 
-let timer = null;
+const resultPanel =
+  document.getElementById("resultPanel");
+
+const itemsEl =
+  document.getElementById("items");
+
+const presetsEl =
+  document.getElementById("presets");
+
+const newItemSelect =
+  document.getElementById("newItem");
+
+const newItemCustom =
+  document.getElementById("newItemCustom");
 
 const maintenanceToggle =
   document.getElementById("maintenanceToggle");
@@ -955,10 +982,31 @@ const maintenanceToggle =
 const maintenanceStatusEl =
   document.getElementById("maintenanceStatus");
 
+let timer = null;
+
+function setStatus(msg, isErr) {
+  statusEl.textContent = msg;
+
+  statusEl.className =
+    "status" +
+    (isErr ? " err" : "");
+}
+
 function renderMaintenanceStatus(on) {
-  maintenanceStatusEl.textContent = on
-    ? "🔧 ON - 나이트봇 요청에는 점검 안내 문구만 응답합니다."
-    : "정상 작동 중입니다.";
+  maintenanceStatusEl.textContent =
+    on
+      ? "🔧 ON - 나이트봇 요청에는 점검 안내 문구만 응답합니다."
+      : "정상 작동 중입니다.";
+}
+
+async function readError(res) {
+  const text = await res.text();
+
+  if (text) {
+    return "HTTP " + res.status + ": " + text;
+  }
+
+  return "HTTP " + res.status;
 }
 
 async function loadMaintenanceStatus() {
@@ -966,67 +1014,96 @@ async function loadMaintenanceStatus() {
     const res = await fetch(
       "/admin/maintenance-status",
       {
-        cache: "no-store"
+        cache:"no-store"
       }
     );
 
     if (!res.ok) {
-      throw new Error("unauthorized");
+      throw new Error(
+        await readError(res)
+      );
     }
 
     const data = await res.json();
 
-    maintenanceToggle.checked = !!data.on;
-    renderMaintenanceStatus(!!data.on);
+    maintenanceToggle.checked =
+      !!data.on;
+
+    renderMaintenanceStatus(
+      !!data.on
+    );
 
   } catch (e) {
     maintenanceStatusEl.textContent =
-      "점검 모드 상태를 불러오지 못했습니다.";
+      "점검 모드 상태 오류: " +
+      (e && e.message
+        ? e.message
+        : "알 수 없는 오류");
   }
 }
 
-maintenanceToggle.addEventListener("change", async (e) => {
-  const on = e.target.checked;
+maintenanceToggle.addEventListener(
+  "change",
+  async e => {
 
-  maintenanceStatusEl.textContent = "변경 중...";
+    const on = e.target.checked;
 
-  try {
-    const res = await fetch(
-      "/admin/maintenance",
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json"
-        },
-        body: JSON.stringify({ on })
-      }
-    );
-
-    if (!res.ok) {
-      throw new Error("failed");
-    }
-
-    renderMaintenanceStatus(on);
-
-  } catch (err) {
     maintenanceStatusEl.textContent =
-      "변경하지 못했습니다.";
+      "변경 중...";
 
-    maintenanceToggle.checked = !on;
+    try {
+      const res = await fetch(
+        "/admin/maintenance",
+        {
+          method:"POST",
+          headers:{
+            "content-type":
+              "application/json"
+          },
+          body:JSON.stringify({ on })
+        }
+      );
+
+      if (!res.ok) {
+        throw new Error(
+          await readError(res)
+        );
+      }
+
+      renderMaintenanceStatus(on);
+
+    } catch (err) {
+
+      maintenanceStatusEl.textContent =
+        "변경 실패: " +
+        (err && err.message
+          ? err.message
+          : "알 수 없는 오류");
+
+      maintenanceToggle.checked =
+        !on;
+    }
   }
-});
+);
 
 loadMaintenanceStatus();
 
 PRESETS.forEach(p => {
-  const b = document.createElement("button");
 
+  const b =
+    document.createElement("button");
+
+  b.type = "button";
   b.className = "preset";
   b.textContent = p.label;
 
   b.onclick = () => {
     chInput.value = p.value;
-    highlightPreset(p.value);
+
+    highlightPreset(
+      p.value
+    );
+
     load();
   };
 
@@ -1034,61 +1111,69 @@ PRESETS.forEach(p => {
 });
 
 function highlightPreset(value) {
-  [...presetsEl.children].forEach((b, i) => {
-    b.classList.toggle(
-      "active",
-      PRESETS[i].value === value
-    );
-  });
-}
 
-function setStatus(msg, isErr) {
-  statusEl.textContent = msg;
-  statusEl.className =
-    "status" + (isErr ? " err" : "");
+  [...presetsEl.children]
+    .forEach((b, i) => {
+
+      b.classList.toggle(
+        "active",
+        PRESETS[i].value === value
+      );
+    });
 }
 
 function parseStackText(text) {
+
   const t = text.trim();
 
-  if (t === "저장된 항목이 없습니다.") {
+  if (
+    t === "저장된 항목이 없습니다."
+  ) {
     return [];
   }
 
   return t.split(",").map(chunk => {
+
     const c = chunk.trim();
 
-    const m = c.match(
-      /^(.*)\\s(-?\\d+(?:\\.\\d+)?)$/
-    );
+    const m =
+      c.match(
+        /^(.*)\\s(-?\\d+(?:\\.\\d+)?)$/
+      );
 
     if (!m) {
       return {
-        name: c,
-        rawName: c,
-        count: ""
+        name:c,
+        rawName:c,
+        count:""
       };
     }
 
-    const displayName = m[1].trim();
+    const displayName =
+      m[1].trim();
 
     return {
-      name: displayName,
-      rawName: stripEmoji(displayName),
-      count: m[2]
+      name:displayName,
+      rawName:stripEmoji(displayName),
+      count:m[2]
     };
   });
 }
 
 function stripEmoji(name) {
-  const m = name.match(
-    /^\\p{Extended_Pictographic}\\uFE0F?\\s+(.*)$/u
-  );
 
-  return m ? m[1] : name;
+  const m =
+    name.match(
+      /^\\p{Extended_Pictographic}\\uFE0F?\\s+(.*)$/u
+    );
+
+  return m
+    ? m[1]
+    : name;
 }
 
 async function callApi(ch, q) {
+
   const url =
     API +
     "?ch=" +
@@ -1096,45 +1181,81 @@ async function callApi(ch, q) {
     "&q=" +
     encodeURIComponent(q);
 
-  const res = await fetch(url, {
-    cache: "no-store"
-  });
+  const res =
+    await fetch(url, {
+      cache:"no-store"
+    });
+
+  if (!res.ok) {
+    throw new Error(
+      await readError(res)
+    );
+  }
 
   return await res.text();
 }
 
 async function load() {
-  const ch = chInput.value.trim();
+
+  const ch =
+    chInput.value.trim();
 
   if (!ch) {
-    setStatus("채널을 입력해주세요.", true);
+    setStatus(
+      "채널을 입력해주세요.",
+      true
+    );
     return;
   }
 
-  setStatus("불러오는 중...");
+  setStatus(
+    "불러오는 중..."
+  );
 
   try {
-    const text = await callApi(ch, "");
 
-    render(parseStackText(text));
+    const text =
+      await callApi(ch, "");
 
-    setStatus("정상적으로 불러왔습니다.");
+    render(
+      parseStackText(text)
+    );
+
+    setStatus(
+      "정상적으로 불러왔습니다."
+    );
 
   } catch (e) {
-    setStatus("불러오지 못했습니다.", true);
+
+    setStatus(
+      "불러오기 실패: " +
+      (
+        e && e.message
+          ? e.message
+          : "알 수 없는 오류"
+      ),
+      true
+    );
   }
 }
 
 function parseStrictPositiveNumber(raw) {
-  const s = String(raw).trim();
 
-  if (!/^\\d+(\\.\\d+)?$/.test(s)) {
+  const s =
+    String(raw).trim();
+
+  if (
+    !/^\\d+(?:\\.\\d+)?$/.test(s)
+  ) {
     return null;
   }
 
   const n = Number(s);
 
-  if (!Number.isFinite(n) || n <= 0) {
+  if (
+    !Number.isFinite(n) ||
+    n <= 0
+  ) {
     return null;
   }
 
@@ -1142,15 +1263,21 @@ function parseStrictPositiveNumber(raw) {
 }
 
 function render(items) {
-  resultPanel.style.display = "block";
+
+  resultPanel.style.display =
+    "block";
 
   itemsEl.replaceChildren();
 
-  if (items.length === 0) {
-    const empty = document.createElement("div");
+  if (!items.length) {
+
+    const empty =
+      document.createElement("div");
 
     empty.className = "empty";
-    empty.textContent = "저장된 항목이 없습니다.";
+
+    empty.textContent =
+      "저장된 항목이 없습니다.";
 
     itemsEl.appendChild(empty);
 
@@ -1158,21 +1285,32 @@ function render(items) {
   }
 
   items.forEach(it => {
-    const row = document.createElement("div");
+
+    const row =
+      document.createElement("div");
+
     row.className = "item";
 
-    const nameEl = document.createElement("span");
+    const nameEl =
+      document.createElement("span");
+
     nameEl.className = "name";
     nameEl.textContent = it.name;
 
-    const countEl = document.createElement("span");
+    const countEl =
+      document.createElement("span");
+
     countEl.className = "count";
     countEl.textContent = it.count;
 
-    const btns = document.createElement("span");
+    const btns =
+      document.createElement("span");
+
     btns.className = "btns";
 
-    const stepInput = document.createElement("input");
+    const stepInput =
+      document.createElement("input");
+
     stepInput.type = "number";
     stepInput.className = "step";
     stepInput.value = "1";
@@ -1180,20 +1318,32 @@ function render(items) {
     stepInput.min = "0.01";
     stepInput.inputMode = "decimal";
 
-    const minusBtn = document.createElement("button");
-    minusBtn.className = "ghost small";
-    minusBtn.dataset.act = "minus";
-    minusBtn.textContent = "차감";
+    const minusBtn =
+      document.createElement("button");
 
-    const plusBtn = document.createElement("button");
-    plusBtn.className = "small";
-    plusBtn.dataset.act = "plus";
-    plusBtn.textContent = "추가";
+    minusBtn.className =
+      "ghost small";
 
-    const delBtn = document.createElement("button");
-    delBtn.className = "ghost danger small";
-    delBtn.dataset.act = "del";
-    delBtn.textContent = "삭제";
+    minusBtn.textContent =
+      "차감";
+
+    const plusBtn =
+      document.createElement("button");
+
+    plusBtn.className =
+      "small";
+
+    plusBtn.textContent =
+      "추가";
+
+    const delBtn =
+      document.createElement("button");
+
+    delBtn.className =
+      "ghost danger small";
+
+    delBtn.textContent =
+      "삭제";
 
     btns.appendChild(stepInput);
     btns.appendChild(minusBtn);
@@ -1205,41 +1355,52 @@ function render(items) {
     row.appendChild(btns);
 
     const getStep = () =>
-      parseStrictPositiveNumber(stepInput.value);
+      parseStrictPositiveNumber(
+        stepInput.value
+      );
 
     plusBtn.onclick = () => {
+
       const n = getStep();
 
       if (n === null) {
         setStatus(
-          "숫자는 0 보다 큰 값 (소수 가능) 만 입력할 수 있습니다.",
+          "수량은 0보다 큰 숫자만 입력할 수 있습니다.",
           true
         );
         return;
       }
 
       runCommand(
-        "추가 " + it.rawName + " " + n
+        "추가 " +
+        it.rawName +
+        " " +
+        n
       );
     };
 
     minusBtn.onclick = () => {
+
       const n = getStep();
 
       if (n === null) {
         setStatus(
-          "숫자는 0 보다 큰 값 (소수 가능) 만 입력할 수 있습니다.",
+          "수량은 0보다 큰 숫자만 입력할 수 있습니다.",
           true
         );
         return;
       }
 
       runCommand(
-        "차감 " + it.rawName + " " + n
+        "차감 " +
+        it.rawName +
+        " " +
+        n
       );
     };
 
     delBtn.onclick = () => {
+
       if (
         confirm(
           it.name +
@@ -1247,7 +1408,8 @@ function render(items) {
         )
       ) {
         runCommand(
-          "삭제 " + it.rawName
+          "삭제 " +
+          it.rawName
         );
       }
     };
@@ -1257,46 +1419,82 @@ function render(items) {
 }
 
 async function runCommand(q) {
-  const ch = chInput.value.trim();
+
+  const ch =
+    chInput.value.trim();
 
   if (!ch) {
-    setStatus("채널을 입력해주세요.", true);
+    setStatus(
+      "채널을 입력해주세요.",
+      true
+    );
     return;
   }
 
-  setStatus("처리 중...");
+  setStatus(
+    "처리 중..."
+  );
 
   try {
-    await callApi(ch, q);
+
+    const result =
+      await callApi(ch, q);
+
     await load();
 
+    setStatus(
+      "처리 완료: " +
+      result
+    );
+
   } catch (e) {
-    setStatus("처리하지 못했습니다.", true);
+
+    setStatus(
+      "처리 실패: " +
+      (
+        e && e.message
+          ? e.message
+          : "알 수 없는 오류"
+      ),
+      true
+    );
   }
 }
 
-document.getElementById("loadBtn").onclick = load;
-document.getElementById("refreshBtn").onclick = load;
+document.getElementById(
+  "loadBtn"
+).onclick = load;
 
-document.getElementById("autoRefresh").onchange =
-  (e) => {
-    if (e.target.checked) {
-      clearInterval(timer);
+document.getElementById(
+  "refreshBtn"
+).onclick = load;
 
-      timer = setInterval(
+document.getElementById(
+  "autoRefresh"
+).onchange = e => {
+
+  if (e.target.checked) {
+
+    clearInterval(timer);
+
+    timer =
+      setInterval(
         load,
         ${AUTO_REFRESH_INTERVAL_MS}
       );
 
-    } else {
-      clearInterval(timer);
-      timer = null;
-    }
-  };
+  } else {
+
+    clearInterval(timer);
+    timer = null;
+  }
+};
 
 newItemSelect.onchange = () => {
+
   const isCustom =
-    newItemSelect.value === "__custom__";
+    newItemSelect.value ===
+    "__custom__";
 
   newItemCustom.style.display =
     isCustom ? "" : "none";
@@ -1308,7 +1506,8 @@ newItemSelect.onchange = () => {
 
 newItemCustom.addEventListener(
   "keydown",
-  (e) => {
+  e => {
+
     if (e.key === "Enter") {
       document
         .getElementById("addBtn")
@@ -1318,8 +1517,10 @@ newItemCustom.addEventListener(
 );
 
 function getNewItemName() {
+
   const isCustom =
-    newItemSelect.value === "__custom__";
+    newItemSelect.value ===
+    "__custom__";
 
   return isCustom
     ? newItemCustom.value.trim()
@@ -1327,15 +1528,19 @@ function getNewItemName() {
 }
 
 function getNewAmount() {
+
   const raw =
-    document.getElementById("newAmount").value;
+    document.getElementById(
+      "newAmount"
+    ).value;
 
   const n =
     parseStrictPositiveNumber(raw);
 
   if (n === null) {
+
     setStatus(
-      "숫자는 0 보다 큰 값 (소수 가능) 만 입력할 수 있습니다.",
+      "수량은 0보다 큰 숫자만 입력할 수 있습니다.",
       true
     );
 
@@ -1345,40 +1550,12 @@ function getNewAmount() {
   return n;
 }
 
-document.getElementById("addBtn").onclick = () => {
-  const isCustom =
-    newItemSelect.value === "__custom__";
+document.getElementById(
+  "addBtn"
+).onclick = () => {
 
-  const name = getNewItemName();
-
-  if (!name) {
-    setStatus(
-      "항목 이름을 입력해주세요.",
-      true
-    );
-    return;
-  }
-
-  const amount = getNewAmount();
-
-  if (amount === null) {
-    return;
-  }
-
-  runCommand(
-    "추가 " + name + " " + amount
-  );
-
-  if (isCustom) {
-    newItemCustom.value = "";
-  }
-};
-
-document.getElementById("subBtn").onclick = () => {
-  const isCustom =
-    newItemSelect.value === "__custom__";
-
-  const name = getNewItemName();
+  const name =
+    getNewItemName();
 
   if (!name) {
     setStatus(
@@ -1388,27 +1565,73 @@ document.getElementById("subBtn").onclick = () => {
     return;
   }
 
-  const amount = getNewAmount();
+  const amount =
+    getNewAmount();
 
   if (amount === null) {
     return;
   }
 
   runCommand(
-    "차감 " + name + " " + amount
+    "추가 " +
+    name +
+    " " +
+    amount
   );
 
-  if (isCustom) {
+  if (
+    newItemSelect.value ===
+    "__custom__"
+  ) {
     newItemCustom.value = "";
   }
 };
 
-document.getElementById("resetBtn").onclick = () => {
-  const ch = chInput.value.trim();
+document.getElementById(
+  "subBtn"
+).onclick = () => {
 
-  if (!ch) {
+  const name =
+    getNewItemName();
+
+  if (!name) {
+    setStatus(
+      "항목 이름을 입력해주세요.",
+      true
+    );
     return;
   }
+
+  const amount =
+    getNewAmount();
+
+  if (amount === null) {
+    return;
+  }
+
+  runCommand(
+    "차감 " +
+    name +
+    " " +
+    amount
+  );
+
+  if (
+    newItemSelect.value ===
+    "__custom__"
+  ) {
+    newItemCustom.value = "";
+  }
+};
+
+document.getElementById(
+  "resetBtn"
+).onclick = () => {
+
+  const ch =
+    chInput.value.trim();
+
+  if (!ch) return;
 
   if (
     confirm(
@@ -1420,40 +1643,50 @@ document.getElementById("resetBtn").onclick = () => {
   }
 };
 
-document.getElementById("resetHistoryBtn").onclick =
-  () => {
-    const ch = chInput.value.trim();
+document.getElementById(
+  "resetHistoryBtn"
+).onclick = () => {
 
-    if (!ch) {
-      setStatus(
-        "채널을 입력해주세요.",
-        true
-      );
-      return;
-    }
+  const ch =
+    chInput.value.trim();
 
-    if (
-      confirm(
-        ch +
-        " 채널의 기록 (History) 을 모두 삭제할까요? 되돌릴 수 없습니다."
-      )
-    ) {
-      runCommand("기록초기화");
-    }
-  };
-
-chInput.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") {
-    load();
+  if (!ch) {
+    setStatus(
+      "채널을 입력해주세요.",
+      true
+    );
+    return;
   }
-});
 
-// 기본 채널 자동 선택 및 즉시 조회
-if (PRESETS.length > 0) {
-  chInput.value = PRESETS[0].value;
-  highlightPreset(chInput.value);
-  load();
-}
+  if (
+    confirm(
+      ch +
+      " 채널의 기록(History)을 모두 삭제할까요? 되돌릴 수 없습니다."
+    )
+  ) {
+    runCommand(
+      "기록초기화"
+    );
+  }
+};
+
+chInput.addEventListener(
+  "keydown",
+  e => {
+    if (e.key === "Enter") {
+      load();
+    }
+  }
+);
+
+chInput.value =
+  PRESETS[0].value;
+
+highlightPreset(
+  chInput.value
+);
+
+load();
 </script>
 
 </body>
@@ -1471,373 +1704,396 @@ const HISTORY_HTML = `<!DOCTYPE html>
 <title>Stack History</title>
 
 <style>
-  :root {
-    --bg: #f5f8fc;
-    --panel: #ffffff;
-    --line: #dde6f0;
-    --text: #1c2733;
-    --dim: #7891a8;
-    --accent: #3b82f6;
-    --input-bg: #eef3f9;
-    --warn: #f0a02a;
-  }
+:root {
+  --bg:#f5f8fc;
+  --panel:#fff;
+  --line:#dde6f0;
+  --text:#1c2733;
+  --dim:#7891a8;
+  --accent:#3b82f6;
+  --input-bg:#eef3f9;
+  --warn:#f0a02a;
+  --danger:#e0455a;
+}
 
-  * {
-    box-sizing: border-box;
-  }
+* { box-sizing:border-box; }
 
+body {
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font-family:"SF Mono","D2Coding",Consolas,monospace;
+  padding:24px 16px 60px;
+  min-height:100vh;
+}
+
+.wrap {
+  max-width:640px;
+  margin:0 auto;
+}
+
+.header {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  margin-bottom:20px;
+  flex-wrap:wrap;
+  gap:8px;
+}
+
+h1 {
+  font-size:15px;
+  font-weight:600;
+  letter-spacing:.02em;
+  color:var(--dim);
+  margin:0;
+}
+
+h1 span {
+  color:var(--accent);
+}
+
+.admin-link {
+  font-size:12px;
+  color:var(--dim);
+  text-decoration:none;
+  border:1px solid var(--line);
+  border-radius:999px;
+  padding:5px 12px;
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  background:var(--panel);
+}
+
+.admin-link:hover {
+  color:var(--text);
+  border-color:var(--accent);
+}
+
+.panel {
+  background:var(--panel);
+  border:1px solid var(--line);
+  border-radius:10px;
+  padding:16px;
+  margin-bottom:14px;
+  box-shadow:0 1px 2px rgba(59,130,246,.06);
+}
+
+label {
+  display:block;
+  font-size:12px;
+  color:var(--dim);
+  margin-bottom:6px;
+}
+
+.row {
+  display:flex;
+  gap:8px;
+  margin-bottom:10px;
+  flex-wrap:wrap;
+}
+
+input[type="text"] {
+  flex:1;
+  min-width:0;
+  background:var(--input-bg);
+  border:1px solid var(--line);
+  border-radius:6px;
+  color:var(--text);
+  padding:9px 10px;
+  font-family:inherit;
+  font-size:16px;
+}
+
+input[type="text"]:focus {
+  outline:none;
+  border-color:var(--accent);
+}
+
+button {
+  background:var(--accent);
+  color:#fff;
+  border:none;
+  border-radius:6px;
+  padding:9px 14px;
+  font-family:inherit;
+  font-size:13px;
+  font-weight:600;
+  cursor:pointer;
+  min-height:40px;
+}
+
+button:hover {
+  filter:brightness(1.08);
+}
+
+button.ghost {
+  background:transparent;
+  color:var(--dim);
+  border:1px solid var(--line);
+  font-weight:500;
+}
+
+.presets {
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+  margin-bottom:12px;
+}
+
+.preset {
+  background:var(--panel);
+  border:1px solid var(--line);
+  color:var(--dim);
+  padding:5px 10px;
+  border-radius:999px;
+  font-size:12px;
+  font-weight:500;
+  min-height:32px;
+}
+
+.toolbar {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  margin-top:4px;
+  flex-wrap:wrap;
+  gap:8px;
+}
+
+.auto {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  font-size:12px;
+  color:var(--dim);
+}
+
+.auto input {
+  accent-color:var(--accent);
+}
+
+.status {
+  font-size:12px;
+  color:var(--dim);
+  margin:10px 0 4px;
+  min-height:16px;
+  white-space:pre-wrap;
+  word-break:break-word;
+}
+
+.status.err {
+  color:var(--danger);
+}
+
+.log {
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+}
+
+.entry {
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  background:var(--input-bg);
+  border:1px solid var(--line);
+  border-radius:8px;
+  padding:10px 12px;
+  gap:10px;
+  flex-wrap:wrap;
+}
+
+.entry .when {
+  font-size:11px;
+  color:var(--dim);
+  white-space:nowrap;
+}
+
+.entry .what {
+  font-size:13px;
+  flex:1;
+  min-width:140px;
+}
+
+.entry .action {
+  font-weight:700;
+}
+
+.entry .action.add {
+  color:var(--accent);
+}
+
+.entry .action.sub {
+  color:var(--warn);
+}
+
+.entry .action.del,
+.entry .action.reset {
+  color:var(--danger);
+}
+
+.entry .count {
+  font-size:12px;
+  color:var(--dim);
+  white-space:nowrap;
+}
+
+.empty {
+  text-align:center;
+  color:var(--dim);
+  font-size:13px;
+  padding:28px 0;
+}
+
+@media (max-width:380px) {
   body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--text);
-    font-family: "SF Mono", "D2Coding", Consolas, monospace;
-    padding: 24px 16px 60px;
-    min-height: 100vh;
-  }
-
-  .wrap {
-    max-width: 640px;
-    margin: 0 auto;
-  }
-
-  .header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 20px;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  h1 {
-    font-size: 15px;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    color: var(--dim);
-    margin: 0;
-  }
-
-  h1 span {
-    color: var(--accent);
-  }
-
-  .admin-link {
-    font-size: 12px;
-    color: var(--dim);
-    text-decoration: none;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    padding: 5px 12px;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    background: var(--panel);
-  }
-
-  .admin-link:hover {
-    color: var(--text);
-    border-color: var(--accent);
-  }
-
-  .panel {
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    padding: 16px;
-    margin-bottom: 14px;
-    box-shadow: 0 1px 2px rgba(59, 130, 246, 0.06);
-  }
-
-  label {
-    display: block;
-    font-size: 12px;
-    color: var(--dim);
-    margin-bottom: 6px;
+    padding:16px 12px 48px;
   }
 
   .row {
-    display: flex;
-    gap: 8px;
-    margin-bottom: 10px;
-    flex-wrap: wrap;
+    flex-direction:column;
   }
 
-  input[type="text"] {
-    flex: 1;
-    min-width: 0;
-    background: var(--input-bg);
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    color: var(--text);
-    padding: 9px 10px;
-    font-family: inherit;
-    font-size: 16px;
-  }
-
-  input[type="text"]:focus {
-    outline: none;
-    border-color: var(--accent);
-  }
-
-  button {
-    background: var(--accent);
-    color: #ffffff;
-    border: none;
-    border-radius: 6px;
-    padding: 9px 14px;
-    font-family: inherit;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-    min-height: 40px;
-  }
-
-  button:hover {
-    filter: brightness(1.08);
-  }
-
-  button.ghost {
-    background: transparent;
-    color: var(--dim);
-    border: 1px solid var(--line);
-    font-weight: 500;
-  }
-
-  button.ghost:hover {
-    color: var(--text);
-    border-color: var(--accent);
-  }
-
-  .presets {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-bottom: 12px;
-  }
-
-  .preset {
-    background: var(--panel);
-    border: 1px solid var(--line);
-    color: var(--dim);
-    padding: 5px 10px;
-    border-radius: 999px;
-    font-size: 12px;
-    font-weight: 500;
-    min-height: 32px;
-  }
-
-  .preset:hover {
-    color: var(--text);
-    border-color: var(--accent);
-  }
-
-  .toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-top: 4px;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .auto {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    color: var(--dim);
-  }
-
-  .auto input {
-    accent-color: var(--accent);
-  }
-
-  .status {
-    font-size: 12px;
-    color: var(--dim);
-    margin: 10px 0 4px;
-    min-height: 16px;
-  }
-
-  .status.err {
-    color: #e0455a;
-  }
-
-  .log {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
+  .row button {
+    width:100%;
   }
 
   .entry {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    background: var(--input-bg);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    padding: 10px 12px;
-    gap: 10px;
-    flex-wrap: wrap;
+    flex-direction:column;
+    align-items:flex-start;
   }
-
-  .entry .when {
-    font-size: 11px;
-    color: var(--dim);
-    white-space: nowrap;
-  }
-
-  .entry .what {
-    font-size: 13px;
-    flex: 1;
-    min-width: 140px;
-  }
-
-  .entry .action {
-    font-weight: 700;
-  }
-
-  .entry .action.add {
-    color: var(--accent);
-  }
-
-  .entry .action.sub {
-    color: var(--warn);
-  }
-
-  .entry .action.del {
-    color: #e0455a;
-  }
-
-  .entry .action.reset {
-    color: #e0455a;
-  }
-
-  .entry .count {
-    font-size: 12px;
-    color: var(--dim);
-    white-space: nowrap;
-  }
-
-  .empty {
-    text-align: center;
-    color: var(--dim);
-    font-size: 13px;
-    padding: 28px 0;
-  }
-
-  @media (max-width: 380px) {
-    body {
-      padding: 16px 12px 48px;
-    }
-
-    .row {
-      flex-direction: column;
-    }
-
-    .row button {
-      width: 100%;
-    }
-
-    .entry {
-      flex-direction: column;
-      align-items: flex-start;
-    }
-  }
+}
 </style>
 </head>
 
 <body>
 <div class="wrap">
 
-  <div class="header">
-    <h1>Stack History <span> · </span> aguking-stack</h1>
-    <a class="admin-link" href="/monitor">
-      📊 Monitor
-    </a>
-  </div>
+<div class="header">
 
-  <div class="panel">
+<h1>
+Stack History
+<span> · </span>
+aguking-stack
+</h1>
 
-    <label for="ch">채널</label>
+<a class="admin-link" href="/monitor">
+📊 Monitor
+</a>
 
-    <div class="row">
-      <input
-        id="ch"
-        type="text"
-        value="암본이수혁aguking"
-        placeholder="ex) 런던보안관"
-      >
-      <button id="loadBtn">확인</button>
-    </div>
+</div>
 
-    <div class="presets" id="presets"></div>
+<div class="panel">
 
-    <div class="toolbar">
-      <label class="auto">
-        <input type="checkbox" id="autoRefresh">
-        ${AUTO_REFRESH_INTERVAL_MS / 1000}초마다 자동 새로고침
-      </label>
+<label for="ch">채널</label>
 
-      <button class="ghost" id="refreshBtn">
-        새로고침 (수동)
-      </button>
-    </div>
+<div class="row">
 
-  </div>
+<input
+  id="ch"
+  type="text"
+  value="${PRIMARY_CHANNEL}"
+  placeholder="ex) 런던보안관"
+>
 
-  <div class="status" id="status">
-    기록을 불러오는 중...
-  </div>
+<button id="loadBtn">
+확인
+</button>
 
-  <div class="panel" id="resultPanel" style="display:none;">
-    <div class="log" id="log"></div>
-  </div>
+</div>
+
+<div class="presets" id="presets"></div>
+
+<div class="toolbar">
+
+<label class="auto">
+<input
+  type="checkbox"
+  id="autoRefresh"
+>
+${AUTO_REFRESH_INTERVAL_MS / 1000}초마다 자동 새로고침
+</label>
+
+<button
+  class="ghost"
+  id="refreshBtn"
+>
+새로고침 (수동)
+</button>
+
+</div>
+
+</div>
+
+<div class="status" id="status">
+기록을 불러오는 중...
+</div>
+
+<div
+  class="panel"
+  id="resultPanel"
+  style="display:none;"
+>
+
+<div class="log" id="log"></div>
+
+</div>
 
 </div>
 
 <script>
-const API = "/";
-
 const PRESETS = [
   {
-    label: "암본이수혁aguking",
-    value: "암본이수혁aguking"
-  },
+    label:"${PRIMARY_CHANNEL}",
+    value:"${PRIMARY_CHANNEL}"
+  }
 ];
 
 const ACTION_LABEL = {
-  "추가": {
-    text: "추가",
-    cls: "add"
+  "추가":{
+    text:"추가",
+    cls:"add"
   },
 
-  "차감": {
-    text: "차감",
-    cls: "sub"
+  "차감":{
+    text:"차감",
+    cls:"sub"
   },
 
-  "삭제": {
-    text: "삭제",
-    cls: "del"
+  "삭제":{
+    text:"삭제",
+    cls:"del"
   },
 
-  "초기화": {
-    text: "초기화",
-    cls: "reset"
-  },
+  "초기화":{
+    text:"초기화",
+    cls:"reset"
+  }
 };
 
-const chInput = document.getElementById("ch");
-const statusEl = document.getElementById("status");
-const resultPanel = document.getElementById("resultPanel");
-const logEl = document.getElementById("log");
-const presetsEl = document.getElementById("presets");
+const chInput =
+  document.getElementById("ch");
+
+const statusEl =
+  document.getElementById("status");
+
+const resultPanel =
+  document.getElementById("resultPanel");
+
+const logEl =
+  document.getElementById("log");
+
+const presetsEl =
+  document.getElementById("presets");
 
 let timer = null;
 
 PRESETS.forEach(p => {
-  const b = document.createElement("button");
+
+  const b =
+    document.createElement("button");
 
   b.type = "button";
   b.className = "preset";
@@ -1852,26 +2108,35 @@ PRESETS.forEach(p => {
 });
 
 function setStatus(msg, isErr) {
+
   statusEl.textContent = msg;
+
   statusEl.className =
-    "status" + (isErr ? " err" : "");
+    "status" +
+    (isErr ? " err" : "");
 }
 
 function formatTime(iso) {
+
   try {
-    return new Date(iso).toLocaleString(
-      "ko-KR",
-      {
-        hour12: false
-      }
-    );
+
+    return new Date(iso)
+      .toLocaleString(
+        "ko-KR",
+        {
+          hour12:false
+        }
+      );
+
   } catch {
     return iso;
   }
 }
 
 async function load() {
-  const ch = chInput.value.trim();
+
+  const ch =
+    chInput.value.trim();
 
   if (!ch) {
     setStatus(
@@ -1881,41 +2146,63 @@ async function load() {
     return;
   }
 
-  setStatus("불러오는 중...");
+  setStatus(
+    "불러오는 중..."
+  );
 
   try {
+
     const url =
-      API +
-      "?ch=" +
+      "/?ch=" +
       encodeURIComponent(ch) +
       "&history=1";
 
-    const res = await fetch(
-      url,
-      {
-        cache: "no-store"
-      }
-    );
+    const res =
+      await fetch(
+        url,
+        {
+          cache:"no-store"
+        }
+      );
 
     if (!res.ok) {
-      throw new Error("history request failed");
+
+      const errorText =
+        await res.text();
+
+      throw new Error(
+        "HTTP " +
+        res.status +
+        ": " +
+        (
+          errorText ||
+          "요청 실패"
+        )
+      );
     }
 
-    const entries = await res.json();
+    const entries =
+      await res.json();
 
-    resultPanel.style.display = "block";
+    resultPanel.style.display =
+      "block";
 
     logEl.replaceChildren();
 
     if (!entries.length) {
+
       const empty =
         document.createElement("div");
 
-      empty.className = "empty";
+      empty.className =
+        "empty";
+
       empty.textContent =
         "기록이 없습니다.";
 
-      logEl.appendChild(empty);
+      logEl.appendChild(
+        empty
+      );
 
     } else {
 
@@ -1927,84 +2214,120 @@ async function load() {
           const meta =
             ACTION_LABEL[e.action] ||
             {
-              text: String(e.action || ""),
-              cls: ""
+              text:String(
+                e.action || ""
+              ),
+              cls:""
             };
 
           const row =
-            document.createElement("div");
+            document.createElement(
+              "div"
+            );
 
-          row.className = "entry";
+          row.className =
+            "entry";
 
           const when =
-            document.createElement("span");
+            document.createElement(
+              "span"
+            );
 
-          when.className = "when";
+          when.className =
+            "when";
+
           when.textContent =
             formatTime(e.time);
 
           const what =
-            document.createElement("span");
+            document.createElement(
+              "span"
+            );
 
-          what.className = "what";
+          what.className =
+            "what";
 
           const action =
-            document.createElement("span");
+            document.createElement(
+              "span"
+            );
 
           action.className =
-            "action " + meta.cls;
+            "action " +
+            meta.cls;
 
           action.textContent =
             meta.text;
 
-          what.appendChild(action);
+          what.appendChild(
+            action
+          );
 
           if (e.item) {
-            const separator =
-              document.createTextNode(
-                " · " + String(e.item)
-              );
 
-            what.appendChild(separator);
+            what.appendChild(
+              document.createTextNode(
+                " · " +
+                String(e.item)
+              )
+            );
 
             if (
-              typeof e.amount === "number"
+              typeof e.amount ===
+              "number"
             ) {
-              const amountText =
+
+              const sign =
+                meta.cls === "sub"
+                  ? "-"
+                  : "+";
+
+              what.appendChild(
                 document.createTextNode(
                   " " +
-                  (
-                    meta.cls === "sub"
-                      ? "-"
-                      : "+"
-                  ) +
+                  sign +
                   String(e.amount)
-                );
-
-              what.appendChild(amountText);
+                )
+              );
             }
           }
 
           const count =
-            document.createElement("span");
+            document.createElement(
+              "span"
+            );
 
-          count.className = "count";
+          count.className =
+            "count";
 
           if (
-            typeof e.count === "number"
+            typeof e.count ===
+            "number"
           ) {
+
             count.textContent =
               "현재: " +
               String(e.count);
+
           } else {
             count.textContent = "";
           }
 
-          row.appendChild(when);
-          row.appendChild(what);
-          row.appendChild(count);
+          row.appendChild(
+            when
+          );
 
-          logEl.appendChild(row);
+          row.appendChild(
+            what
+          );
+
+          row.appendChild(
+            count
+          );
+
+          logEl.appendChild(
+            row
+          );
         });
     }
 
@@ -2013,48 +2336,62 @@ async function load() {
     );
 
   } catch (e) {
+
     setStatus(
-      "불러오지 못했습니다.",
+      "History 불러오기 실패: " +
+      (
+        e && e.message
+          ? e.message
+          : "알 수 없는 오류"
+      ),
       true
     );
   }
 }
 
-document.getElementById("loadBtn").onclick =
-  load;
+document.getElementById(
+  "loadBtn"
+).onclick = load;
 
-document.getElementById("refreshBtn").onclick =
-  load;
+document.getElementById(
+  "refreshBtn"
+).onclick = load;
 
-document.getElementById("autoRefresh").onchange =
-  (e) => {
-    if (e.target.checked) {
+document.getElementById(
+  "autoRefresh"
+).onchange = e => {
 
-      clearInterval(timer);
+  if (e.target.checked) {
 
-      timer = setInterval(
+    clearInterval(timer);
+
+    timer =
+      setInterval(
         load,
         ${AUTO_REFRESH_INTERVAL_MS}
       );
 
-    } else {
+  } else {
 
-      clearInterval(timer);
-      timer = null;
-    }
-  };
-
-chInput.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") {
-    load();
+    clearInterval(timer);
+    timer = null;
   }
-});
+};
 
-// 기본 채널 자동 선택 및 즉시 History 조회
-if (PRESETS.length > 0) {
-  chInput.value = PRESETS[0].value;
-  load();
-}
+chInput.addEventListener(
+  "keydown",
+  e => {
+
+    if (e.key === "Enter") {
+      load();
+    }
+  }
+);
+
+chInput.value =
+  PRESETS[0].value;
+
+load();
 </script>
 
 </body>
@@ -2065,7 +2402,8 @@ if (PRESETS.length > 0) {
 // ─────────────────────────────────────────────
 
 function checkAuth(req: Request): boolean {
-  const rawAccounts = Deno.env.get("ADMIN_ACCOUNTS") || "";
+  const rawAccounts = Deno.env.get("ADMIN_ACCOUNTS") ||
+    "";
 
   const accounts = new Map<string, string>();
 
@@ -2094,13 +2432,19 @@ function checkAuth(req: Request): boolean {
     }
   }
 
-  if (accounts.size === 0) {
+  if (!accounts.size) {
     return false;
   }
 
-  const authHeader = req.headers.get("authorization") || "";
+  const authHeader = req.headers.get(
+    "authorization",
+  ) || "";
 
-  if (!authHeader.startsWith("Basic ")) {
+  if (
+    !authHeader.startsWith(
+      "Basic ",
+    )
+  ) {
     return false;
   }
 
@@ -2135,26 +2479,74 @@ function checkAuth(req: Request): boolean {
 }
 
 // ─────────────────────────────────────────────
-// 스택 API 인증
+// Stack API 인증
 // ─────────────────────────────────────────────
 
-const STACK_API_SECRET = Deno.env.get("STACK_API_SECRET") || "";
+const STACK_API_SECRET = Deno.env.get(
+  "STACK_API_SECRET",
+) || "";
 
-function checkStackApiKey(req: Request): boolean {
-  if (!STACK_API_SECRET) return false;
+function checkStackApiKey(
+  req: Request,
+): boolean {
+  if (!STACK_API_SECRET) {
+    return false;
+  }
 
   const url = new URL(req.url);
-  const queryKey = url.searchParams.get("key");
-  const headerKey = req.headers.get("x-stack-key");
 
-  return queryKey === STACK_API_SECRET || headerKey === STACK_API_SECRET;
+  const queryKey = url.searchParams.get("key");
+
+  const headerKey = req.headers.get(
+    "x-stack-key",
+  );
+
+  return (
+    queryKey === STACK_API_SECRET ||
+    headerKey === STACK_API_SECRET
+  );
+}
+
+function checkStackCommandAuth(
+  req: Request,
+): boolean {
+  // Nightbot / Timer
+  if (checkStackApiKey(req)) {
+    return true;
+  }
+
+  // Admin 화면
+  if (checkAuth(req)) {
+    return true;
+  }
+
+  return false;
 }
 
 function forbiddenResponse(): Response {
-  return new Response("권한이 없습니다.", {
-    status: 403,
-    headers: { "content-type": "text/plain; charset=utf-8" },
-  });
+  return new Response(
+    "권한이 없습니다.",
+    {
+      status: 403,
+      headers: {
+        "content-type": "text/plain; charset=utf-8",
+      },
+    },
+  );
+}
+
+function unauthorizedResponse(): Response {
+  return new Response(
+    "인증이 필요합니다.",
+    {
+      status: 401,
+      headers: {
+        "content-type": "text/plain; charset=utf-8",
+
+        "WWW-Authenticate": 'Basic realm="Admin Area", charset="UTF-8"',
+      },
+    },
+  );
 }
 
 // ─────────────────────────────────────────────
@@ -2167,9 +2559,7 @@ const MAINTENANCE_MESSAGE = "⚙ 스택명령어 점검중입니다.";
 
 async function getMaintenanceMode(
   blob: {
-    getJSON: (
-      k: string,
-    ) => Promise<unknown>;
+    getJSON: (k: string) => Promise<unknown>;
   },
 ): Promise<boolean> {
   try {
@@ -2200,58 +2590,98 @@ async function setMaintenanceMode(
   );
 }
 
-function unauthorizedResponse(): Response {
-  return new Response(
-    "인증이 필요합니다.",
-    {
-      status: 401,
-      headers: {
-        "content-type": "text/plain; charset=utf-8",
-
-        "WWW-Authenticate": 'Basic realm="Admin Area", charset="UTF-8"',
-      },
-    },
-  );
-}
-
 // ─────────────────────────────────────────────
-// 수량 처리
+// 수량
 // ─────────────────────────────────────────────
 
-function roundAmount(n: number): number {
+function roundAmount(
+  n: number,
+): number {
   return Math.round(
     n * 1e6,
   ) / 1e6;
 }
 
-function splitItemAndAmount(
-  rest: string[],
-): {
+function parsePositiveAmount(
+  value: string,
+): number | null {
+  const s = String(value).trim();
+
+  if (
+    !/^\\d+(?:\\.\\d+)?$/.test(s)
+  ) {
+    return null;
+  }
+
+  const n = Number(s);
+
+  if (
+    !Number.isFinite(n) ||
+    n <= 0
+  ) {
+    return null;
+  }
+
+  return roundAmount(n);
+}
+
+type ParsedCommandAmount = {
   item: string;
   amount: number;
-} {
+  valid: boolean;
+};
+
+function splitItemAndAmount(
+  rest: string[],
+): ParsedCommandAmount {
+  if (!rest.length) {
+    return {
+      item: "",
+      amount: 1,
+      valid: true,
+    };
+  }
+
+  const last = rest[rest.length - 1];
+
+  // 마지막 값이 숫자 형태라면 반드시
+  // 양수여야 한다.
+  //
+  // -1
+  // 0
+  // -0.5
+  // 등은 명령어 수량으로 허용하지 않는다.
+
   if (
-    rest.length > 1 &&
-    /^-?\\d+(\\.\\d+)?$/.test(
-      rest[rest.length - 1],
+    /^-?(?:\\d+(?:\\.\\d+)?)$/.test(
+      last,
     )
   ) {
+    const amount = parsePositiveAmount(last);
+
+    if (amount === null) {
+      return {
+        item: rest
+          .slice(0, -1)
+          .join(" "),
+        amount: 0,
+        valid: false,
+      };
+    }
+
     return {
       item: rest
         .slice(0, -1)
         .join(" "),
-
-      amount: roundAmount(
-        parseFloat(
-          rest[rest.length - 1],
-        ),
-      ),
+      amount,
+      valid: true,
     };
   }
 
   return {
     item: rest.join(" "),
     amount: 1,
+    valid: true,
   };
 }
 
@@ -2296,7 +2726,9 @@ async function appendHistory(
   try {
     const existing = await blob.getJSON(key);
 
-    if (Array.isArray(existing)) {
+    if (
+      Array.isArray(existing)
+    ) {
       history = existing as HistoryEntry[];
     }
   } catch {
@@ -2326,15 +2758,216 @@ function formatStack(
 ): string {
   const keys = Object.keys(stack);
 
-  if (keys.length === 0) {
+  if (!keys.length) {
     return "저장된 항목이 없습니다.";
   }
 
   return keys
     .map(
-      (k) => `${label(k)} ${stack[k]}`,
+      (k) => `${label(k)} ${roundAmount(stack[k])}`,
     )
     .join(", ");
+}
+
+// ─────────────────────────────────────────────
+// 채널명 정규화
+// ─────────────────────────────────────────────
+
+function normalizeChannel(
+  channel: string,
+): string {
+  const trimmed = channel.trim();
+
+  if (
+    trimmed ===
+      "암본이수혁 aguking"
+  ) {
+    return PRIMARY_CHANNEL;
+  }
+
+  return trimmed || "default";
+}
+
+// ─────────────────────────────────────────────
+// 기존 데이터 자동 마이그레이션
+// ─────────────────────────────────────────────
+//
+// 기존:
+// stack_암본이수혁 aguking
+// history_암본이수혁 aguking
+//
+// ↓
+//
+// 신규:
+// stack_암본이수혁aguking
+// history_암본이수혁aguking
+//
+// 이미 신규 데이터가 존재하면 두 데이터를 합친다.
+// History는 시간순으로 합치고 최대 200개를 유지한다.
+
+async function migrateLegacyChannelData(
+  blob: {
+    getJSON: (
+      k: string,
+    ) => Promise<unknown>;
+
+    setJSON: (
+      k: string,
+      v: unknown,
+    ) => Promise<void>;
+
+    delete: (
+      k: string,
+    ) => Promise<void>;
+  },
+): Promise<void> {
+  const newStackKey = `stack_${PRIMARY_CHANNEL}`;
+
+  const newHistoryKey = `history_${PRIMARY_CHANNEL}`;
+
+  let newStack: Record<string, number> = {};
+
+  let newHistory: HistoryEntry[] = [];
+
+  try {
+    const existing = await blob.getJSON(
+      newStackKey,
+    );
+
+    if (
+      existing &&
+      typeof existing === "object" &&
+      !Array.isArray(existing)
+    ) {
+      newStack = existing as Record<
+        string,
+        number
+      >;
+    }
+  } catch {}
+
+  try {
+    const existing = await blob.getJSON(
+      newHistoryKey,
+    );
+
+    if (
+      Array.isArray(existing)
+    ) {
+      newHistory = existing as HistoryEntry[];
+    }
+  } catch {}
+
+  let stackChanged = false;
+  let historyChanged = false;
+
+  for (
+    const legacyChannel of LEGACY_CHANNELS
+  ) {
+    const legacyStackKey = `stack_${legacyChannel}`;
+
+    const legacyHistoryKey = `history_${legacyChannel}`;
+
+    let legacyStack: Record<string, number> | null = null;
+
+    let legacyHistory: HistoryEntry[] | null = null;
+
+    try {
+      const existing = await blob.getJSON(
+        legacyStackKey,
+      );
+
+      if (
+        existing &&
+        typeof existing === "object" &&
+        !Array.isArray(existing)
+      ) {
+        legacyStack = existing as Record<
+          string,
+          number
+        >;
+      }
+    } catch {}
+
+    try {
+      const existing = await blob.getJSON(
+        legacyHistoryKey,
+      );
+
+      if (
+        Array.isArray(existing)
+      ) {
+        legacyHistory = existing as HistoryEntry[];
+      }
+    } catch {}
+
+    if (legacyStack) {
+      for (
+        const [item, value] of Object.entries(
+          legacyStack,
+        )
+      ) {
+        const n = Number(value);
+
+        if (
+          Number.isFinite(n) &&
+          n > 0
+        ) {
+          newStack[item] = roundAmount(
+            (newStack[item] || 0) +
+              n,
+          );
+
+          stackChanged = true;
+        }
+      }
+
+      await blob.delete(
+        legacyStackKey,
+      );
+    }
+
+    if (legacyHistory) {
+      newHistory = newHistory.concat(
+        legacyHistory,
+      );
+
+      historyChanged = true;
+
+      await blob.delete(
+        legacyHistoryKey,
+      );
+    }
+  }
+
+  if (stackChanged) {
+    await blob.setJSON(
+      newStackKey,
+      newStack,
+    );
+  }
+
+  if (historyChanged) {
+    newHistory = newHistory
+      .filter(
+        (e) =>
+          e &&
+          typeof e.time === "string",
+      )
+      .sort(
+        (a, b) =>
+          new Date(a.time).getTime() -
+          new Date(b.time).getTime(),
+      )
+      .slice(
+        -MAX_HISTORY_ENTRIES,
+      );
+
+    await blob.setJSON(
+      newHistoryKey,
+      newHistory,
+    );
+  }
 }
 
 // ─────────────────────────────────────────────
@@ -2343,7 +2976,7 @@ function formatStack(
 
 const YOUTUBE_CHANNEL_ID = "UC1LiqB9tfyRge5fZ2-7BTVQ";
 
-const YOUTUBE_STACK_CHANNEL = "암본이수혁aguking";
+const YOUTUBE_STACK_CHANNEL = PRIMARY_CHANNEL;
 
 const YOUTUBE_API_KEY = Deno.env.get(
   "YOUTUBE_API_KEY",
@@ -2410,7 +3043,9 @@ async function getYouTubeLiveVideoId(): Promise<string | null> {
   );
 
   try {
-    const response = await fetch(youtubeUrl);
+    const response = await fetch(
+      youtubeUrl,
+    );
 
     if (!response.ok) {
       return null;
@@ -2481,6 +3116,11 @@ export default async function (
 
   const url = new URL(req.url);
 
+  // 최초 요청 때 기존 채널명 데이터 자동 이전
+  await migrateLegacyChannelData(
+    blob,
+  );
+
   // ─────────────────────────────────────────
   // Admin
   // ─────────────────────────────────────────
@@ -2538,11 +3178,12 @@ export default async function (
 
   // ─────────────────────────────────────────
   // YouTube Live 자동 초기화
-  // KST 기준 하루 첫 방송
+  // KST 하루 첫 방송
   // ─────────────────────────────────────────
 
   if (
-    url.pathname === "/youtube-check"
+    url.pathname ===
+      "/youtube-check"
   ) {
     const checkSecret = Deno.env.get(
       "YOUTUBE_CHECK_SECRET",
@@ -2561,7 +3202,9 @@ export default async function (
     }
 
     if (
-      url.searchParams.get("secret") !== checkSecret
+      url.searchParams.get(
+        "secret",
+      ) !== checkSecret
     ) {
       return new Response(
         "권한이 없습니다.",
@@ -2673,7 +3316,7 @@ export default async function (
   }
 
   // ─────────────────────────────────────────
-  // Maintenance 상태 조회
+  // Maintenance 상태
   // ─────────────────────────────────────────
 
   if (
@@ -2712,22 +3355,41 @@ export default async function (
     }
 
     const origin = req.headers.get("origin");
+
     const referer = req.headers.get("referer");
 
-    const isSameOrigin = (value: string | null): boolean => {
-      if (!value) return false;
+    const isSameOrigin = (
+      value: string | null,
+    ): boolean => {
+      if (!value) {
+        return false;
+      }
+
       try {
-        return new URL(value).origin === url.origin;
+        return (
+          new URL(value).origin ===
+            url.origin
+        );
       } catch {
         return false;
       }
     };
 
-    if (!isSameOrigin(origin) && !isSameOrigin(referer)) {
-      return new Response("Forbidden: cross-origin request", { status: 403 });
+    if (
+      !isSameOrigin(origin) &&
+      !isSameOrigin(referer)
+    ) {
+      return new Response(
+        "Forbidden: cross-origin request",
+        {
+          status: 403,
+        },
+      );
     }
 
-    let body: { on?: boolean } = {};
+    let body: {
+      on?: boolean;
+    } = {};
 
     try {
       body = await req.json();
@@ -2762,10 +3424,10 @@ export default async function (
       "history",
     ) === "1"
   ) {
-    const historyChannel = (
+    const historyChannel = normalizeChannel(
       url.searchParams.get("ch") ||
-      "default"
-    ).trim();
+        "default",
+    );
 
     let history: HistoryEntry[] = [];
 
@@ -2811,7 +3473,7 @@ export default async function (
   }
 
   // ─────────────────────────────────────────
-  // 기존 스택 API
+  // 기존 Stack API
   // ─────────────────────────────────────────
 
   const requestedQuery = (
@@ -2819,14 +3481,23 @@ export default async function (
     ""
   ).trim();
 
-  if (requestedQuery && !checkStackApiKey(req)) {
+  // 명령어 변경 요청은
+  // STACK_API_SECRET 또는 Admin Basic 인증 필요
+  if (
+    requestedQuery &&
+    !checkStackCommandAuth(req)
+  ) {
     return forbiddenResponse();
   }
 
-  const channel = (
+  const rawChannel = (
     url.searchParams.get("ch") ||
     "default"
   ).trim();
+
+  const channel = normalizeChannel(
+    rawChannel,
+  );
 
   const query = requestedQuery;
 
@@ -2837,7 +3508,11 @@ export default async function (
   try {
     const existing = await blob.getJSON(key);
 
-    if (existing) {
+    if (
+      existing &&
+      typeof existing === "object" &&
+      !Array.isArray(existing)
+    ) {
       stack = existing as Record<
         string,
         number
@@ -2845,6 +3520,40 @@ export default async function (
     }
   } catch {
     stack = {};
+  }
+
+  // 기존 데이터에 혹시 음수/NaN 등이
+  // 남아있다면 조회/명령 시 정리
+  let stackSanitized = false;
+
+  for (
+    const item of Object.keys(stack)
+  ) {
+    const n = Number(stack[item]);
+
+    if (
+      !Number.isFinite(n) ||
+      n <= 0
+    ) {
+      delete stack[item];
+      stackSanitized = true;
+    } else {
+      const rounded = roundAmount(n);
+
+      if (
+        rounded !== stack[item]
+      ) {
+        stack[item] = rounded;
+        stackSanitized = true;
+      }
+    }
+  }
+
+  if (stackSanitized) {
+    await blob.setJSON(
+      key,
+      stack,
+    );
   }
 
   let responseText: string;
@@ -2867,20 +3576,26 @@ export default async function (
     if (
       command === "추가"
     ) {
-      const {
-        item,
-        amount,
-      } = splitItemAndAmount(
+      const parsed = splitItemAndAmount(
         parts.slice(1),
       );
 
-      if (!item) {
+      if (!parsed.item) {
         responseText =
           "사용법 : !스택 추가 [항목] [숫자 (생략가능, 소수 가능)]";
+      } else if (!parsed.valid) {
+        responseText = "수량은 0보다 큰 숫자만 입력할 수 있습니다.";
       } else {
-        stack[item] = roundAmount(
-          (stack[item] || 0) +
-            amount,
+        const current = Number(
+          stack[parsed.item] || 0,
+        );
+
+        stack[parsed.item] = roundAmount(
+          Math.max(
+            0,
+            current +
+              parsed.amount,
+          ),
         );
 
         await blob.setJSON(
@@ -2896,15 +3611,15 @@ export default async function (
 
             action: "추가",
 
-            item,
+            item: parsed.item,
 
-            amount,
+            amount: parsed.amount,
 
-            count: stack[item],
+            count: stack[parsed.item],
           },
         );
 
-        responseText = `${label(item)} ${stack[item]}`;
+        responseText = `${label(parsed.item)} ${stack[parsed.item]}`;
       }
 
       // ───────────────────────────────────────
@@ -2914,30 +3629,31 @@ export default async function (
       command === "차감" ||
       command === "빼기"
     ) {
-      const {
-        item,
-        amount,
-      } = splitItemAndAmount(
+      const parsed = splitItemAndAmount(
         parts.slice(1),
       );
 
-      if (!item) {
+      if (!parsed.item) {
         responseText =
           "사용법 : !스택 차감 (빼기) [항목] [숫자 (생략가능, 소수 가능)]";
+      } else if (!parsed.valid) {
+        responseText = "수량은 0보다 큰 숫자만 입력할 수 있습니다.";
       } else if (
-        !(item in stack)
+        !(parsed.item in stack)
       ) {
-        responseText = `${label(item)} 항목이 없습니다.`;
+        responseText = `${label(parsed.item)} 항목이 없습니다.`;
       } else {
-        stack[item] = roundAmount(
-          stack[item] -
-            amount,
+        const current = Number(
+          stack[parsed.item],
         );
 
-        if (
-          stack[item] <= 0
-        ) {
-          delete stack[item];
+        const next = roundAmount(
+          current -
+            parsed.amount,
+        );
+
+        if (next <= 0) {
+          delete stack[parsed.item];
 
           await blob.setJSON(
             key,
@@ -2952,16 +3668,18 @@ export default async function (
 
               action: "차감",
 
-              item,
+              item: parsed.item,
 
-              amount,
+              amount: parsed.amount,
 
               count: 0,
             },
           );
 
-          responseText = `${label(item)} 0 이하가 되어 삭제했습니다.`;
+          responseText = `${label(parsed.item)} 0 이하가 되어 삭제했습니다.`;
         } else {
+          stack[parsed.item] = next;
+
           await blob.setJSON(
             key,
             stack,
@@ -2975,15 +3693,15 @@ export default async function (
 
               action: "차감",
 
-              item,
+              item: parsed.item,
 
-              amount,
+              amount: parsed.amount,
 
-              count: stack[item],
+              count: next,
             },
           );
 
-          responseText = `${label(item)} ${stack[item]}`;
+          responseText = `${label(parsed.item)} ${next}`;
         }
       }
 
@@ -3032,7 +3750,9 @@ export default async function (
     } else if (
       command === "초기화"
     ) {
-      await blob.delete(key);
+      await blob.delete(
+        key,
+      );
 
       await appendHistory(
         blob,
