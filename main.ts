@@ -1,5 +1,4 @@
-// Complete Merged Source Code (main (5).ts + main_final_updated.ts)
-// Update. 2026-09-05. ver. 2.2 Final Patched
+// Update. 2026-09-05. ver. 1.
 
 const EMOJI_MAP: Record<string, string> = {
   "금연": "🚭",
