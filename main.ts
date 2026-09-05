@@ -423,6 +423,13 @@ function setStatus(msg, isErr) {
     "status" + (isErr ? " err" : "");
 }
 
+function formatCount(raw) {
+  if (raw === "" || raw === null || raw === undefined) return "";
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return String(raw);
+  return n.toLocaleString("en-US", { maximumFractionDigits: 6 });
+}
+
 function parseStackText(text) {
   const t = text.trim();
 
@@ -497,7 +504,7 @@ async function load() {
 
         const countEl = document.createElement("span");
         countEl.className = "count";
-        countEl.textContent = it.count;
+        countEl.textContent = formatCount(it.count);
 
         row.appendChild(nameEl);
         row.appendChild(countEl);
@@ -980,6 +987,13 @@ function setStatus(msg, isErr) {
   statusEl.className = "status" + (isErr ? " err" : "");
 }
 
+function formatCount(raw) {
+  if (raw === "" || raw === null || raw === undefined) return "";
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return String(raw);
+  return n.toLocaleString("en-US", { maximumFractionDigits: 6 });
+}
+
 function renderMaintenanceStatus(on) {
   maintenanceStatusEl.textContent =
     on
@@ -1171,7 +1185,7 @@ function render(items) {
 
     const countEl = document.createElement("span");
     countEl.className = "count";
-    countEl.textContent = it.count;
+    countEl.textContent = formatCount(it.count);
 
     const btns = document.createElement("span");
     btns.className = "btns";
@@ -1768,6 +1782,13 @@ const presetsEl = document.getElementById("presets");
 
 let timer = null;
 
+function formatCount(value) {
+  if (value === "" || value === null || value === undefined) return "";
+  const n = Number(value);
+  if (!Number.isFinite(n)) return String(value);
+  return n.toLocaleString("en-US", { maximumFractionDigits: 6 });
+}
+
 PRESETS.forEach(p => {
   const b = document.createElement("button");
   b.type = "button";
@@ -1847,14 +1868,14 @@ async function load() {
           what.appendChild(document.createTextNode(" · " + String(e.item)));
           if (typeof e.amount === "number") {
             const sign = meta.cls === "sub" ? "-" : "+";
-            what.appendChild(document.createTextNode(" " + sign + String(e.amount)));
+            what.appendChild(document.createTextNode(" " + sign + formatCount(e.amount)));
           }
         }
 
         const count = document.createElement("span");
         count.className = "count";
         if (typeof e.count === "number") {
-          count.textContent = "현재: " + String(e.count);
+          count.textContent = "현재: " + formatCount(e.count);
         } else {
           count.textContent = "";
         }
