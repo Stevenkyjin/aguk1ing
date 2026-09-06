@@ -1,4 +1,4 @@
-// Update. 2026-09-05. ver. 1.
+// Update. 2026-09-06. ver. 1. - 나이트봇 응답 문구 변경.
 
 const EMOJI_MAP: Record<string, string> = {
   "금연": "🚭",
@@ -432,7 +432,7 @@ function formatCount(raw) {
 function parseStackText(text) {
   const t = text.trim();
 
-  if (t === "저장된 항목이 없습니다.") {
+  if (t === "🤖​ 현재 스택 없음.") {
     return [];
   }
 
@@ -489,7 +489,7 @@ async function load() {
     if (items.length === 0) {
       const empty = document.createElement("div");
       empty.className = "empty";
-      empty.textContent = "저장된 항목이 없습니다.";
+      empty.textContent = "🤖​ 현재 스택 없음.";
       itemsEl.appendChild(empty);
 
     } else {
@@ -1089,7 +1089,7 @@ function highlightPreset(value) {
 
 function parseStackText(text) {
   const t = text.trim();
-  if (t === "저장된 항목이 없습니다.") {
+  if (t === "🤖​ 현재 스택 없음.") {
     return [];
   }
 
@@ -1169,7 +1169,7 @@ function render(items) {
   if (!items.length) {
     const empty = document.createElement("div");
     empty.className = "empty";
-    empty.textContent = "저장된 항목이 없습니다.";
+    empty.textContent = "🤖​ 현재 스택 없음.";
     itemsEl.appendChild(empty);
     return;
   }
@@ -2207,7 +2207,7 @@ async function appendHistory(
 
 function formatStack(stack: Record<string, number>): string {
   const keys = Object.keys(stack);
-  if (!keys.length) return "저장된 항목이 없습니다.";
+  if (!keys.length) return "🤖​ 현재 스택 없음.";
 
   return keys
     .map((k) => `${label(k)} ${roundAmount(stack[k])}`)
