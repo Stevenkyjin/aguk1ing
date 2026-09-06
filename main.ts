@@ -1,4 +1,4 @@
-// Update. 2026-09-06. ver. 1. - 나이트봇 응답 문구 변경.
+// Update. 2026-09-06. ver. 2. - 나이트봇 응답 문구 변경 + 한글 유니코드 정규화(NFC) 패치.
 
 const EMOJI_MAP: Record<string, string> = {
   "금연": "🚭",
@@ -8,7 +8,6 @@ const EMOJI_MAP: Record<string, string> = {
   "짠": "🍻",
   "오늘의 재미": "🤣",
   "무서움 지수": "👻",
-  "테스트": "⚙️",
 };
 
 // 현재 사용하는 정식 채널명
@@ -43,8 +42,19 @@ function channelLabel(ch: string): string {
 const MAX_CHANNEL_LENGTH = 100;
 const MAX_ITEM_LENGTH = 100;
 
+// ── NFC 정규화 헬퍼 (신규) ──
+// Twitch/Nightbot 클라이언트에 따라 한글이 조합형(NFD)으로 전달되는 경우가 있어
+// 문자열 비교(===)가 실패하는 문제를 방지하기 위해 항상 완성형(NFC)으로 통일한다.
+function toNfc(value: string): string {
+  try {
+    return String(value ?? "").normalize("NFC");
+  } catch {
+    return String(value ?? "");
+  }
+}
+
 function normalizeChannel(channel: string): string {
-  const trimmed = String(channel ?? "").trim();
+  const trimmed = toNfc(String(channel ?? "").trim());
   if (trimmed === "암본이수혁 aguking") return PRIMARY_CHANNEL;
   return trimmed || PRIMARY_CHANNEL;
 }
@@ -2560,8 +2570,7 @@ export default async function (req: Request): Promise<Response> {
 
   // 5. Patched History Route Opening
   if (url.searchParams.get("history") === "1") {
-    const rawHistoryChannel = (url.searchParams.get("ch") || "").trim()
-      .normalize("NFC");
+    const rawHistoryChannel = toNfc((url.searchParams.get("ch") || "").trim());
 
     if (!rawHistoryChannel || !isSafeChannelName(rawHistoryChannel)) {
       const error = !rawHistoryChannel
@@ -2603,15 +2612,16 @@ export default async function (req: Request): Promise<Response> {
   }
 
   // 4. Patched Command Route & Validation Setup
-  const requestedQuery = (url.searchParams.get("q") || "").trim().normalize(
-    "NFC",
-  );
+  // NOTE: 한글이 조합형(NFD)으로 전달되는 클라이언트/브라우저 대응을 위해
+  // 트림 직후 NFC로 정규화한다. (예: "삭제"가 "삭제"의 분해형으로 들어와도
+  // 아래 command === "삭제" 같은 비교가 정상적으로 동작하도록 함)
+  const requestedQuery = toNfc((url.searchParams.get("q") || "").trim());
 
   if (requestedQuery && !(await checkStackCommandAuth(req))) {
     return forbiddenResponse();
   }
 
-  const rawChannel = (url.searchParams.get("ch") || "").trim().normalize("NFC");
+  const rawChannel = toNfc((url.searchParams.get("ch") || "").trim());
 
   if (!rawChannel) {
     return new Response("채널명을 입력해주세요.", {
