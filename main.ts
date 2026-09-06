@@ -8,6 +8,7 @@ const EMOJI_MAP: Record<string, string> = {
   "짠": "🍻",
   "오늘의 재미": "🤣",
   "무서움 지수": "👻",
+  "테스트": "⚙️",
 };
 
 // 현재 사용하는 정식 채널명
@@ -2559,7 +2560,8 @@ export default async function (req: Request): Promise<Response> {
 
   // 5. Patched History Route Opening
   if (url.searchParams.get("history") === "1") {
-    const rawHistoryChannel = (url.searchParams.get("ch") || "").trim();
+    const rawHistoryChannel = (url.searchParams.get("ch") || "").trim()
+      .normalize("NFC");
 
     if (!rawHistoryChannel || !isSafeChannelName(rawHistoryChannel)) {
       const error = !rawHistoryChannel
@@ -2601,13 +2603,15 @@ export default async function (req: Request): Promise<Response> {
   }
 
   // 4. Patched Command Route & Validation Setup
-  const requestedQuery = (url.searchParams.get("q") || "").trim();
+  const requestedQuery = (url.searchParams.get("q") || "").trim().normalize(
+    "NFC",
+  );
 
   if (requestedQuery && !(await checkStackCommandAuth(req))) {
     return forbiddenResponse();
   }
 
-  const rawChannel = (url.searchParams.get("ch") || "").trim();
+  const rawChannel = (url.searchParams.get("ch") || "").trim().normalize("NFC");
 
   if (!rawChannel) {
     return new Response("채널명을 입력해주세요.", {
