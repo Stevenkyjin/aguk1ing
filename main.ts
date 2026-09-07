@@ -1,5 +1,6 @@
 // Update. 2026-09-06. ver. 2. - 나이트봇 응답 문구 변경 + 한글 유니코드 정규화(NFC) 패치.
 
+import { blob } from "https://esm.town/v/std/blob";
 const EMOJI_MAP: Record<string, string> = {
   "금연": "🚭",
   "흡연": "🚬",
@@ -2414,7 +2415,7 @@ async function withChannelLock<T>(
 }
 
 export default async function (req: Request): Promise<Response> {
-  const { blob } = await import("https://esm.town/v/std/blob");
+  const { blob } = await import("@std/blob");
 
   const url = new URL(req.url);
 
