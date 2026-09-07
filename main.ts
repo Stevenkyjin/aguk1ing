@@ -2071,7 +2071,7 @@ function htmlResponse(html: string): Response {
 // ─────────────────────────────────────────────
 
 const MAINTENANCE_KEY = "system_maintenance";
-const MAINTENANCE_MESSAGE = "⚙ 스택명령어 점검중입니다.";
+const MAINTENANCE_MESSAGE = "🚧 스택봇 점검중입니다.";
 
 async function getMaintenanceMode(
   blob: { getJSON: (k: string) => Promise<unknown> },
@@ -2415,8 +2415,7 @@ async function withChannelLock<T>(
 }
 
 export default async function (req: Request): Promise<Response> {
-  const { blob } = await import("@std/blob");
-
+  const { blob } = await import("https://esm.town/v/std/blob");
   const url = new URL(req.url);
 
   let migrationDone = false;
