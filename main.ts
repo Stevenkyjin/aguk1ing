@@ -496,14 +496,10 @@ async function checkStackCommandAuth(
   req: Request,
   expectedOrigin: string,
 ): Promise<StackAuthResult> {
-  // Nightbot 등 외부 호출: API 키가 있으면 허용
   if (checkStackApiKey(req)) {
     return { ok: true, via: "apikey" };
   }
 
-  // 관리자 페이지: Basic Auth 통과 시 허용
-  // /admin 페이지 자체가 Basic Auth로 보호되고,
-  // fetchAdmin()은 credentials: "same-origin"으로 인증 정보를 전송한다.
   if (await checkAuth(req)) {
     return { ok: true, via: "basic" };
   }
