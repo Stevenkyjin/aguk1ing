@@ -1838,7 +1838,7 @@ function setStatus(msg, isErr) {
 
 function formatTime(iso) {
   try {
-    return new Date(iso).toLocaleString("ko-KR", { hour12:false });
+    return new Date(iso).toLocaleString("ko-KR", { timeZone:"Asia/Seoul", hour12:false }) + " (KST)";
   } catch {
     return iso;
   }
@@ -2045,8 +2045,19 @@ const STACK_API_SECRET = Deno.env.get("STACK_API_SECRET") || "";
 
 function checkStackApiKey(req: Request): boolean {
   if (!STACK_API_SECRET) return false;
+
   const headerKey = req.headers.get("x-stack-key") || "";
-  return !!headerKey && timingSafeEqualText(headerKey, STACK_API_SECRET);
+  if (headerKey && timingSafeEqualText(headerKey, STACK_API_SECRET)) {
+    return true;
+  }
+
+  // Nightbot의 $(urlfetch ...) 커스텀 명령은 커스텀 헤더를 붙일 수 없어
+  // URL 쿼리 파라미터로만 인증할 수 있다. 로그/리퍼러 노출 위험은 있지만
+  // Nightbot 연동을 위해 계속 지원한다. 가능하면 헤더 방식(x-stack-key)을
+  // 우선 사용하고, 이 경로는 Nightbot 전용으로만 쓰는 걸 권장.
+  const url = new URL(req.url);
+  const queryKey = url.searchParams.get("key") || "";
+  return !!queryKey && timingSafeEqualText(queryKey, STACK_API_SECRET);
 }
 
 async function checkStackCommandAuth(req: Request): Promise<boolean> {
@@ -2332,6 +2343,31 @@ async function readHistory(
 // 사람이 읽기 좋은 "누가 초기화했는지" 라벨.
 // History에 실제로 기록된 source/actor를 그대로 재사용하므로,
 // 나이트봇/관리자/자동초기화(YouTube) 어떤 경로로 초기화되었든 정확하게 반영된다.
+// UTC ISO 문자열을 "YYYY-MM-DD HH:mm:ss" 형태의 KST(한국시간) 문자열로 변환.
+const KST_TIME_FORMATTER = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Seoul",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: false,
+});
+
+function toKstString(iso: string): string {
+  try {
+    const parts = Object.fromEntries(
+      KST_TIME_FORMATTER.formatToParts(new Date(iso)).map((
+        p,
+      ) => [p.type, p.value]),
+    );
+    return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second} (KST)`;
+  } catch {
+    return iso;
+  }
+}
+
 function historyActorLabel(entry: HistoryEntry): string {
   if (entry.source === "youtube-auto") return "자동초기화 (YouTube)";
   if (entry.source === "admin") {
@@ -3076,7 +3112,7 @@ export default async function (
     const lastReset = await getLastResetInfo(blob, YOUTUBE_STACK_CHANNEL);
     const payload = {
       ...result,
-      lastResetTime: lastReset?.time || null,
+      lastResetTime: lastReset ? toKstString(lastReset.time) : null,
       lastResetBy: lastReset?.by || null,
     };
     console.log(
@@ -3165,7 +3201,7 @@ export default async function (
 
     return jsonResponse({
       ...result,
-      lastResetTime: lastReset?.time || null,
+      lastResetTime: lastReset ? toKstString(lastReset.time) : null,
       lastResetBy: lastReset?.by || null,
     });
   }
