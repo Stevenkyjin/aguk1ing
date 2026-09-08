@@ -2371,15 +2371,11 @@ function toKstString(iso: string): string {
 function historyActorLabel(entry: HistoryEntry): string {
   if (entry.source === "youtube-auto") return "자동초기화 (YouTube)";
   if (entry.source === "admin") {
-    return entry.actor
-      ? `관리자 (${entry.actor})`
-      : "관리자";
+    return entry.actor ? `관리자 (${entry.actor})` : "관리자";
   }
   if (entry.source === "nightbot") return "나이트봇";
   if (entry.source === "api") {
-    return entry.actor
-      ? `API (${entry.actor})`
-      : "API";
+    return entry.actor ? `API (${entry.actor})` : "API";
   }
   return "알 수 없음";
 }
@@ -3049,7 +3045,7 @@ async function runYouTubeAutoReset(
         videoId: liveVideoId,
         resetDate: todayKst,
         channel: YOUTUBE_STACK_CHANNEL,
-        reason: "오늘 이미 자동 초기화되었습니다.",
+        reason: "금일 자동 초기화 완료.",
       };
     }
 
