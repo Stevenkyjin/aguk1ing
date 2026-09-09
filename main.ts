@@ -3256,12 +3256,17 @@ export default async function (
   const rawChannel = toNfc((url.searchParams.get("ch") || "").trim());
   const channel = getValidatedChannel(rawChannel);
 
-  if (!channel) return textResponse("채널명을 입력해주세요.", 400);
+  // 나이트봇의 $(urlfetch ...)는 2xx가 아닌 응답의 본문을 표시하지 않으므로
+  // 아래 레거시 텍스트 API의 모든 응답은 상태 코드 200으로 통일한다.
+  if (!channel) return textResponse("채널명을 입력해주세요.", 200);
   if (requestedQuery && !(await checkStackCommandAuth(req))) {
     return forbiddenResponse();
   }
   if (await getMaintenanceMode(blob)) {
-    return textResponse(MAINTENANCE_MESSAGE, 503);
+    // Nightbot의 $(urlfetch ...)는 응답이 2xx가 아니면 본문을 표시하지 않고
+    // "Remote Server Returned Code ###" 형태의 자체 오류 메시지를 출력한다.
+    // 점검 문구가 채팅창에 보이도록 상태 코드는 200으로 반환한다.
+    return textResponse(MAINTENANCE_MESSAGE, 200);
   }
 
   const adminUser = requestedQuery
@@ -3315,7 +3320,7 @@ export default async function (
         parsed.amount,
         historyMeta,
       );
-      return textResponse(result.message, result.ok ? 200 : 400);
+      return textResponse(result.message, 200);
     }
 
     if (command === "삭제") {
@@ -3328,7 +3333,7 @@ export default async function (
         undefined,
         historyMeta,
       );
-      return textResponse(result.message, result.ok ? 200 : 400);
+      return textResponse(result.message, 200);
     }
 
     if (command === "초기화") {
@@ -3340,12 +3345,12 @@ export default async function (
         undefined,
         historyMeta,
       );
-      return textResponse(result.message, result.ok ? 200 : 400);
+      return textResponse(result.message, 200);
     }
 
     return textResponse(
       "알 수 없는 명령입니다. (추가/차감/삭제/초기화/기록초기화 지원)",
-      400,
+      200,
     );
   });
 }
