@@ -1,23 +1,4 @@
 // ver.3.4 FINAL SINGLE-FILE
-// YouTube Live 자동 감지 + 매일 06:00 KST 1회 초기화
-// /history 자동/관리자/실행자 기록 + JSON API + 동시성 + 중복 제거
-//
-// ver.3.4 변경사항:
-// - [버그수정] History 페이지가 존재하지 않는 엔드포인트(?history=1)를 호출하던 문제 수정 → /api/history 사용
-// - /youtube-check 응답에 마지막 초기화 시각(lastResetTime)과 주체(lastResetBy: 나이트봇/관리자/자동초기화 등) 추가
-// - History 페이지에는 이미 초기화 주체가 표시되고 있었음(historySourceLabel) — 그대로 유지
-// - 모니터/관리자/히스토리 3개 페이지의 "새로고침 (수동)" 버튼 제거 (자동 새로고침만 유지)
-//
-// IMPORTANT (Val Town):
-// 이 파일 하나에 HTTP와 CRON 두 Trigger를 연결해서 사용한다.
-// - HTTP Trigger: /monitor, /admin, /history, /api/*, /youtube-check
-// - CRON Trigger: 같은 파일을 1분(Pro) 또는 15분(Free) 간격으로 실행
-// Val Town Cron은 UTC 기준이며 코드 내부에서 KST 06:00을 판정한다.
-// 따라서 별도의 YouTube_Live_AutoReset_Cron.ts 파일은 필요 없다.
-//
-// /youtube-check?secret=... 는 수동 점검용이고,
-// 자동 초기화는 CRON Trigger가 직접 runYouTubeAutoReset()을 호출한다.
-
 import { blob } from "https://esm.town/v/std/blob";
 const EMOJI_MAP: Record<string, string> = {
   "금연": "🚭",
