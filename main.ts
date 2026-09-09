@@ -29,6 +29,22 @@ const CHANNEL_NAME_MAP: Record<string, string> = {
 
 const AUTO_REFRESH_INTERVAL_MS = 15000;
 
+// Monitor/Admin/History 세 페이지가 동일하게 쓰는 클라이언트 JS.
+// (이전에는 세 <script> 블록에 똑같은 함수가 각각 복사돼 있었다.)
+const CLIENT_COMMON_JS = `
+function setStatus(msg, isErr) {
+  statusEl.textContent = msg;
+  statusEl.className = "status" + (isErr ? " err" : "");
+}
+
+function formatCount(raw) {
+  if (raw === "" || raw === null || raw === undefined) return "";
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return String(raw);
+  return n.toLocaleString("en-US", { maximumFractionDigits: 6 });
+}
+`;
+
 function label(item: string): string {
   const emoji = EMOJI_MAP[item];
   return emoji ? `${emoji} ${item}` : item;
@@ -426,18 +442,7 @@ PRESETS.forEach(p => {
   presetsEl.appendChild(b);
 });
 
-function setStatus(msg, isErr) {
-  statusEl.textContent = msg;
-  statusEl.className =
-    "status" + (isErr ? " err" : "");
-}
-
-function formatCount(raw) {
-  if (raw === "" || raw === null || raw === undefined) return "";
-  const n = Number(raw);
-  if (!Number.isFinite(n)) return String(raw);
-  return n.toLocaleString("en-US", { maximumFractionDigits: 6 });
-}
+${CLIENT_COMMON_JS}
 
 function parseStackText(text) {
   const t = text.trim();
@@ -986,17 +991,7 @@ const maintenanceStatusEl = document.getElementById("maintenanceStatus");
 
 let timer = null;
 
-function setStatus(msg, isErr) {
-  statusEl.textContent = msg;
-  statusEl.className = "status" + (isErr ? " err" : "");
-}
-
-function formatCount(raw) {
-  if (raw === "" || raw === null || raw === undefined) return "";
-  const n = Number(raw);
-  if (!Number.isFinite(n)) return String(raw);
-  return n.toLocaleString("en-US", { maximumFractionDigits: 6 });
-}
+${CLIENT_COMMON_JS}
 
 function renderMaintenanceStatus(on) {
   maintenanceStatusEl.textContent =
@@ -1119,9 +1114,30 @@ function parseStackText(text) {
   });
 }
 
+// 서버의 EMOJI_MAP을 그대로 내려받아 사용한다.
+// (이전 버전은 "이모지+공백으로 시작하면 서버가 붙인 라벨"이라고 추측해서
+//  잘라냈는데, EMOJI_MAP에 없는 항목을 이모지+공백으로 직접 추가하면
+//  그 이모지까지 실제 항목 이름의 일부인데도 잘못 잘려나가는 버그가 있었다.
+//  이제는 EMOJI_MAP과 정확히 일치할 때만 벗겨낸다.)
+const EMOJI_MAP = ${JSON.stringify(EMOJI_MAP)};
+const EMOJI_VALUES = new Set(Object.values(EMOJI_MAP));
+
 function stripEmoji(name) {
-  const m = name.match(/^\\p{Extended_Pictographic}\\uFE0F?\\s+(.*)$/u);
-  return m ? m[1] : name;
+  const m = name.match(/^(\\S+)\\s+(.*)$/u);
+  if (!m) return name;
+
+  const emoji = m[1];
+  const rest = m[2];
+
+  // "이모지처럼 생긴 문자로 시작하는가"가 아니라,
+  // "이 이모지가 실제로 EMOJI_MAP에 등록된 값이고, 뗀 나머지가
+  //  그 이모지에 대응하는 항목 이름과 정확히 일치하는가"를 확인한다.
+  // → EMOJI_MAP에 없는 항목을 유저가 이모지+공백으로 직접 만든 경우
+  //   (예: "🎉 파티")에는 절대 잘라내지 않는다.
+  if (EMOJI_VALUES.has(emoji) && EMOJI_MAP[rest] === emoji) {
+    return rest;
+  }
+  return name;
 }
 
 function looksLikeNameWithNumber(name) {
@@ -1777,9 +1793,9 @@ const ACTION_LABEL = {
 
 function historySourceLabel(e) {
   if (e.source === "youtube-auto") return "자동초기화";
-  if (e.source === "admin") return "관리자";
+  if (e.source === "admin") return "admin";
   if (e.source === "api") return "API";
-  if (e.source === "nightbot") return "나이트봇";
+  if (e.source === "nightbot") return "nightbot";
   return "기존 기록";
 }
 
@@ -1791,12 +1807,7 @@ const presetsEl = document.getElementById("presets");
 
 let timer = null;
 
-function formatCount(value) {
-  if (value === "" || value === null || value === undefined) return "";
-  const n = Number(value);
-  if (!Number.isFinite(n)) return String(value);
-  return n.toLocaleString("en-US", { maximumFractionDigits: 6 });
-}
+${CLIENT_COMMON_JS}
 
 PRESETS.forEach(p => {
   const b = document.createElement("button");
@@ -1811,11 +1822,6 @@ PRESETS.forEach(p => {
 
   presetsEl.appendChild(b);
 });
-
-function setStatus(msg, isErr) {
-  statusEl.textContent = msg;
-  statusEl.className = "status" + (isErr ? " err" : "");
-}
 
 function formatTime(iso) {
   try {
@@ -1879,7 +1885,9 @@ async function load() {
 
         const source = document.createElement("span");
         source.className = "source";
-        source.textContent = " · " + historySourceLabel(e) + (e.actor ? " · " + String(e.actor) : "");
+        // 실제 로그인 아이디(e.actor) 원문은 표시하지 않는다 — 오탈자가 섞인
+        // 값("Adm1n" 등)이 그대로 노출되는 걸 막기 위해 고정 라벨만 사용.
+        source.textContent = " · " + historySourceLabel(e);
         what.appendChild(source);
 
         if (e.item) {
@@ -2108,17 +2116,29 @@ function htmlResponse(html: string): Response {
 const MAINTENANCE_KEY = "system_maintenance";
 const MAINTENANCE_MESSAGE = "🚧 스택봇 점검중입니다.";
 
+// blob.getJSON을 감싸는 공통 헬퍼. 파싱/네트워크 오류 시 fallback을 반환한다.
+// (같은 try/catch 패턴이 여러 함수에 중복되어 있던 것을 하나로 통합.)
+async function safeGetJSON<T>(
+  blobStore: { getJSON: (k: string) => Promise<unknown> },
+  key: string,
+  fallback: T,
+): Promise<T> {
+  try {
+    return ((await blobStore.getJSON(key)) as T) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 async function getMaintenanceMode(
   blob: { getJSON: (k: string) => Promise<unknown> },
 ): Promise<boolean> {
-  try {
-    const value = await blob.getJSON(MAINTENANCE_KEY) as
-      | { on?: boolean }
-      | null;
-    return value?.on === true;
-  } catch {
-    return false;
-  }
+  const value = await safeGetJSON<{ on?: boolean } | null>(
+    blob,
+    MAINTENANCE_KEY,
+    null,
+  );
+  return value?.on === true;
 }
 
 async function setMaintenanceMode(
@@ -2314,16 +2334,9 @@ async function readHistory(
   blob: { getJSON: (k: string) => Promise<unknown> },
   channel: string,
 ): Promise<HistoryEntry[]> {
-  try {
-    return sanitizeHistory(await blob.getJSON(`history_${channel}`));
-  } catch {
-    return [];
-  }
+  return sanitizeHistory(await safeGetJSON(blob, `history_${channel}`, null));
 }
 
-// 사람이 읽기 좋은 "누가 초기화했는지" 라벨.
-// History에 실제로 기록된 source/actor를 그대로 재사용하므로,
-// 나이트봇/관리자/자동초기화(YouTube) 어떤 경로로 초기화되었든 정확하게 반영된다.
 // UTC ISO 문자열을 "YYYY-MM-DD HH:mm:ss" 형태의 KST(한국시간) 문자열로 변환.
 const KST_TIME_FORMATTER = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Seoul",
@@ -2349,12 +2362,15 @@ function toKstString(iso: string): string {
   }
 }
 
+// 사람이 읽기 좋은 "누가 초기화했는지" 라벨.
+// History에 실제로 기록된 source를 그대로 재사용하므로,
+// nightbot/admin/자동초기화(YouTube) 어떤 경로로 초기화되었든 정확하게 반영된다.
+// 실제 로그인 아이디(예: 오탈자가 섞인 "Adm1n" 같은 값)는 절대 노출하지 않고,
+// 항상 고정된 표기(admin / nightbot)만 보여준다.
 function historyActorLabel(entry: HistoryEntry): string {
   if (entry.source === "youtube-auto") return "자동초기화 (YouTube)";
-  if (entry.source === "admin") {
-    return entry.actor ? `관리자 (${entry.actor})` : "관리자";
-  }
-  if (entry.source === "nightbot") return "나이트봇";
+  if (entry.source === "admin") return "admin";
+  if (entry.source === "nightbot") return "nightbot";
   if (entry.source === "api") {
     return entry.actor ? `API (${entry.actor})` : "API";
   }
@@ -2472,11 +2488,7 @@ async function readStack(
   blob: { getJSON: (k: string) => Promise<unknown> },
   channel: string,
 ): Promise<Record<string, number>> {
-  try {
-    return sanitizeStack(await blob.getJSON(`stack_${channel}`));
-  } catch {
-    return Object.create(null);
-  }
+  return sanitizeStack(await safeGetJSON(blob, `stack_${channel}`, null));
 }
 
 async function writeStack(
@@ -2875,8 +2887,10 @@ function getYouTubeResetDateKey(nowMs = Date.now()): string {
   return kst.toISOString().slice(0, 10);
 }
 
-async function getYouTubeLiveVideoId(): Promise<string | null> {
-  if (!YOUTUBE_API_KEY) return null;
+async function getYouTubeLiveStatus(): Promise<
+  { videoId: string | null; apiError: boolean }
+> {
+  if (!YOUTUBE_API_KEY) return { videoId: null, apiError: true };
 
   const youtubeUrl = new URL(
     "https://www.googleapis.com/youtube/v3/search",
@@ -2891,30 +2905,31 @@ async function getYouTubeLiveVideoId(): Promise<string | null> {
 
   try {
     const response = await fetch(youtubeUrl);
-    if (!response.ok) return null;
+
+    if (!response.ok) {
+      // 쿼터 초과/5xx 등 API 오류 — "방송 종료"로 오판하지 않도록 구분해서 알린다.
+      return { videoId: null, apiError: true };
+    }
 
     const data = await response.json() as {
       items?: Array<{ id?: { videoId?: string } }>;
     };
 
-    return data.items?.[0]?.id?.videoId || null;
+    return { videoId: data.items?.[0]?.id?.videoId || null, apiError: false };
   } catch {
-    return null;
+    // 네트워크 오류 등 — 위와 동일하게 "일시 오류"로 취급한다.
+    return { videoId: null, apiError: true };
   }
 }
 
 async function getYouTubeLiveState(
   blobStore: { getJSON: (key: string) => Promise<unknown> },
 ): Promise<YouTubeLiveState> {
-  try {
-    return (
-      (await blobStore.getJSON(YOUTUBE_AUTO_RESET_KEY)) as
-        | YouTubeLiveState
-        | null
-    ) || {};
-  } catch {
-    return {};
-  }
+  return (await safeGetJSON<YouTubeLiveState | null>(
+    blobStore,
+    YOUTUBE_AUTO_RESET_KEY,
+    null,
+  )) || {};
 }
 
 async function setYouTubeLiveState(
@@ -2930,14 +2945,22 @@ async function setYouTubeLiveState(
  * YouTube 자동 초기화의 단일 실행 엔진.
  *
  * Cron으로 실행할 때도, /youtube-check를 수동 호출할 때도
- * 반드시 이 함수 하나만 사용한다.
+ * 반드시 이 함수 하나만 사용한다 (로직 완전 동일).
  *
  * 규칙:
- *  - YouTube Live가 아니면 초기화하지 않는다.
- *  - KST 06:00 이전에는 초기화하지 않는다.
- *  - KST 06:00 이후 해당 업무 날짜에 최초 1회만 초기화한다.
- *  - 같은 날짜에 Cron이 여러 번 실행되어도 중복 초기화하지 않는다.
- *  - /history에는 실행자/출처를 명시한다.
+ *  - 06:00 KST를 "하루"의 기준으로 사용한다 (getYouTubeResetDateKey).
+ *  - 06:00에 도달했다는 사실만으로는 절대 초기화하지 않는다.
+ *    예) 05:00에 시작한 방송이 06:00을 통과해도 초기화 ❌
+ *        같은 방송이 계속 유지돼도 초기화 ❌
+ *        같은 방송 ID로 재연결(끊김→재접속)돼도 초기화 ❌
+ *  - "방송 ID가 이전과 다른 새 방송"이 06:00 이후 시작된 경우에만,
+ *    해당 업무 날짜에 최초 1회 초기화한다.
+ *  - 같은 날짜에 새 방송이 여러 번 시작돼도 그날 이미 초기화했다면
+ *    추가로 초기화하지 않는다.
+ *  - YouTube API 호출이 일시적으로 실패한 경우, 방송이 실제로
+ *    끝난 것인지 알 수 없으므로 저장된 상태(wasLive/videoId 등)를
+ *    건드리지 않고 그대로 둔다.
+ *  - /history에는 실행자/출처(source: "youtube-auto")를 명시한다.
  */
 async function runYouTubeAutoReset(
   blobStore: {
@@ -2969,12 +2992,29 @@ async function runYouTubeAutoReset(
   }
 
   return await withChannelLock(YOUTUBE_STACK_CHANNEL, async () => {
-    const liveVideoId = await getYouTubeLiveVideoId();
+    const { videoId: liveVideoId, apiError } = await getYouTubeLiveStatus();
     const previous = await getYouTubeLiveState(blobStore);
     const todayKst = getYouTubeResetDateKey();
     const resetTimeReached = isYouTubeResetTimeReachedKst();
 
+    // API 오류: 실제 방송 상태를 알 수 없으므로 상태를 그대로 보존한다.
+    if (apiError) {
+      return {
+        ok: false,
+        live: previous.wasLive ?? false,
+        reset: false,
+        resetTimeReached,
+        videoId: previous.videoId || null,
+        resetDate: previous.lastResetDate || null,
+        channel: YOUTUBE_STACK_CHANNEL,
+        reason:
+          "YouTube API 호출에 일시적으로 실패했습니다. 이전 상태를 유지합니다.",
+      };
+    }
+
     if (!liveVideoId) {
+      // 방송 종료(또는 미방송). videoId는 그대로 남겨서, 같은 방송이
+      // 재연결됐을 때 "새 방송"으로 오인하지 않도록 한다.
       await setYouTubeLiveState(blobStore, {
         ...previous,
         wasLive: false,
@@ -2991,6 +3031,9 @@ async function runYouTubeAutoReset(
         reason: "현재 YouTube Live가 아닙니다.",
       };
     }
+
+    const isNewBroadcast = previous.videoId !== liveVideoId;
+    const alreadyResetToday = previous.lastResetDate === todayKst;
 
     if (!resetTimeReached) {
       await setYouTubeLiveState(blobStore, {
@@ -3011,7 +3054,29 @@ async function runYouTubeAutoReset(
       };
     }
 
-    if (previous.lastResetDate === todayKst) {
+    if (!isNewBroadcast) {
+      // 같은 방송 ID가 계속되거나(06:00을 그대로 통과) 재연결된 경우.
+      await setYouTubeLiveState(blobStore, {
+        ...previous,
+        videoId: liveVideoId,
+        wasLive: true,
+      });
+
+      return {
+        ok: true,
+        live: true,
+        reset: false,
+        resetTimeReached: true,
+        videoId: liveVideoId,
+        resetDate: previous.lastResetDate || null,
+        channel: YOUTUBE_STACK_CHANNEL,
+        reason:
+          "동일한 방송(재연결 포함)이 이어지고 있어 초기화하지 않았습니다.",
+      };
+    }
+
+    if (alreadyResetToday) {
+      // 새 방송이 시작됐지만, 오늘 이미 자동 초기화가 1회 발생함.
       await setYouTubeLiveState(blobStore, {
         ...previous,
         videoId: liveVideoId,
@@ -3026,11 +3091,12 @@ async function runYouTubeAutoReset(
         videoId: liveVideoId,
         resetDate: todayKst,
         channel: YOUTUBE_STACK_CHANNEL,
-        reason: "금일 자동 초기화 완료.",
+        reason:
+          "새 방송이 시작됐지만 금일 자동 초기화가 이미 실행되어 추가 초기화하지 않습니다.",
       };
     }
 
-    // 초기화와 기록은 같은 채널 lock 안에서 순서대로 처리한다.
+    // 06:00 이후 + 방송 ID가 바뀐 새 방송 + 오늘 아직 미실행 → 초기화 실행.
     await blobStore.delete(`stack_${YOUTUBE_STACK_CHANNEL}`);
 
     await appendHistory(blobStore, YOUTUBE_STACK_CHANNEL, {
@@ -3054,6 +3120,7 @@ async function runYouTubeAutoReset(
       videoId: liveVideoId,
       resetDate: todayKst,
       channel: YOUTUBE_STACK_CHANNEL,
+      reason: "새 방송 감지 — 금일 최초 1회 초기화를 실행했습니다.",
     };
   });
 }
@@ -3202,7 +3269,7 @@ export default async function (
     : null;
   const historyMeta: Pick<HistoryEntry, "source" | "actor"> = adminUser
     ? { source: "admin", actor: adminUser }
-    : { source: "nightbot", actor: "Nightbot" };
+    : { source: "nightbot", actor: "nightbot" };
 
   return await withChannelLock(channel, async () => {
     if (!requestedQuery) {
