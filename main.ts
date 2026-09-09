@@ -3349,7 +3349,7 @@ export default async function (
     }
 
     return textResponse(
-      "알 수 없는 명령입니다. (추가/차감/삭제/초기화/기록초기화 지원)",
+      "알 수 없는 명령입니다. (추가/차감/삭제/초기화)",
       200,
     );
   });
