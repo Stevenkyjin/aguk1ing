@@ -1,4 +1,4 @@
-// ver.3.4 FINAL SINGLE-FILE
+// ver.3.5 FINAL SINGLE-FILE (YOUTUBE_AUTO_RESET_ENABLED 플래그 추가)
 import { blob } from "https://esm.town/v/std/blob";
 const EMOJI_MAP: Record<string, string> = {
   "금연": "🚭",
@@ -30,7 +30,6 @@ const CHANNEL_NAME_MAP: Record<string, string> = {
 const AUTO_REFRESH_INTERVAL_MS = 15000;
 
 // Monitor/Admin/History 세 페이지가 동일하게 쓰는 클라이언트 JS.
-// (이전에는 세 <script> 블록에 똑같은 함수가 각각 복사돼 있었다.)
 const CLIENT_COMMON_JS = `
 function setStatus(msg, isErr) {
   statusEl.textContent = msg;
@@ -61,9 +60,6 @@ function channelLabel(ch: string): string {
 const MAX_CHANNEL_LENGTH = 100;
 const MAX_ITEM_LENGTH = 100;
 
-// ── NFC 정규화 헬퍼 (신규) ──
-// Twitch/Nightbot 클라이언트에 따라 한글이 조합형(NFD)으로 전달되는 경우가 있어
-// 문자열 비교(===)가 실패하는 문제를 방지하기 위해 항상 완성형(NFC)으로 통일한다.
 function toNfc(value: string): string {
   try {
     return String(value ?? "").normalize("NFC");
@@ -365,7 +361,6 @@ button.ghost:hover {
   <a class="admin-link" href="/history">
     🕒 History
   </a>
-
   <a class="admin-link" href="/admin">
     ⚙ Admin
   </a>
@@ -1114,11 +1109,6 @@ function parseStackText(text) {
   });
 }
 
-// 서버의 EMOJI_MAP을 그대로 내려받아 사용한다.
-// (이전 버전은 "이모지+공백으로 시작하면 서버가 붙인 라벨"이라고 추측해서
-//  잘라냈는데, EMOJI_MAP에 없는 항목을 이모지+공백으로 직접 추가하면
-//  그 이모지까지 실제 항목 이름의 일부인데도 잘못 잘려나가는 버그가 있었다.
-//  이제는 EMOJI_MAP과 정확히 일치할 때만 벗겨낸다.)
 const EMOJI_MAP = ${JSON.stringify(EMOJI_MAP)};
 const EMOJI_VALUES = new Set(Object.values(EMOJI_MAP));
 
@@ -1129,11 +1119,6 @@ function stripEmoji(name) {
   const emoji = m[1];
   const rest = m[2];
 
-  // "이모지처럼 생긴 문자로 시작하는가"가 아니라,
-  // "이 이모지가 실제로 EMOJI_MAP에 등록된 값이고, 뗀 나머지가
-  //  그 이모지에 대응하는 항목 이름과 정확히 일치하는가"를 확인한다.
-  // → EMOJI_MAP에 없는 항목을 유저가 이모지+공백으로 직접 만든 경우
-  //   (예: "🎉 파티")에는 절대 잘라내지 않는다.
   if (EMOJI_VALUES.has(emoji) && EMOJI_MAP[rest] === emoji) {
     return rest;
   }
@@ -1885,8 +1870,6 @@ async function load() {
 
         const source = document.createElement("span");
         source.className = "source";
-        // 실제 로그인 아이디(e.actor) 원문은 표시하지 않는다 — 오탈자가 섞인
-        // 값("Adm1n" 등)이 그대로 노출되는 걸 막기 위해 고정 라벨만 사용.
         source.textContent = " · " + historySourceLabel(e);
         what.appendChild(source);
 
@@ -1949,7 +1932,6 @@ load();
 </body>
 </html>`;
 
-// ─────────────────────────────────────────────
 // ─────────────────────────────────────────────
 // ver. 3 core: security + concurrency + JSON API + dedupe
 // ─────────────────────────────────────────────
@@ -2040,10 +2022,6 @@ function checkStackApiKey(req: Request): boolean {
     return true;
   }
 
-  // Nightbot의 $(urlfetch ...) 커스텀 명령은 커스텀 헤더를 붙일 수 없어
-  // URL 쿼리 파라미터로만 인증할 수 있다. 로그/리퍼러 노출 위험은 있지만
-  // Nightbot 연동을 위해 계속 지원한다. 가능하면 헤더 방식(x-stack-key)을
-  // 우선 사용하고, 이 경로는 Nightbot 전용으로만 쓰는 걸 권장.
   const url = new URL(req.url);
   const queryKey = url.searchParams.get("key") || "";
   return !!queryKey && timingSafeEqualText(queryKey, STACK_API_SECRET);
@@ -2116,8 +2094,6 @@ function htmlResponse(html: string): Response {
 const MAINTENANCE_KEY = "system_maintenance";
 const MAINTENANCE_MESSAGE = "🚧 스택봇 점검중입니다.";
 
-// blob.getJSON을 감싸는 공통 헬퍼. 파싱/네트워크 오류 시 fallback을 반환한다.
-// (같은 try/catch 패턴이 여러 함수에 중복되어 있던 것을 하나로 통합.)
 async function safeGetJSON<T>(
   blobStore: { getJSON: (k: string) => Promise<unknown> },
   key: string,
@@ -2337,7 +2313,6 @@ async function readHistory(
   return sanitizeHistory(await safeGetJSON(blob, `history_${channel}`, null));
 }
 
-// UTC ISO 문자열을 "YYYY-MM-DD HH:mm:ss" 형태의 KST(한국시간) 문자열로 변환.
 const KST_TIME_FORMATTER = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Seoul",
   year: "numeric",
@@ -2362,11 +2337,6 @@ function toKstString(iso: string): string {
   }
 }
 
-// 사람이 읽기 좋은 "누가 초기화했는지" 라벨.
-// History에 실제로 기록된 source를 그대로 재사용하므로,
-// nightbot/admin/자동초기화(YouTube) 어떤 경로로 초기화되었든 정확하게 반영된다.
-// 실제 로그인 아이디(예: 오탈자가 섞인 "Adm1n" 같은 값)는 절대 노출하지 않고,
-// 항상 고정된 표기(admin / nightbot)만 보여준다.
 function historyActorLabel(entry: HistoryEntry): string {
   if (entry.source === "youtube-auto") return "자동초기화 (YouTube)";
   if (entry.source === "admin") return "admin";
@@ -2377,7 +2347,6 @@ function historyActorLabel(entry: HistoryEntry): string {
   return "알 수 없음";
 }
 
-// 채널의 History에서 가장 최근 "초기화" 기록을 찾아 시각/주체를 반환한다.
 async function getLastResetInfo(
   blob: { getJSON: (k: string) => Promise<unknown> },
   channel: string,
@@ -2673,9 +2642,6 @@ async function applyStackAction(
 
 // ─────────────────────────────────────────────
 // Concurrency: serialize every mutation by normalized channel.
-// NOTE: this protects concurrent requests handled by the same runtime.
-// A distributed blob backend would need native CAS/transaction support for
-// cross-instance atomicity; this version never pretends the in-memory lock is distributed.
 // ─────────────────────────────────────────────
 
 const channelLocks = new Map<string, Promise<void>>();
@@ -2742,8 +2708,6 @@ function sameOrigin(req: Request, url: URL): boolean {
 
 function getValidatedChannel(raw: unknown): string | null {
   const value = toNfc(String(raw ?? "").trim());
-  // normalizeChannel() intentionally falls back to PRIMARY_CHANNEL for UI defaults,
-  // but an API request must explicitly provide a channel.
   if (!value || !isSafeChannelName(value)) return null;
   return normalizeChannel(value);
 }
@@ -2848,12 +2812,23 @@ async function handleHistoryJsonApi(
 
 // ─────────────────────────────────────────────
 // YouTube Live 자동 초기화 (매일 06:00 KST 기준)
+// ★ ver.3.5 변경점: YOUTUBE_AUTO_RESET_ENABLED 플래그로 완전히 끌 수 있음
 // ─────────────────────────────────────────────
 
 const YOUTUBE_CHANNEL_ID = "UC1LiqB9tfyRge5fZ2-7BTVQ";
 const YOUTUBE_STACK_CHANNEL = PRIMARY_CHANNEL;
 const YOUTUBE_API_KEY = Deno.env.get("YOUTUBE_API_KEY") || "";
 const YOUTUBE_AUTO_RESET_KEY = "youtube_live_auto_reset";
+
+// ★★★ 신규 플래그 ★★★
+// 환경변수 YOUTUBE_AUTO_RESET_ENABLED 를 "true"로 명시적으로 설정하지 않는 한
+// 기본값은 항상 false(비활성화)입니다.
+// -> 이걸 끄면 /youtube-check 호출이나 이 val에 걸린 Cron이 실행되어도
+//    "실제 스택 삭제"는 절대 일어나지 않고, 이유만 응답으로 돌려줍니다.
+// -> 매일 06:00 KST 리셋을 순수하게 별도 Cron(/api/stack, action:"초기화")
+//    하나로만 통제하고 싶을 때 이 값을 false로 유지하세요.
+const YOUTUBE_AUTO_RESET_ENABLED =
+  (Deno.env.get("YOUTUBE_AUTO_RESET_ENABLED") ?? "false") === "true";
 
 type YouTubeLiveState = {
   videoId?: string;
@@ -2907,7 +2882,6 @@ async function getYouTubeLiveStatus(): Promise<
     const response = await fetch(youtubeUrl);
 
     if (!response.ok) {
-      // 쿼터 초과/5xx 등 API 오류 — "방송 종료"로 오판하지 않도록 구분해서 알린다.
       return { videoId: null, apiError: true };
     }
 
@@ -2917,7 +2891,6 @@ async function getYouTubeLiveStatus(): Promise<
 
     return { videoId: data.items?.[0]?.id?.videoId || null, apiError: false };
   } catch {
-    // 네트워크 오류 등 — 위와 동일하게 "일시 오류"로 취급한다.
     return { videoId: null, apiError: true };
   }
 }
@@ -2941,27 +2914,6 @@ async function setYouTubeLiveState(
   await blobStore.setJSON(YOUTUBE_AUTO_RESET_KEY, state);
 }
 
-/**
- * YouTube 자동 초기화의 단일 실행 엔진.
- *
- * Cron으로 실행할 때도, /youtube-check를 수동 호출할 때도
- * 반드시 이 함수 하나만 사용한다 (로직 완전 동일).
- *
- * 규칙:
- *  - 06:00 KST를 "하루"의 기준으로 사용한다 (getYouTubeResetDateKey).
- *  - 06:00에 도달했다는 사실만으로는 절대 초기화하지 않는다.
- *    예) 05:00에 시작한 방송이 06:00을 통과해도 초기화 ❌
- *        같은 방송이 계속 유지돼도 초기화 ❌
- *        같은 방송 ID로 재연결(끊김→재접속)돼도 초기화 ❌
- *  - "방송 ID가 이전과 다른 새 방송"이 06:00 이후 시작된 경우에만,
- *    해당 업무 날짜에 최초 1회 초기화한다.
- *  - 같은 날짜에 새 방송이 여러 번 시작돼도 그날 이미 초기화했다면
- *    추가로 초기화하지 않는다.
- *  - YouTube API 호출이 일시적으로 실패한 경우, 방송이 실제로
- *    끝난 것인지 알 수 없으므로 저장된 상태(wasLive/videoId 등)를
- *    건드리지 않고 그대로 둔다.
- *  - /history에는 실행자/출처(source: "youtube-auto")를 명시한다.
- */
 async function runYouTubeAutoReset(
   blobStore: {
     getJSON: (key: string) => Promise<unknown>;
@@ -2978,6 +2930,23 @@ async function runYouTubeAutoReset(
   channel: string;
   reason?: string;
 }> {
+  // ★★★ 여기가 이번에 추가된 부분입니다 ★★★
+  // 플래그가 꺼져있으면 YouTube API 키 유무와 상관없이 즉시 종료하고,
+  // 절대 stack을 건드리지 않습니다.
+  if (!YOUTUBE_AUTO_RESET_ENABLED) {
+    return {
+      ok: true,
+      live: false,
+      reset: false,
+      resetTimeReached: isYouTubeResetTimeReachedKst(),
+      videoId: null,
+      resetDate: null,
+      channel: YOUTUBE_STACK_CHANNEL,
+      reason:
+        "YOUTUBE_AUTO_RESET_ENABLED=false 로 비활성화됨 (수동 06:00 Cron만 사용 중입니다).",
+    };
+  }
+
   if (!YOUTUBE_API_KEY) {
     return {
       ok: false,
@@ -2997,7 +2966,6 @@ async function runYouTubeAutoReset(
     const todayKst = getYouTubeResetDateKey();
     const resetTimeReached = isYouTubeResetTimeReachedKst();
 
-    // API 오류: 실제 방송 상태를 알 수 없으므로 상태를 그대로 보존한다.
     if (apiError) {
       return {
         ok: false,
@@ -3013,8 +2981,6 @@ async function runYouTubeAutoReset(
     }
 
     if (!liveVideoId) {
-      // 방송 종료(또는 미방송). videoId는 그대로 남겨서, 같은 방송이
-      // 재연결됐을 때 "새 방송"으로 오인하지 않도록 한다.
       await setYouTubeLiveState(blobStore, {
         ...previous,
         wasLive: false,
@@ -3055,7 +3021,6 @@ async function runYouTubeAutoReset(
     }
 
     if (!isNewBroadcast) {
-      // 같은 방송 ID가 계속되거나(06:00을 그대로 통과) 재연결된 경우.
       await setYouTubeLiveState(blobStore, {
         ...previous,
         videoId: liveVideoId,
@@ -3076,7 +3041,6 @@ async function runYouTubeAutoReset(
     }
 
     if (alreadyResetToday) {
-      // 새 방송이 시작됐지만, 오늘 이미 자동 초기화가 1회 발생함.
       await setYouTubeLiveState(blobStore, {
         ...previous,
         videoId: liveVideoId,
@@ -3096,7 +3060,6 @@ async function runYouTubeAutoReset(
       };
     }
 
-    // 06:00 이후 + 방송 ID가 바뀐 새 방송 + 오늘 아직 미실행 → 초기화 실행.
     await blobStore.delete(`stack_${YOUTUBE_STACK_CHANNEL}`);
 
     await appendHistory(blobStore, YOUTUBE_STACK_CHANNEL, {
@@ -3144,13 +3107,6 @@ export default async function (
 ): Promise<Response | string> {
   const { blob } = await import("https://esm.town/v/std/blob");
 
-  // ───────────────────────────────────────────
-  // Cron entry
-  //
-  // 같은 Stack_Admin_ver3.3.ts 파일에 CRON Trigger를 붙이면
-  // 별도 YouTube Cron 파일 없이 이 파일 자체가 자동 감시기가 된다.
-  // Val Town Cron은 Interval 객체를 넘기므로 Request가 아니면 Cron으로 판정한다.
-  // ───────────────────────────────────────────
   if (!isRequestInput(input)) {
     const result = await runYouTubeAutoReset(blob);
     const lastReset = await getLastResetInfo(blob, YOUTUBE_STACK_CHANNEL);
@@ -3171,8 +3127,6 @@ export default async function (
   const req = input;
   const url = new URL(req.url);
 
-  // One-time migration is itself serialized so two cold-start requests cannot
-  // intentionally run the migration in parallel inside this runtime.
   await withChannelLock("__migration__", async () => {
     let migrationDone = false;
     try {
@@ -3250,22 +3204,15 @@ export default async function (
     });
   }
 
-  // Legacy Nightbot/text API. Kept only for compatibility; all state mutation
-  // goes through the same applyStackAction() engine as the JSON API.
   const requestedQuery = toNfc((url.searchParams.get("q") || "").trim());
   const rawChannel = toNfc((url.searchParams.get("ch") || "").trim());
   const channel = getValidatedChannel(rawChannel);
 
-  // 나이트봇의 $(urlfetch ...)는 2xx가 아닌 응답의 본문을 표시하지 않으므로
-  // 아래 레거시 텍스트 API의 모든 응답은 상태 코드 200으로 통일한다.
   if (!channel) return textResponse("채널명을 입력해주세요.", 200);
   if (requestedQuery && !(await checkStackCommandAuth(req))) {
     return forbiddenResponse();
   }
   if (await getMaintenanceMode(blob)) {
-    // Nightbot의 $(urlfetch ...)는 응답이 2xx가 아니면 본문을 표시하지 않고
-    // "Remote Server Returned Code ###" 형태의 자체 오류 메시지를 출력한다.
-    // 점검 문구가 채팅창에 보이도록 상태 코드는 200으로 반환한다.
     return textResponse(MAINTENANCE_MESSAGE, 200);
   }
 
