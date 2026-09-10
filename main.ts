@@ -1,4 +1,4 @@
-// ver.3.5 FINAL SINGLE-FILE (YOUTUBE_AUTO_RESET_ENABLED 플래그 추가)
+// ver.3.6 SINGLE-FILE (YouTube Push 자동 재구독)
 const EMOJI_MAP: Record<string, string> = {
   "금연": "🚭",
   "흡연": "🚬",
@@ -2319,6 +2319,13 @@ const YOUTUBE_AUTO_RESET_KEY = "youtube_live_auto_reset";
 const YOUTUBE_PUSH_SECRET = Deno.env.get("YOUTUBE_PUSH_SECRET") || "";
 const YOUTUBE_CHECK_SECRET = Deno.env.get("YOUTUBE_CHECK_SECRET") || "";
 
+// YouTube Push 구독: cron이 유효 기간 절반 시점에 재구독, 실패 시 30분 뒤 재시도
+const YOUTUBE_PUSH_TOPIC =
+  `https://www.youtube.com/feeds/videos.xml?channel_id=${YOUTUBE_CHANNEL_ID}`;
+const YOUTUBE_PUSH_CALLBACK = "https://aguking-stack.val.run/youtube-webhook";
+const YOUTUBE_PUSH_KEY = "youtube_push_subscription";
+const YOUTUBE_PUSH_RETRY_MS = 30 * 60 * 1000;
+
 const YOUTUBE_AUTO_RESET_ENABLED =
   (Deno.env.get("YOUTUBE_AUTO_RESET_ENABLED") ?? "false") === "true";
 
@@ -2856,17 +2863,65 @@ function parseYouTubePushEntry(body: string): {
   };
 }
 
-function isValidYouTubePushTopic(topic: string | null): boolean {
-  return topic ===
-    `https://www.youtube.com/feeds/videos.xml?channel_id=${YOUTUBE_CHANNEL_ID}`;
+type PushBlob = {
+  getJSON: (key: string) => Promise<unknown>;
+  setJSON: (key: string, value: unknown) => Promise<void>;
+};
+
+async function requestYouTubePush(blobStore: PushBlob) {
+  await blobStore.setJSON(YOUTUBE_PUSH_KEY, {
+    requestedAt: new Date().toISOString(),
+  });
+
+  try {
+    const res = await fetch("https://pubsubhubbub.appspot.com/subscribe", {
+      method: "POST",
+      body: new URLSearchParams({
+        "hub.mode": "subscribe",
+        "hub.topic": YOUTUBE_PUSH_TOPIC,
+        "hub.callback": YOUTUBE_PUSH_CALLBACK,
+        "hub.verify": "async",
+        "hub.verify_token": YOUTUBE_PUSH_SECRET,
+        "hub.secret": YOUTUBE_PUSH_SECRET,
+      }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    const result = {
+      ok: res.ok,
+      status: res.status,
+      hubResponse: (await res.text()).slice(0, 500),
+    };
+    if (!res.ok) console.error("youtube-push-subscribe-failed", result);
+    return result;
+  } catch (err) {
+    console.error("youtube-push-subscribe-failed", err);
+    return { ok: false, status: 0, hubResponse: String(err) };
+  }
 }
 
-function getYouTubeWebhookCallback(req: Request): string {
-  const url = new URL(req.url);
-  return `${url.origin}/youtube-webhook`;
+// cron: 구독이 유효하거나 최근에 요청했으면 건너뛴다.
+async function renewYouTubePush(blobStore: PushBlob) {
+  const state = await safeGetJSON<{ requestedAt?: string; renewAt?: string }>(
+    blobStore,
+    YOUTUBE_PUSH_KEY,
+    {},
+  );
+  const now = Date.now();
+
+  if (
+    !YOUTUBE_PUSH_SECRET ||
+    now < Date.parse(state.renewAt ?? "") ||
+    now < Date.parse(state.requestedAt ?? "") + YOUTUBE_PUSH_RETRY_MS
+  ) {
+    return { requested: false, ...state };
+  }
+  return { requested: true, ...(await requestYouTubePush(blobStore)) };
 }
 
-async function subscribeYouTubePush(req: Request): Promise<Response> {
+async function subscribeYouTubePush(
+  req: Request,
+  blobStore: PushBlob,
+): Promise<Response> {
   if (!YOUTUBE_PUSH_SECRET) {
     return jsonResponse({
       ok: false,
@@ -2874,76 +2929,15 @@ async function subscribeYouTubePush(req: Request): Promise<Response> {
     }, 500);
   }
 
-  const url = new URL(req.url);
   const supplied = req.headers.get("x-youtube-check-secret") ||
-    url.searchParams.get("secret") ||
-    "";
-
+    new URL(req.url).searchParams.get("secret") || "";
   if (!timingSafeEqualText(supplied, YOUTUBE_PUSH_SECRET)) {
     return forbiddenResponse();
   }
 
-  const topic =
-    `https://www.youtube.com/feeds/videos.xml?channel_id=${YOUTUBE_CHANNEL_ID}`;
-  const callback = getYouTubeWebhookCallback(req);
-
-  const body = new URLSearchParams();
-  body.set("hub.mode", "subscribe");
-  body.set("hub.topic", topic);
-  body.set("hub.callback", callback);
-  body.set("hub.verify", "async");
-  body.set("hub.verify_token", YOUTUBE_PUSH_SECRET);
-  body.set("hub.secret", YOUTUBE_PUSH_SECRET);
-
-  try {
-    const response = await fetch(
-      "https://pubsubhubbub.appspot.com/subscribe",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-        },
-        body,
-      },
-    );
-
-    const text = await response.text();
-
-    if (!response.ok) {
-      console.error(JSON.stringify({
-        type: "youtube-push-subscribe-failed",
-        hubStatus: response.status,
-        callback,
-        topic,
-        hubResponse: text.slice(0, 500),
-      }));
-    }
-
-    // 주의: 502/504 로 응답하면 val.run 앞단(Cloudflare)이 본문을
-    // "error code: 502" 로 바꿔버려서 실패 원인이 안 보입니다. 500 을 사용합니다.
-    return jsonResponse({
-      ok: response.ok,
-      status: response.status,
-      callback,
-      topic,
-      hubResponse: text.slice(0, 500),
-      reason: response.ok
-        ? "YouTube Push 구독 요청을 전송했습니다. Hub 검증 후 알림이 전달됩니다."
-        : "YouTube Push 구독 요청이 실패했습니다.",
-    }, response.ok ? 200 : 500);
-  } catch (err) {
-    const detail = err instanceof Error ? err.message : String(err);
-    console.error(JSON.stringify({
-      type: "youtube-push-subscribe-error",
-      callback,
-      detail,
-    }));
-    return jsonResponse({
-      ok: false,
-      error: "YouTube Push Hub 연결에 실패했습니다.",
-      detail,
-    }, 500);
-  }
+  const result = await requestYouTubePush(blobStore);
+  // 502는 Cloudflare가 본문을 가리므로 500으로 응답
+  return jsonResponse(result, result.ok ? 200 : 500);
 }
 
 async function handleYouTubeWebhook(
@@ -2963,11 +2957,17 @@ async function handleYouTubeWebhook(
     const verifyToken = url.searchParams.get("hub.verify_token");
 
     if (
+      YOUTUBE_PUSH_SECRET &&
       mode === "subscribe" &&
       challenge &&
-      isValidYouTubePushTopic(topic) &&
+      topic === YOUTUBE_PUSH_TOPIC &&
       timingSafeEqualText(verifyToken || "", YOUTUBE_PUSH_SECRET)
     ) {
+      // 유효 기간(없으면 2일)의 절반이 지나면 cron이 재구독
+      const lease = Number(url.searchParams.get("hub.lease_seconds")) || 172800;
+      await blobStore.setJSON(YOUTUBE_PUSH_KEY, {
+        renewAt: new Date(Date.now() + lease * 500).toISOString(),
+      }).catch(console.error);
       return new Response(challenge, {
         status: 200,
         headers: {
@@ -3008,11 +3008,10 @@ async function handleYouTubeWebhook(
   const status = await getYouTubeVideoStatus(videoId);
 
   if (status.apiError) {
-    console.error(JSON.stringify({
-      type: "youtube-push-api-error",
+    console.error("youtube-api-error", {
       videoId,
-      hasApiKey: Boolean(YOUTUBE_API_KEY),
-    }));
+      hasApiKey: !!YOUTUBE_API_KEY,
+    });
     return jsonResponse({
       ok: false,
       error: "Push 영상의 YouTube API 상태 확인에 실패했습니다.",
@@ -3020,14 +3019,6 @@ async function handleYouTubeWebhook(
   }
 
   const result = await processYouTubeLiveVideo(blobStore, status);
-
-  if (!result.ok) {
-    console.error(JSON.stringify({
-      type: "youtube-push-process-failed",
-      videoId,
-      reason: result.reason ?? null,
-    }));
-  }
 
   return jsonResponse({
     ...result,
@@ -3054,12 +3045,14 @@ export default async function (
   const { blob } = await import("https://esm.town/v/std/blob");
 
   if (!isRequestInput(input)) {
+    const push = renewYouTubePush(blob).catch((e) => ({ error: String(e) }));
     const result = await runYouTubeAutoReset(blob);
     const lastReset = await getLastResetInfo(blob, YOUTUBE_STACK_CHANNEL);
     const payload = {
       ...result,
       lastResetTime: lastReset ? toKstString(lastReset.time) : null,
       lastResetBy: lastReset?.by || null,
+      pushSubscription: await push,
     };
     console.log(
       JSON.stringify({
@@ -3128,7 +3121,7 @@ export default async function (
   }
 
   if (url.pathname === "/youtube-webhook/subscribe" && req.method === "POST") {
-    return subscribeYouTubePush(req);
+    return subscribeYouTubePush(req, blob);
   }
 
   if (url.pathname === "/youtube-check") {
@@ -3148,6 +3141,7 @@ export default async function (
       return forbiddenResponse();
     }
 
+    const push = renewYouTubePush(blob).catch((e) => ({ error: String(e) }));
     const result = await runYouTubeAutoReset(blob);
     const lastReset = await getLastResetInfo(blob, YOUTUBE_STACK_CHANNEL);
 
@@ -3155,6 +3149,7 @@ export default async function (
       ...result,
       lastResetTime: lastReset ? toKstString(lastReset.time) : null,
       lastResetBy: lastReset?.by || null,
+      pushSubscription: await push,
     });
   }
 
