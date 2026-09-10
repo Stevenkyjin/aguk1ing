@@ -1,5 +1,4 @@
 // ver.3.5 FINAL SINGLE-FILE (YOUTUBE_AUTO_RESET_ENABLED 플래그 추가)
-import { blob } from "https://esm.town/v/std/blob";
 const EMOJI_MAP: Record<string, string> = {
   "금연": "🚭",
   "흡연": "🚬",
@@ -17,15 +16,7 @@ const EMOJI_MAP: Record<string, string> = {
 const PRIMARY_CHANNEL = "암본이수혁aguking";
 
 // 기존에 사용하던 채널명
-const LEGACY_CHANNELS = [
-  "암본이수혁 aguking",
-];
-
-// 채널 표시 이름
-const CHANNEL_NAME_MAP: Record<string, string> = {
-  [PRIMARY_CHANNEL]: PRIMARY_CHANNEL,
-  "암본이수혁 aguking": PRIMARY_CHANNEL,
-};
+const LEGACY_CHANNELS = ["암본이수혁 aguking"];
 
 const AUTO_REFRESH_INTERVAL_MS = 15000;
 
@@ -35,7 +26,6 @@ function setStatus(msg, isErr) {
   statusEl.textContent = msg;
   statusEl.className = "status" + (isErr ? " err" : "");
 }
-
 function formatCount(raw) {
   if (raw === "" || raw === null || raw === undefined) return "";
   const n = Number(raw);
@@ -49,13 +39,7 @@ function label(item: string): string {
   return emoji ? `${emoji} ${item}` : item;
 }
 
-function channelLabel(ch: string): string {
-  return CHANNEL_NAME_MAP[ch] || ch;
-}
-
-// ─────────────────────────────────────────────
 // Channel Validation Helpers (Patched)
-// ─────────────────────────────────────────────
 
 const MAX_CHANNEL_LENGTH = 100;
 const MAX_ITEM_LENGTH = 100;
@@ -92,9 +76,7 @@ function isSafeItemName(item: string): boolean {
   );
 }
 
-// ─────────────────────────────────────────────
 // Monitor HTML
-// ─────────────────────────────────────────────
 
 const MONITOR_HTML = `<!DOCTYPE html>
 <html lang="ko">
@@ -102,7 +84,6 @@ const MONITOR_HTML = `<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>Stack Monitoring</title>
-
 <style>
 :root {
   --bg:#f5f8fc;
@@ -114,9 +95,7 @@ const MONITOR_HTML = `<!DOCTYPE html>
   --input-bg:#eef3f9;
   --danger:#e0455a;
 }
-
 * { box-sizing:border-box; }
-
 body {
   margin:0;
   background:var(--bg);
@@ -125,12 +104,10 @@ body {
   padding:24px 16px 60px;
   min-height:100vh;
 }
-
 .wrap {
   max-width:560px;
   margin:0 auto;
 }
-
 .header {
   display:flex;
   align-items:center;
@@ -139,7 +116,6 @@ body {
   flex-wrap:wrap;
   gap:8px;
 }
-
 h1 {
   font-size:15px;
   font-weight:600;
@@ -147,11 +123,9 @@ h1 {
   color:var(--dim);
   margin:0;
 }
-
 h1 span {
   color:var(--accent);
 }
-
 .admin-link {
   font-size:12px;
   color:var(--dim);
@@ -164,12 +138,10 @@ h1 span {
   gap:4px;
   background:var(--panel);
 }
-
 .admin-link:hover {
   color:var(--text);
   border-color:var(--accent);
 }
-
 .panel {
   background:var(--panel);
   border:1px solid var(--line);
@@ -178,21 +150,18 @@ h1 span {
   margin-bottom:14px;
   box-shadow:0 1px 2px rgba(59,130,246,.06);
 }
-
 label {
   display:block;
   font-size:12px;
   color:var(--dim);
   margin-bottom:6px;
 }
-
 .row {
   display:flex;
   gap:8px;
   margin-bottom:10px;
   flex-wrap:wrap;
 }
-
 input[type="text"] {
   flex:1;
   min-width:0;
@@ -204,12 +173,10 @@ input[type="text"] {
   font-family:inherit;
   font-size:16px;
 }
-
 input[type="text"]:focus {
   outline:none;
   border-color:var(--accent);
 }
-
 button {
   background:var(--accent);
   color:#fff;
@@ -222,46 +189,19 @@ button {
   cursor:pointer;
   min-height:40px;
 }
-
 button:hover {
   filter:brightness(1.08);
 }
-
 button.ghost {
   background:transparent;
   color:var(--dim);
   border:1px solid var(--line);
   font-weight:500;
 }
-
 button.ghost:hover {
   color:var(--text);
   border-color:var(--accent);
 }
-
-.presets {
-  display:flex;
-  flex-wrap:wrap;
-  gap:6px;
-  margin-bottom:12px;
-}
-
-.preset {
-  background:var(--panel);
-  border:1px solid var(--line);
-  color:var(--dim);
-  padding:5px 10px;
-  border-radius:999px;
-  font-size:12px;
-  font-weight:500;
-  min-height:32px;
-}
-
-.preset:hover {
-  color:var(--text);
-  border-color:var(--accent);
-}
-
 .toolbar {
   display:flex;
   align-items:center;
@@ -270,7 +210,6 @@ button.ghost:hover {
   flex-wrap:wrap;
   gap:8px;
 }
-
 .auto {
   display:flex;
   align-items:center;
@@ -278,28 +217,23 @@ button.ghost:hover {
   font-size:12px;
   color:var(--dim);
 }
-
 .auto input {
   accent-color:var(--accent);
 }
-
 .status {
   font-size:12px;
   color:var(--dim);
   margin:10px 0 4px;
   min-height:16px;
 }
-
 .status.err {
   color:var(--danger);
 }
-
 .items {
   display:flex;
   flex-direction:column;
   gap:8px;
 }
-
 .item {
   display:flex;
   align-items:baseline;
@@ -310,54 +244,44 @@ button.ghost:hover {
   padding:10px 12px;
   gap:8px;
 }
-
 .item .name {
   font-size:14px;
   word-break:break-word;
 }
-
 .item .count {
   font-size:14px;
   font-weight:700;
   color:var(--accent);
 }
-
 .empty {
   text-align:center;
   color:var(--dim);
   font-size:13px;
   padding:28px 0;
 }
-
 .updated {
   text-align:right;
   font-size:11px;
   color:var(--dim);
   margin-top:10px;
 }
-
 @media (max-width:380px) {
   body {
     padding:16px 12px 48px;
   }
-
   .row {
     flex-direction:column;
   }
-
   .row button {
     width:100%;
   }
 }
 </style>
 </head>
-
 <body>
 <div class="wrap">
-
 <div class="header">
   <h1>Stack Monitoring <span> · </span> aguking-stack</h1>
-
   <a class="admin-link" href="/history">
     🕒 History
   </a>
@@ -365,11 +289,8 @@ button.ghost:hover {
     ⚙ Admin
   </a>
 </div>
-
 <div class="panel">
-
 <label for="ch">채널</label>
-
 <div class="row">
   <input
     id="ch"
@@ -377,94 +298,52 @@ button.ghost:hover {
     value="${PRIMARY_CHANNEL}"
     placeholder="ex) 런던보안관"
   >
-
   <button id="loadBtn">확인</button>
 </div>
-
-<div class="presets" id="presets"></div>
-
 <div class="toolbar">
   <label class="auto">
     <input type="checkbox" id="autoRefresh">
     ${AUTO_REFRESH_INTERVAL_MS / 1000}초마다 자동 새로고침
   </label>
 </div>
-
 </div>
-
 <div class="status" id="status">
   불러오는 중...
 </div>
-
 <div class="panel" id="resultPanel" style="display:none;">
   <div class="items" id="items"></div>
   <div class="updated" id="updated"></div>
 </div>
-
 </div>
-
 <script>
 const API = window.location.origin + "/";
-
-const PRESETS = [
-  {
-    label: "${PRIMARY_CHANNEL}",
-    value: "${PRIMARY_CHANNEL}"
-  }
-];
-
 const chInput = document.getElementById("ch");
 const statusEl = document.getElementById("status");
 const resultPanel = document.getElementById("resultPanel");
 const itemsEl = document.getElementById("items");
 const updatedEl = document.getElementById("updated");
-const presetsEl = document.getElementById("presets");
-
 let timer = null;
-
-PRESETS.forEach(p => {
-  const b = document.createElement("button");
-
-  b.type = "button";
-  b.className = "preset";
-  b.textContent = p.label;
-
-  b.onclick = () => {
-    chInput.value = p.value;
-    load();
-  };
-
-  presetsEl.appendChild(b);
-});
-
 ${CLIENT_COMMON_JS}
-
 function parseStackText(text) {
   const t = text.trim();
-
   if (t === "🤖​ 현재 스택 없음.") {
     return [];
   }
-
   return t.split(",").map(chunk => {
     const c = chunk.trim();
-
     const m = c.match(/^(.*)\\s(-?\\d+(?:\\.\\d+)?)$/);
-
     if (!m) {
       return {
         name:c,
         count:""
       };
     }
-
     return {
       name:m[1].trim(),
       count:m[2]
     };
   });
 }
-
 async function requestText(path, options) {
   const res = await fetch(path, {
     cache: "no-store",
@@ -477,57 +356,43 @@ async function requestText(path, options) {
   }
   return text;
 }
-
 async function load() {
   const ch = chInput.value.trim();
-
   if (!ch) {
     setStatus("채널을 입력해주세요.", true);
     return;
   }
-
   setStatus("불러오는 중...");
-
   try {
     const url = API + "?ch=" + encodeURIComponent(ch) + "&q=";
     const text = await requestText(url);
     const items = parseStackText(text);
-
     resultPanel.style.display = "block";
     itemsEl.replaceChildren();
-
     if (items.length === 0) {
       const empty = document.createElement("div");
       empty.className = "empty";
       empty.textContent = "🤖​ 현재 스택 없음.";
       itemsEl.appendChild(empty);
-
     } else {
       items.forEach(it => {
         const row = document.createElement("div");
         row.className = "item";
-
         const nameEl = document.createElement("span");
         nameEl.className = "name";
         nameEl.textContent = it.name;
-
         const countEl = document.createElement("span");
         countEl.className = "count";
         countEl.textContent = formatCount(it.count);
-
         row.appendChild(nameEl);
         row.appendChild(countEl);
-
         itemsEl.appendChild(row);
       });
     }
-
     updatedEl.textContent =
       "Latest update: " +
       new Date().toLocaleTimeString("ko-KR");
-
     setStatus("정상적으로 불러왔습니다.");
-
   } catch (e) {
     setStatus(
       "불러오지 못했습니다: " +
@@ -536,40 +401,30 @@ async function load() {
     );
   }
 }
-
 document.getElementById("loadBtn").onclick = load;
-
 document.getElementById("autoRefresh").onchange = e => {
   if (e.target.checked) {
     clearInterval(timer);
-
     timer = setInterval(
       load,
       ${AUTO_REFRESH_INTERVAL_MS}
     );
-
   } else {
     clearInterval(timer);
     timer = null;
   }
 };
-
 chInput.addEventListener("keydown", e => {
   if (e.key === "Enter") {
     load();
   }
 });
-
-chInput.value = PRESETS[0].value;
 load();
 </script>
-
 </body>
 </html>`;
 
-// ─────────────────────────────────────────────
 // Admin HTML
-// ─────────────────────────────────────────────
 
 const ADMIN_HTML = `<!DOCTYPE html>
 <html lang="ko">
@@ -577,7 +432,6 @@ const ADMIN_HTML = `<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>Stack Admin</title>
-
 <style>
 :root {
   --bg:#f5f8fc;
@@ -590,9 +444,7 @@ const ADMIN_HTML = `<!DOCTYPE html>
   --danger:#e0455a;
   --warn:#f0a02a;
 }
-
 * { box-sizing:border-box; }
-
 body {
   margin:0;
   background:var(--bg);
@@ -601,23 +453,19 @@ body {
   padding:24px 16px 60px;
   min-height:100vh;
 }
-
 .wrap {
   max-width:560px;
   margin:0 auto;
 }
-
 h1 {
   font-size:15px;
   font-weight:600;
   color:var(--dim);
   margin:0 0 20px;
 }
-
 h1 span {
   color:var(--accent);
 }
-
 .panel {
   background:var(--panel);
   border:1px solid var(--line);
@@ -626,21 +474,18 @@ h1 span {
   margin-bottom:14px;
   box-shadow:0 1px 2px rgba(59,130,246,.06);
 }
-
 label {
   display:block;
   font-size:12px;
   color:var(--dim);
   margin-bottom:6px;
 }
-
 .row {
   display:flex;
   gap:8px;
   margin-bottom:10px;
   flex-wrap:wrap;
 }
-
 input[type="text"],
 input[type="number"],
 select {
@@ -654,13 +499,11 @@ select {
   font-family:inherit;
   font-size:16px;
 }
-
 input:focus,
 select:focus {
   outline:none;
   border-color:var(--accent);
 }
-
 button {
   background:var(--accent);
   color:#fff;
@@ -673,56 +516,27 @@ button {
   cursor:pointer;
   min-height:40px;
 }
-
 button:hover {
   filter:brightness(1.08);
 }
-
 button.ghost {
   background:transparent;
   color:var(--dim);
   border:1px solid var(--line);
   font-weight:500;
 }
-
 button.ghost:hover {
   color:var(--text);
   border-color:var(--accent);
 }
-
 button.danger {
   color:var(--danger);
 }
-
 button.small {
   padding:5px 9px;
   font-size:12px;
   min-height:32px;
 }
-
-.presets {
-  display:flex;
-  flex-wrap:wrap;
-  gap:6px;
-  margin-bottom:12px;
-}
-
-.preset {
-  background:var(--panel);
-  border:1px solid var(--line);
-  color:var(--dim);
-  padding:5px 10px;
-  border-radius:999px;
-  font-size:12px;
-  font-weight:500;
-  min-height:32px;
-}
-
-.preset.active {
-  color:var(--accent);
-  border-color:var(--accent);
-}
-
 .toolbar {
   display:flex;
   align-items:center;
@@ -731,7 +545,6 @@ button.small {
   flex-wrap:wrap;
   gap:8px;
 }
-
 .auto {
   display:flex;
   align-items:center;
@@ -739,11 +552,9 @@ button.small {
   font-size:12px;
   color:var(--dim);
 }
-
 .auto input {
   accent-color:var(--accent);
 }
-
 .status {
   font-size:12px;
   color:var(--dim);
@@ -752,17 +563,14 @@ button.small {
   white-space:pre-wrap;
   word-break:break-word;
 }
-
 .status.err {
   color:var(--danger);
 }
-
 .items {
   display:flex;
   flex-direction:column;
   gap:8px;
 }
-
 .item {
   display:flex;
   align-items:center;
@@ -774,14 +582,12 @@ button.small {
   gap:8px;
   flex-wrap:wrap;
 }
-
 .item .name {
   font-size:14px;
   flex:1;
   word-break:break-word;
   min-width:80px;
 }
-
 .item .count {
   font-size:14px;
   font-weight:700;
@@ -789,13 +595,11 @@ button.small {
   min-width:28px;
   text-align:right;
 }
-
 .item .btns {
   display:flex;
   gap:4px;
   align-items:center;
 }
-
 .item .step {
   width:56px;
   text-align:center;
@@ -803,28 +607,23 @@ button.small {
   font-size:12px;
   min-width:0;
 }
-
 .empty {
   text-align:center;
   color:var(--dim);
   font-size:13px;
   padding:28px 0;
 }
-
 .addbar {
   display:flex;
   gap:6px;
 }
-
 .addbar input[type="text"] {
   flex:2;
 }
-
 .addbar input[type="number"] {
   flex:1;
   max-width:80px;
 }
-
 .footer-actions {
   display:flex;
   justify-content:flex-end;
@@ -832,53 +631,39 @@ button.small {
   margin-top:4px;
   flex-wrap:wrap;
 }
-
 @media (max-width:380px) {
   body {
     padding:16px 12px 48px;
   }
-
   .row:not(.addbar) {
     flex-direction:column;
   }
-
   .row:not(.addbar) button {
     width:100%;
   }
-
   .footer-actions {
     flex-direction:column;
   }
-
   .footer-actions button {
     width:100%;
   }
 }
 </style>
 </head>
-
 <body>
 <div class="wrap">
-
 <h1>Stack Admin <span> · </span> aguking-stack</h1>
-
 <div class="panel">
-
 <label class="auto" style="margin-bottom:0;">
   <input type="checkbox" id="maintenanceToggle">
   Maintenance mode
 </label>
-
 <div class="status" id="maintenanceStatus">
   상태 확인 중...
 </div>
-
 </div>
-
 <div class="panel">
-
 <label for="ch">채널</label>
-
 <div class="row">
   <input
     id="ch"
@@ -886,33 +671,21 @@ button.small {
     value="${PRIMARY_CHANNEL}"
     placeholder="ex) 런던보안관"
   >
-
   <button id="loadBtn">불러오기</button>
 </div>
-
-<div class="presets" id="presets"></div>
-
 <div class="toolbar">
-
 <label class="auto">
   <input type="checkbox" id="autoRefresh">
   ${AUTO_REFRESH_INTERVAL_MS / 1000}초마다 자동 새로고침
 </label>
-
 </div>
-
 </div>
-
 <div class="status" id="status">
   불러오는 중...
 </div>
-
 <div class="panel" id="resultPanel" style="display:none;">
-
 <div class="items" id="items"></div>
-
 <div class="row addbar" style="margin-top:12px;">
-
 <select id="newItem">
   <option value="흡연">흡연</option>
   <option value="금연">금연</option>
@@ -921,14 +694,12 @@ button.small {
   <option value="짠">짠</option>
   <option value="__custom__">직접입력</option>
 </select>
-
 <input
   id="newItemCustom"
   type="text"
   placeholder="입력"
   style="display:none;"
 >
-
 <input
   id="newAmount"
   type="number"
@@ -937,81 +708,55 @@ button.small {
   min="0.01"
   inputmode="decimal"
 >
-
 <button class="ghost" id="subBtn">
   차감
 </button>
-
 <button id="addBtn">
   추가
 </button>
-
 </div>
-
 <div class="footer-actions">
-
 <button class="ghost danger" id="resetBtn">
   Channel Reset
 </button>
-
 <button class="ghost danger" id="resetHistoryBtn">
   History Reset
 </button>
-
 </div>
-
 </div>
-
 </div>
-
 <script>
 const API = window.location.origin + "/";
-
-const PRESETS = [
-  {
-    label:"${PRIMARY_CHANNEL}",
-    value:"${PRIMARY_CHANNEL}"
-  }
-];
-
 const chInput = document.getElementById("ch");
 const statusEl = document.getElementById("status");
 const resultPanel = document.getElementById("resultPanel");
 const itemsEl = document.getElementById("items");
-const presetsEl = document.getElementById("presets");
 const newItemSelect = document.getElementById("newItem");
 const newItemCustom = document.getElementById("newItemCustom");
 const maintenanceToggle = document.getElementById("maintenanceToggle");
 const maintenanceStatusEl = document.getElementById("maintenanceStatus");
-
 let timer = null;
-
 ${CLIENT_COMMON_JS}
-
 function renderMaintenanceStatus(on) {
   maintenanceStatusEl.textContent =
     on
       ? "🔧 ON - 나이트봇 요청에는 점검 안내 문구만 응답합니다."
       : "정상 작동 중입니다.";
 }
-
 async function fetchAdmin(path, options) {
   const res = await fetch(path, {
     cache: "no-store",
     credentials: "same-origin",
     ...(options || {})
   });
-
   if (!res.ok) {
     const text = await res.text();
     throw new Error(
       "HTTP " + res.status + (text ? ": " + text : "")
     );
   }
-
   return res;
 }
-
 async function loadMaintenanceStatus() {
   try {
     const res = await fetchAdmin(
@@ -1026,13 +771,11 @@ async function loadMaintenanceStatus() {
       (e && e.message ? e.message : "알 수 없는 오류");
   }
 }
-
 maintenanceToggle.addEventListener(
   "change",
   async e => {
     const on = e.target.checked;
     maintenanceStatusEl.textContent = "변경 중...";
-
     try {
       const res = await fetchAdmin(
         window.location.origin + "/admin/maintenance",
@@ -1055,43 +798,15 @@ maintenanceToggle.addEventListener(
     }
   }
 );
-
 loadMaintenanceStatus();
-
-PRESETS.forEach(p => {
-  const b = document.createElement("button");
-  b.type = "button";
-  b.className = "preset";
-  b.textContent = p.label;
-
-  b.onclick = () => {
-    chInput.value = p.value;
-    highlightPreset(p.value);
-    load();
-  };
-
-  presetsEl.appendChild(b);
-});
-
-function highlightPreset(value) {
-  [...presetsEl.children].forEach((b, i) => {
-    b.classList.toggle(
-      "active",
-      PRESETS[i].value === value
-    );
-  });
-}
-
 function parseStackText(text) {
   const t = text.trim();
   if (t === "🤖​ 현재 스택 없음.") {
     return [];
   }
-
   return t.split(",").map(chunk => {
     const c = chunk.trim();
     const m = c.match(/^(.*)\\s(-?\\d+(?:\\.\\d+)?)$/);
-
     if (!m) {
       return {
         name:c,
@@ -1099,7 +814,6 @@ function parseStackText(text) {
         count:""
       };
     }
-
     const displayName = m[1].trim();
     return {
       name:displayName,
@@ -1108,43 +822,33 @@ function parseStackText(text) {
     };
   });
 }
-
 const EMOJI_MAP = ${JSON.stringify(EMOJI_MAP)};
 const EMOJI_VALUES = new Set(Object.values(EMOJI_MAP));
-
 function stripEmoji(name) {
   const m = name.match(/^(\\S+)\\s+(.*)$/u);
   if (!m) return name;
-
   const emoji = m[1];
   const rest = m[2];
-
   if (EMOJI_VALUES.has(emoji) && EMOJI_MAP[rest] === emoji) {
     return rest;
   }
   return name;
 }
-
 function looksLikeNameWithNumber(name) {
   return /(^|\\s)-?\\d+(?:\\.\\d+)?$/.test(name.trim());
 }
-
 async function callApi(ch, q) {
   const url = API + "?ch=" + encodeURIComponent(ch) + "&q=" + encodeURIComponent(q);
   const res = await fetchAdmin(url);
   return await res.text();
 }
-
 async function load() {
   const ch = chInput.value.trim();
-
   if (!ch) {
     setStatus("채널을 입력해주세요.", true);
     return;
   }
-
   setStatus("불러오는 중...");
-
   try {
     const text = await callApi(ch, "");
     render(parseStackText(text));
@@ -1157,21 +861,16 @@ async function load() {
     );
   }
 }
-
 function parseStrictPositiveNumber(raw) {
   const s = String(raw).trim();
   if (!/^\\d+(?:\\.\\d+)?$/.test(s)) return null;
-
   const n = Number(s);
   if (!Number.isFinite(n) || n <= 0) return null;
-
   return n;
 }
-
 function render(items) {
   resultPanel.style.display = "block";
   itemsEl.replaceChildren();
-
   if (!items.length) {
     const empty = document.createElement("div");
     empty.className = "empty";
@@ -1179,22 +878,17 @@ function render(items) {
     itemsEl.appendChild(empty);
     return;
   }
-
   items.forEach(it => {
     const row = document.createElement("div");
     row.className = "item";
-
     const nameEl = document.createElement("span");
     nameEl.className = "name";
     nameEl.textContent = it.name;
-
     const countEl = document.createElement("span");
     countEl.className = "count";
     countEl.textContent = formatCount(it.count);
-
     const btns = document.createElement("span");
     btns.className = "btns";
-
     const stepInput = document.createElement("input");
     stepInput.type = "number";
     stepInput.className = "step";
@@ -1202,30 +896,23 @@ function render(items) {
     stepInput.step = "any";
     stepInput.min = "0.01";
     stepInput.inputMode = "decimal";
-
     const minusBtn = document.createElement("button");
     minusBtn.className = "ghost small";
     minusBtn.textContent = "차감";
-
     const plusBtn = document.createElement("button");
     plusBtn.className = "small";
     plusBtn.textContent = "추가";
-
     const delBtn = document.createElement("button");
     delBtn.className = "ghost danger small";
     delBtn.textContent = "삭제";
-
     btns.appendChild(stepInput);
     btns.appendChild(minusBtn);
     btns.appendChild(plusBtn);
     btns.appendChild(delBtn);
-
     row.appendChild(nameEl);
     row.appendChild(countEl);
     row.appendChild(btns);
-
     const getStep = () => parseStrictPositiveNumber(stepInput.value);
-
     plusBtn.onclick = () => {
       const n = getStep();
       if (n === null) {
@@ -1243,7 +930,6 @@ function render(items) {
       }
       runCommand("추가 " + it.rawName + " " + n);
     };
-
     minusBtn.onclick = () => {
       const n = getStep();
       if (n === null) {
@@ -1252,27 +938,21 @@ function render(items) {
       }
       runCommand("차감 " + it.rawName + " " + n);
     };
-
     delBtn.onclick = () => {
       if (confirm(it.name + " 항목을 완전히 삭제할까요?")) {
         runCommand("삭제 " + it.rawName);
       }
     };
-
     itemsEl.appendChild(row);
   });
 }
-
 async function runCommand(q) {
   const ch = chInput.value.trim();
-
   if (!ch) {
     setStatus("채널을 입력해주세요.", true);
     return;
   }
-
   setStatus("처리 중...");
-
   try {
     const result = await callApi(ch, q);
     await load();
@@ -1285,9 +965,7 @@ async function runCommand(q) {
     );
   }
 }
-
 document.getElementById("loadBtn").onclick = load;
-
 document.getElementById("autoRefresh").onchange = e => {
   if (e.target.checked) {
     clearInterval(timer);
@@ -1297,7 +975,6 @@ document.getElementById("autoRefresh").onchange = e => {
     timer = null;
   }
 };
-
 newItemSelect.onchange = () => {
   const isCustom = newItemSelect.value === "__custom__";
   newItemCustom.style.display = isCustom ? "" : "none";
@@ -1305,13 +982,11 @@ newItemSelect.onchange = () => {
     newItemCustom.focus();
   }
 };
-
 newItemCustom.addEventListener("keydown", e => {
   if (e.key === "Enter") {
     document.getElementById("addBtn").click();
   }
 });
-
 function validateNewItemName(name) {
   if (!name) {
     setStatus("항목 이름을 입력해주세요.", true);
@@ -1327,16 +1002,13 @@ function validateNewItemName(name) {
   }
   return true;
 }
-
 function getNewItemName() {
   const isCustom = newItemSelect.value === "__custom__";
   return isCustom ? newItemCustom.value.trim() : newItemSelect.value;
 }
-
 function getNewAmount() {
   const raw = document.getElementById("newAmount").value;
   const n = parseStrictPositiveNumber(raw);
-
   if (n === null) {
     setStatus(
       "수량은 0 보다 큰 숫자만 입력할 수 있습니다. (입력값: \\"" + raw + "\\")",
@@ -1346,73 +1018,54 @@ function getNewAmount() {
   }
   return n;
 }
-
 document.getElementById("addBtn").onclick = () => {
   const name = getNewItemName();
   if (!validateNewItemName(name)) return;
-
   const amount = getNewAmount();
   if (amount === null) return;
-
   runCommand("추가 " + name + " " + amount);
-
   if (newItemSelect.value === "__custom__") {
     newItemCustom.value = "";
   }
 };
-
 document.getElementById("subBtn").onclick = () => {
   const name = getNewItemName();
   if (!validateNewItemName(name)) return;
-
   const amount = getNewAmount();
   if (amount === null) return;
-
   runCommand("차감 " + name + " " + amount);
-
   if (newItemSelect.value === "__custom__") {
     newItemCustom.value = "";
   }
 };
-
 document.getElementById("resetBtn").onclick = () => {
   const ch = chInput.value.trim();
   if (!ch) return;
-
   if (confirm(ch + " 채널의 모든 항목을 초기화할까요? 되돌릴 수 없습니다.")) {
     runCommand("초기화");
   }
 };
-
 document.getElementById("resetHistoryBtn").onclick = () => {
   const ch = chInput.value.trim();
   if (!ch) {
     setStatus("채널을 입력해주세요.", true);
     return;
   }
-
   if (confirm(ch + " 채널의 기록 (History) 을 모두 삭제할까요? 되돌릴 수 없습니다.")) {
     runCommand("기록초기화");
   }
 };
-
 chInput.addEventListener("keydown", e => {
   if (e.key === "Enter") {
     load();
   }
 });
-
-chInput.value = PRESETS[0].value;
-highlightPreset(chInput.value);
 load();
 </script>
-
 </body>
 </html>`;
 
-// ─────────────────────────────────────────────
 // History HTML
-// ─────────────────────────────────────────────
 
 const HISTORY_HTML = `<!DOCTYPE html>
 <html lang="ko">
@@ -1420,7 +1073,6 @@ const HISTORY_HTML = `<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>Stack History</title>
-
 <style>
 :root {
   --bg:#f5f8fc;
@@ -1433,9 +1085,7 @@ const HISTORY_HTML = `<!DOCTYPE html>
   --warn:#f0a02a;
   --danger:#e0455a;
 }
-
 * { box-sizing:border-box; }
-
 body {
   margin:0;
   background:var(--bg);
@@ -1444,12 +1094,10 @@ body {
   padding:24px 16px 60px;
   min-height:100vh;
 }
-
 .wrap {
   max-width:640px;
   margin:0 auto;
 }
-
 .header {
   display:flex;
   align-items:center;
@@ -1458,7 +1106,6 @@ body {
   flex-wrap:wrap;
   gap:8px;
 }
-
 h1 {
   font-size:15px;
   font-weight:600;
@@ -1466,11 +1113,9 @@ h1 {
   color:var(--dim);
   margin:0;
 }
-
 h1 span {
   color:var(--accent);
 }
-
 .admin-link {
   font-size:12px;
   color:var(--dim);
@@ -1483,12 +1128,10 @@ h1 span {
   gap:4px;
   background:var(--panel);
 }
-
 .admin-link:hover {
   color:var(--text);
   border-color:var(--accent);
 }
-
 .panel {
   background:var(--panel);
   border:1px solid var(--line);
@@ -1497,21 +1140,18 @@ h1 span {
   margin-bottom:14px;
   box-shadow:0 1px 2px rgba(59,130,246,.06);
 }
-
 label {
   display:block;
   font-size:12px;
   color:var(--dim);
   margin-bottom:6px;
 }
-
 .row {
   display:flex;
   gap:8px;
   margin-bottom:10px;
   flex-wrap:wrap;
 }
-
 input[type="text"] {
   flex:1;
   min-width:0;
@@ -1523,12 +1163,10 @@ input[type="text"] {
   font-family:inherit;
   font-size:16px;
 }
-
 input[type="text"]:focus {
   outline:none;
   border-color:var(--accent);
 }
-
 button {
   background:var(--accent);
   color:#fff;
@@ -1541,36 +1179,15 @@ button {
   cursor:pointer;
   min-height:40px;
 }
-
 button:hover {
   filter:brightness(1.08);
 }
-
 button.ghost {
   background:transparent;
   color:var(--dim);
   border:1px solid var(--line);
   font-weight:500;
 }
-
-.presets {
-  display:flex;
-  flex-wrap:wrap;
-  gap:6px;
-  margin-bottom:12px;
-}
-
-.preset {
-  background:var(--panel);
-  border:1px solid var(--line);
-  color:var(--dim);
-  padding:5px 10px;
-  border-radius:999px;
-  font-size:12px;
-  font-weight:500;
-  min-height:32px;
-}
-
 .toolbar {
   display:flex;
   align-items:center;
@@ -1579,7 +1196,6 @@ button.ghost {
   flex-wrap:wrap;
   gap:8px;
 }
-
 .auto {
   display:flex;
   align-items:center;
@@ -1587,11 +1203,9 @@ button.ghost {
   font-size:12px;
   color:var(--dim);
 }
-
 .auto input {
   accent-color:var(--accent);
 }
-
 .status {
   font-size:12px;
   color:var(--dim);
@@ -1600,17 +1214,14 @@ button.ghost {
   white-space:pre-wrap;
   word-break:break-word;
 }
-
 .status.err {
   color:var(--danger);
 }
-
 .log {
   display:flex;
   flex-direction:column;
   gap:6px;
 }
-
 .entry {
   display:flex;
   align-items:baseline;
@@ -1622,67 +1233,54 @@ button.ghost {
   gap:10px;
   flex-wrap:wrap;
 }
-
 .entry .when {
   font-size:11px;
   color:var(--dim);
   white-space:nowrap;
 }
-
 .entry .what {
   font-size:13px;
   flex:1;
   min-width:140px;
 }
-
 .entry .action {
   font-weight:700;
 }
-
 .entry .source {
   font-size:11px;
   color:var(--dim);
 }
-
 .entry .action.add {
   color:var(--accent);
 }
-
 .entry .action.sub {
   color:var(--warn);
 }
-
 .entry .action.del,
 .entry .action.reset {
   color:var(--danger);
 }
-
 .entry .count {
   font-size:12px;
   color:var(--dim);
   white-space:nowrap;
 }
-
 .empty {
   text-align:center;
   color:var(--dim);
   font-size:13px;
   padding:28px 0;
 }
-
 @media (max-width:380px) {
   body {
     padding:16px 12px 48px;
   }
-
   .row {
     flex-direction:column;
   }
-
   .row button {
     width:100%;
   }
-
   .entry {
     flex-direction:column;
     align-items:flex-start;
@@ -1690,47 +1288,32 @@ button.ghost {
 }
 </style>
 </head>
-
 <body>
 <div class="wrap">
-
 <div class="header">
-
 <h1>
 Stack History
 <span> · </span>
 aguking-stack
 </h1>
-
 <a class="admin-link" href="/monitor">
 📊 Monitor
 </a>
-
 </div>
-
 <div class="panel">
-
 <label for="ch">채널</label>
-
 <div class="row">
-
 <input
   id="ch"
   type="text"
   value="${PRIMARY_CHANNEL}"
   placeholder="ex) 런던보안관"
 >
-
 <button id="loadBtn">
 확인
 </button>
-
 </div>
-
-<div class="presets" id="presets"></div>
-
 <div class="toolbar">
-
 <label class="auto">
 <input
   type="checkbox"
@@ -1738,44 +1321,27 @@ aguking-stack
 >
 ${AUTO_REFRESH_INTERVAL_MS / 1000}초마다 자동 새로고침
 </label>
-
 </div>
-
 </div>
-
 <div class="status" id="status">
 기록을 불러오는 중...
 </div>
-
 <div
   class="panel"
   id="resultPanel"
   style="display:none;"
 >
-
 <div class="log" id="log"></div>
-
 </div>
-
 </div>
-
 <script>
 const API = window.location.origin + "/";
-
-const PRESETS = [
-  {
-    label:"${PRIMARY_CHANNEL}",
-    value:"${PRIMARY_CHANNEL}"
-  }
-];
-
 const ACTION_LABEL = {
   "추가":{ text:"추가", cls:"add" },
   "차감":{ text:"차감", cls:"sub" },
   "삭제":{ text:"삭제", cls:"del" },
   "초기화":{ text:"초기화", cls:"reset" }
 };
-
 function historySourceLabel(e) {
   if (e.source === "youtube-auto") return "자동초기화";
   if (e.source === "admin") return "admin";
@@ -1783,31 +1349,12 @@ function historySourceLabel(e) {
   if (e.source === "nightbot") return "nightbot";
   return "기존 기록";
 }
-
 const chInput = document.getElementById("ch");
 const statusEl = document.getElementById("status");
 const resultPanel = document.getElementById("resultPanel");
 const logEl = document.getElementById("log");
-const presetsEl = document.getElementById("presets");
-
 let timer = null;
-
 ${CLIENT_COMMON_JS}
-
-PRESETS.forEach(p => {
-  const b = document.createElement("button");
-  b.type = "button";
-  b.className = "preset";
-  b.textContent = p.label;
-
-  b.onclick = () => {
-    chInput.value = p.value;
-    load();
-  };
-
-  presetsEl.appendChild(b);
-});
-
 function formatTime(iso) {
   try {
     return new Date(iso).toLocaleString("ko-KR", { timeZone:"Asia/Seoul", hour12:false }) + " (KST)";
@@ -1815,26 +1362,20 @@ function formatTime(iso) {
     return iso;
   }
 }
-
 async function load() {
   const ch = chInput.value.trim();
-
   if (!ch) {
     setStatus("채널을 입력해주세요.", true);
     return;
   }
-
   setStatus("불러오는 중...");
-
   try {
     const url = API + "api/history?ch=" + encodeURIComponent(ch);
     const res = await fetch(url, { cache:"no-store" });
-
     if (!res.ok) {
       const errorText = await res.text();
       throw new Error("HTTP " + res.status + ": " + (errorText || "요청 실패"));
     }
-
     const data = await res.json();
     if (!data.ok) {
       throw new Error(data.error || "요청 실패");
@@ -1842,37 +1383,29 @@ async function load() {
     const entries = data.history || [];
     resultPanel.style.display = "block";
     logEl.replaceChildren();
-
     if (!entries.length) {
       const empty = document.createElement("div");
       empty.className = "empty";
       empty.textContent = "기록이 없습니다.";
       logEl.appendChild(empty);
-
     } else {
       entries.slice().reverse().forEach(e => {
         const meta = ACTION_LABEL[e.action] || { text:String(e.action || ""), cls:"" };
-
         const row = document.createElement("div");
         row.className = "entry";
-
         const when = document.createElement("span");
         when.className = "when";
         when.textContent = formatTime(e.time);
-
         const what = document.createElement("span");
         what.className = "what";
-
         const action = document.createElement("span");
         action.className = "action " + meta.cls;
         action.textContent = meta.text;
         what.appendChild(action);
-
         const source = document.createElement("span");
         source.className = "source";
         source.textContent = " · " + historySourceLabel(e);
         what.appendChild(source);
-
         if (e.item) {
           what.appendChild(document.createTextNode(" · " + String(e.item)));
           if (typeof e.amount === "number") {
@@ -1880,7 +1413,6 @@ async function load() {
             what.appendChild(document.createTextNode(" " + sign + formatCount(e.amount)));
           }
         }
-
         const count = document.createElement("span");
         count.className = "count";
         if (typeof e.count === "number") {
@@ -1888,16 +1420,13 @@ async function load() {
         } else {
           count.textContent = "";
         }
-
         row.appendChild(when);
         row.appendChild(what);
         row.appendChild(count);
         logEl.appendChild(row);
       });
     }
-
     setStatus("정상적으로 불러왔습니다.");
-
   } catch (e) {
     setStatus(
       "History 불러오기 실패: " +
@@ -1906,9 +1435,7 @@ async function load() {
     );
   }
 }
-
 document.getElementById("loadBtn").onclick = load;
-
 document.getElementById("autoRefresh").onchange = e => {
   if (e.target.checked) {
     clearInterval(timer);
@@ -1918,28 +1445,17 @@ document.getElementById("autoRefresh").onchange = e => {
     timer = null;
   }
 };
-
 chInput.addEventListener("keydown", e => {
   if (e.key === "Enter") {
     load();
   }
 });
-
-chInput.value = PRESETS[0].value;
 load();
 </script>
-
 </body>
 </html>`;
 
-// ─────────────────────────────────────────────
 // ver. 3 core: security + concurrency + JSON API + dedupe
-// ─────────────────────────────────────────────
-
-type AdminAccount = {
-  username: string;
-  password: string;
-};
 
 function getAdminAccounts(): Map<string, string> {
   const rawAccounts = Deno.env.get("ADMIN_ACCOUNTS") || "";
@@ -2087,9 +1603,7 @@ function htmlResponse(html: string): Response {
   });
 }
 
-// ─────────────────────────────────────────────
 // Maintenance
-// ─────────────────────────────────────────────
 
 const MAINTENANCE_KEY = "system_maintenance";
 const MAINTENANCE_MESSAGE = "🚧 스택봇 점검중입니다.";
@@ -2124,9 +1638,7 @@ async function setMaintenanceMode(
   await blob.setJSON(MAINTENANCE_KEY, { on: !!on });
 }
 
-// ─────────────────────────────────────────────
 // Validation / parsing
-// ─────────────────────────────────────────────
 
 function roundAmount(n: number): number {
   return Math.round(n * 1e6) / 1e6;
@@ -2202,11 +1714,6 @@ function splitItemAndAmount(rest: string[]): ParsedCommandAmount {
   };
 }
 
-function validateChannel(raw: unknown): string | null {
-  const value = normalizeChannel(String(raw ?? ""));
-  return isSafeChannelName(value) ? value : null;
-}
-
 function normalizeItem(raw: unknown): string {
   return toNfc(String(raw ?? "").trim());
 }
@@ -2230,9 +1737,7 @@ function sanitizeStack(input: unknown): Record<string, number> {
   return out;
 }
 
-// ─────────────────────────────────────────────
 // History: bounded + normalized + exact-duplicate removal
-// ─────────────────────────────────────────────
 
 const MAX_HISTORY_ENTRIES = 200;
 const MIGRATION_DONE_KEY = "migration_v3_done";
@@ -2392,9 +1897,7 @@ function formatStack(stack: Record<string, number>): string {
   return keys.map((k) => `${label(k)} ${roundAmount(stack[k])}`).join(", ");
 }
 
-// ─────────────────────────────────────────────
 // Legacy data migration / dedupe
-// ─────────────────────────────────────────────
 
 async function migrateLegacyChannelData(
   blob: {
@@ -2435,9 +1938,7 @@ async function migrateLegacyChannelData(
   await blob.setJSON(newHistoryKey, sanitizeHistory(newHistory));
 }
 
-// ─────────────────────────────────────────────
 // Unified stack action engine (single source of truth)
-// ─────────────────────────────────────────────
 
 type StackAction = "추가" | "차감" | "삭제" | "초기화";
 
@@ -2640,9 +2141,7 @@ async function applyStackAction(
   };
 }
 
-// ─────────────────────────────────────────────
 // Concurrency: serialize every mutation by normalized channel.
-// ─────────────────────────────────────────────
 
 const channelLocks = new Map<string, Promise<void>>();
 
@@ -2665,9 +2164,7 @@ async function withChannelLock<T>(
   }
 }
 
-// ─────────────────────────────────────────────
 // JSON API helpers
-// ─────────────────────────────────────────────
 
 const MAX_JSON_BODY_BYTES = 16 * 1024;
 
@@ -2810,30 +2307,39 @@ async function handleHistoryJsonApi(
   return jsonResponse({ ok: true, channel, history });
 }
 
-// ─────────────────────────────────────────────
 // YouTube Live 자동 초기화 (매일 06:00 KST 기준)
-// ★ ver.3.5 변경점: YOUTUBE_AUTO_RESET_ENABLED 플래그로 완전히 끌 수 있음
-// ─────────────────────────────────────────────
+// Push Notification + videos.list 기반.
+// Push는 "새 영상/업데이트"를 알려주고, videos.list가 실제 LIVE 여부를 확정한다.
+// search.list는 Push 누락 대비 fallback으로만 15분마다 사용한다.
 
 const YOUTUBE_CHANNEL_ID = "UC1LiqB9tfyRge5fZ2-7BTVQ";
 const YOUTUBE_STACK_CHANNEL = PRIMARY_CHANNEL;
 const YOUTUBE_API_KEY = Deno.env.get("YOUTUBE_API_KEY") || "";
 const YOUTUBE_AUTO_RESET_KEY = "youtube_live_auto_reset";
+const YOUTUBE_PUSH_SECRET = Deno.env.get("YOUTUBE_PUSH_SECRET") || "";
+const YOUTUBE_CHECK_SECRET = Deno.env.get("YOUTUBE_CHECK_SECRET") || "";
 
-// ★★★ 신규 플래그 ★★★
-// 환경변수 YOUTUBE_AUTO_RESET_ENABLED 를 "true"로 명시적으로 설정하지 않는 한
-// 기본값은 항상 false(비활성화)입니다.
-// -> 이걸 끄면 /youtube-check 호출이나 이 val에 걸린 Cron이 실행되어도
-//    "실제 스택 삭제"는 절대 일어나지 않고, 이유만 응답으로 돌려줍니다.
-// -> 매일 06:00 KST 리셋을 순수하게 별도 Cron(/api/stack, action:"초기화")
-//    하나로만 통제하고 싶을 때 이 값을 false로 유지하세요.
 const YOUTUBE_AUTO_RESET_ENABLED =
   (Deno.env.get("YOUTUBE_AUTO_RESET_ENABLED") ?? "false") === "true";
+
+// Search API는 Push 누락 복구용으로만 사용한다.
+const YOUTUBE_SEARCH_INTERVAL_MS = 15 * 60 * 1000;
 
 type YouTubeLiveState = {
   videoId?: string;
   wasLive?: boolean;
   lastResetDate?: string;
+  lastSearchAt?: string;
+  pendingVideoId?: string;
+};
+
+type YouTubeVideoStatus = {
+  videoId: string | null;
+  channelId: string | null;
+  live: boolean;
+  actualStartTime: string | null;
+  actualEndTime: string | null;
+  apiError: boolean;
 };
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
@@ -2862,34 +2368,124 @@ function getYouTubeResetDateKey(nowMs = Date.now()): string {
   return kst.toISOString().slice(0, 10);
 }
 
-async function getYouTubeLiveStatus(): Promise<
-  { videoId: string | null; apiError: boolean }
-> {
-  if (!YOUTUBE_API_KEY) return { videoId: null, apiError: true };
+function getYouTubeResetBoundaryMs(resetDateKey: string): number {
+  return Date.parse(`${resetDateKey}T06:00:00+09:00`);
+}
 
-  const youtubeUrl = new URL(
-    "https://www.googleapis.com/youtube/v3/search",
-  );
+async function getYouTubeVideoStatus(
+  videoId: string,
+): Promise<YouTubeVideoStatus> {
+  if (!YOUTUBE_API_KEY) {
+    return {
+      videoId: null,
+      channelId: null,
+      live: false,
+      actualStartTime: null,
+      actualEndTime: null,
+      apiError: true,
+    };
+  }
 
-  youtubeUrl.searchParams.set("part", "id");
-  youtubeUrl.searchParams.set("channelId", YOUTUBE_CHANNEL_ID);
-  youtubeUrl.searchParams.set("eventType", "live");
-  youtubeUrl.searchParams.set("type", "video");
-  youtubeUrl.searchParams.set("maxResults", "1");
-  youtubeUrl.searchParams.set("key", YOUTUBE_API_KEY);
+  const url = new URL("https://www.googleapis.com/youtube/v3/videos");
+  url.searchParams.set("part", "snippet,liveStreamingDetails,status");
+  url.searchParams.set("id", videoId);
+  url.searchParams.set("key", YOUTUBE_API_KEY);
 
   try {
-    const response = await fetch(youtubeUrl);
+    const response = await fetch(url);
 
     if (!response.ok) {
-      return { videoId: null, apiError: true };
+      return {
+        videoId: null,
+        channelId: null,
+        live: false,
+        actualStartTime: null,
+        actualEndTime: null,
+        apiError: true,
+      };
     }
+
+    const data = await response.json() as {
+      items?: Array<{
+        id?: string;
+        snippet?: {
+          channelId?: string;
+          liveBroadcastContent?: string;
+        };
+        liveStreamingDetails?: {
+          actualStartTime?: string;
+          actualEndTime?: string;
+        };
+      }>;
+    };
+
+    const video = data.items?.[0];
+
+    if (!video?.id) {
+      return {
+        videoId: null,
+        channelId: null,
+        live: false,
+        actualStartTime: null,
+        actualEndTime: null,
+        apiError: false,
+      };
+    }
+
+    const actualStartTime = video.liveStreamingDetails?.actualStartTime || null;
+    const actualEndTime = video.liveStreamingDetails?.actualEndTime || null;
+
+    const live = video.snippet?.channelId === YOUTUBE_CHANNEL_ID &&
+      video.snippet?.liveBroadcastContent === "live" &&
+      !!actualStartTime &&
+      !actualEndTime;
+
+    return {
+      videoId: video.id,
+      channelId: video.snippet?.channelId || null,
+      live,
+      actualStartTime,
+      actualEndTime,
+      apiError: false,
+    };
+  } catch {
+    return {
+      videoId: null,
+      channelId: null,
+      live: false,
+      actualStartTime: null,
+      actualEndTime: null,
+      apiError: true,
+    };
+  }
+}
+
+async function searchYouTubeLive(): Promise<{
+  videoId: string | null;
+  apiError: boolean;
+}> {
+  if (!YOUTUBE_API_KEY) return { videoId: null, apiError: true };
+
+  const url = new URL("https://www.googleapis.com/youtube/v3/search");
+  url.searchParams.set("part", "id");
+  url.searchParams.set("channelId", YOUTUBE_CHANNEL_ID);
+  url.searchParams.set("eventType", "live");
+  url.searchParams.set("type", "video");
+  url.searchParams.set("maxResults", "1");
+  url.searchParams.set("key", YOUTUBE_API_KEY);
+
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return { videoId: null, apiError: true };
 
     const data = await response.json() as {
       items?: Array<{ id?: { videoId?: string } }>;
     };
 
-    return { videoId: data.items?.[0]?.id?.videoId || null, apiError: false };
+    return {
+      videoId: data.items?.[0]?.id?.videoId || null,
+      apiError: false,
+    };
   } catch {
     return { videoId: null, apiError: true };
   }
@@ -2914,12 +2510,13 @@ async function setYouTubeLiveState(
   await blobStore.setJSON(YOUTUBE_AUTO_RESET_KEY, state);
 }
 
-async function runYouTubeAutoReset(
+async function processYouTubeLiveVideo(
   blobStore: {
     getJSON: (key: string) => Promise<unknown>;
     setJSON: (key: string, value: unknown) => Promise<void>;
     delete: (key: string) => Promise<void>;
   },
+  videoStatus: YouTubeVideoStatus,
 ): Promise<{
   ok: boolean;
   live: boolean;
@@ -2930,43 +2527,26 @@ async function runYouTubeAutoReset(
   channel: string;
   reason?: string;
 }> {
-  // ★★★ 여기가 이번에 추가된 부분입니다 ★★★
-  // 플래그가 꺼져있으면 YouTube API 키 유무와 상관없이 즉시 종료하고,
-  // 절대 stack을 건드리지 않습니다.
   if (!YOUTUBE_AUTO_RESET_ENABLED) {
     return {
       ok: true,
-      live: false,
+      live: videoStatus.live,
       reset: false,
       resetTimeReached: isYouTubeResetTimeReachedKst(),
-      videoId: null,
+      videoId: videoStatus.videoId,
       resetDate: null,
       channel: YOUTUBE_STACK_CHANNEL,
       reason:
-        "YOUTUBE_AUTO_RESET_ENABLED=false 로 비활성화됨 (수동 06:00 Cron만 사용 중입니다).",
-    };
-  }
-
-  if (!YOUTUBE_API_KEY) {
-    return {
-      ok: false,
-      live: false,
-      reset: false,
-      resetTimeReached: isYouTubeResetTimeReachedKst(),
-      videoId: null,
-      resetDate: null,
-      channel: YOUTUBE_STACK_CHANNEL,
-      reason: "YOUTUBE_API_KEY 환경변수가 설정되지 않았습니다.",
+        "YOUTUBE_AUTO_RESET_ENABLED=false 로 비활성화되어 YouTube 자동 초기화를 실행하지 않습니다.",
     };
   }
 
   return await withChannelLock(YOUTUBE_STACK_CHANNEL, async () => {
-    const { videoId: liveVideoId, apiError } = await getYouTubeLiveStatus();
     const previous = await getYouTubeLiveState(blobStore);
     const todayKst = getYouTubeResetDateKey();
     const resetTimeReached = isYouTubeResetTimeReachedKst();
 
-    if (apiError) {
+    if (videoStatus.apiError) {
       return {
         ok: false,
         live: previous.wasLive ?? false,
@@ -2975,17 +2555,14 @@ async function runYouTubeAutoReset(
         videoId: previous.videoId || null,
         resetDate: previous.lastResetDate || null,
         channel: YOUTUBE_STACK_CHANNEL,
-        reason:
-          "YouTube API 호출에 일시적으로 실패했습니다. 이전 상태를 유지합니다.",
+        reason: "YouTube API 호출에 실패했습니다. 기존 상태를 유지합니다.",
       };
     }
 
-    if (!liveVideoId) {
-      await setYouTubeLiveState(blobStore, {
-        ...previous,
-        wasLive: false,
-      });
-
+    if (
+      !videoStatus.videoId ||
+      videoStatus.channelId !== YOUTUBE_CHANNEL_ID
+    ) {
       return {
         ok: true,
         live: false,
@@ -2994,20 +2571,41 @@ async function runYouTubeAutoReset(
         videoId: null,
         resetDate: previous.lastResetDate || null,
         channel: YOUTUBE_STACK_CHANNEL,
-        reason: "현재 YouTube Live가 아닙니다.",
+        reason: "대상 채널의 유효한 영상이 아닙니다.",
       };
     }
 
+    if (!videoStatus.live) {
+      await setYouTubeLiveState(blobStore, {
+        ...previous,
+        wasLive: false,
+        pendingVideoId: videoStatus.videoId,
+      });
+
+      return {
+        ok: true,
+        live: false,
+        reset: false,
+        resetTimeReached,
+        videoId: videoStatus.videoId,
+        resetDate: previous.lastResetDate || null,
+        channel: YOUTUBE_STACK_CHANNEL,
+        reason: "아직 LIVE가 아닙니다. 다음 확인에서 다시 검사합니다.",
+      };
+    }
+
+    const liveVideoId = videoStatus.videoId;
     const isNewBroadcast = previous.videoId !== liveVideoId;
     const alreadyResetToday = previous.lastResetDate === todayKst;
 
-    if (!resetTimeReached) {
-      await setYouTubeLiveState(blobStore, {
-        ...previous,
-        videoId: liveVideoId,
-        wasLive: true,
-      });
+    await setYouTubeLiveState(blobStore, {
+      ...previous,
+      videoId: liveVideoId,
+      wasLive: true,
+      pendingVideoId: undefined,
+    });
 
+    if (!resetTimeReached) {
       return {
         ok: true,
         live: true,
@@ -3016,17 +2614,31 @@ async function runYouTubeAutoReset(
         videoId: liveVideoId,
         resetDate: previous.lastResetDate || null,
         channel: YOUTUBE_STACK_CHANNEL,
-        reason: "06:00 KST 이전이므로 초기화하지 않았습니다.",
+        reason: "06:00 KST 이전이므로 YouTube 자동 초기화를 실행하지 않습니다.",
       };
     }
 
-    if (!isNewBroadcast) {
-      await setYouTubeLiveState(blobStore, {
-        ...previous,
-        videoId: liveVideoId,
-        wasLive: true,
-      });
+    const actualStartMs = videoStatus.actualStartTime
+      ? Date.parse(videoStatus.actualStartTime)
+      : NaN;
+    const resetBoundaryMs = getYouTubeResetBoundaryMs(todayKst);
+    const startedAfterResetBoundary = Number.isFinite(actualStartMs) &&
+      actualStartMs >= resetBoundaryMs;
 
+    if (!isNewBroadcast) {
+      return {
+        ok: true,
+        live: true,
+        reset: false,
+        resetTimeReached: true,
+        videoId: liveVideoId,
+        resetDate: previous.lastResetDate || null,
+        channel: YOUTUBE_STACK_CHANNEL,
+        reason: "동일한 방송(재연결 포함)이므로 추가 초기화하지 않습니다.",
+      };
+    }
+
+    if (!startedAfterResetBoundary) {
       return {
         ok: true,
         live: true,
@@ -3036,17 +2648,11 @@ async function runYouTubeAutoReset(
         resetDate: previous.lastResetDate || null,
         channel: YOUTUBE_STACK_CHANNEL,
         reason:
-          "동일한 방송(재연결 포함)이 이어지고 있어 초기화하지 않았습니다.",
+          "방송 실제 시작 시각이 06:00 KST 이전이므로 초기화하지 않습니다.",
       };
     }
 
     if (alreadyResetToday) {
-      await setYouTubeLiveState(blobStore, {
-        ...previous,
-        videoId: liveVideoId,
-        wasLive: true,
-      });
-
       return {
         ok: true,
         live: true,
@@ -3056,7 +2662,7 @@ async function runYouTubeAutoReset(
         resetDate: todayKst,
         channel: YOUTUBE_STACK_CHANNEL,
         reason:
-          "새 방송이 시작됐지만 금일 자동 초기화가 이미 실행되어 추가 초기화하지 않습니다.",
+          "금일 YouTube 자동 초기화가 이미 실행되어 추가 초기화하지 않습니다.",
       };
     }
 
@@ -3073,6 +2679,7 @@ async function runYouTubeAutoReset(
       videoId: liveVideoId,
       wasLive: true,
       lastResetDate: todayKst,
+      pendingVideoId: undefined,
     });
 
     return {
@@ -3083,14 +2690,321 @@ async function runYouTubeAutoReset(
       videoId: liveVideoId,
       resetDate: todayKst,
       channel: YOUTUBE_STACK_CHANNEL,
-      reason: "새 방송 감지 — 금일 최초 1회 초기화를 실행했습니다.",
+      reason: "새 YouTube Live 감지 — 금일 최초 1회 초기화를 실행했습니다.",
     };
   });
 }
 
-// ─────────────────────────────────────────────
+async function runYouTubeAutoReset(
+  blobStore: {
+    getJSON: (key: string) => Promise<unknown>;
+    setJSON: (key: string, value: unknown) => Promise<void>;
+    delete: (key: string) => Promise<void>;
+  },
+): Promise<{
+  ok: boolean;
+  live: boolean;
+  reset: boolean;
+  resetTimeReached: boolean;
+  videoId: string | null;
+  resetDate: string | null;
+  channel: string;
+  reason?: string;
+}> {
+  if (!YOUTUBE_AUTO_RESET_ENABLED) {
+    return {
+      ok: true,
+      live: false,
+      reset: false,
+      resetTimeReached: isYouTubeResetTimeReachedKst(),
+      videoId: null,
+      resetDate: null,
+      channel: YOUTUBE_STACK_CHANNEL,
+      reason:
+        "YOUTUBE_AUTO_RESET_ENABLED=false 로 비활성화되어 YouTube 자동 초기화를 실행하지 않습니다.",
+    };
+  }
+
+  if (!YOUTUBE_API_KEY) {
+    return {
+      ok: false,
+      live: false,
+      reset: false,
+      resetTimeReached: isYouTubeResetTimeReachedKst(),
+      videoId: null,
+      resetDate: null,
+      channel: YOUTUBE_STACK_CHANNEL,
+      reason: "YOUTUBE_API_KEY 환경변수가 설정되지 않았습니다.",
+    };
+  }
+
+  const previous = await getYouTubeLiveState(blobStore);
+
+  // Push로 받은 영상 또는 직전에 발견한 영상은 Search 없이 videos.list로 확인한다.
+  const candidates = [
+    previous.pendingVideoId,
+    previous.videoId,
+  ].filter(
+    (id, index, arr): id is string => !!id && arr.indexOf(id) === index,
+  );
+
+  for (const candidateId of candidates) {
+    const status = await getYouTubeVideoStatus(candidateId);
+
+    if (status.apiError) {
+      return {
+        ok: false,
+        live: previous.wasLive ?? false,
+        reset: false,
+        resetTimeReached: isYouTubeResetTimeReachedKst(),
+        videoId: previous.videoId || null,
+        resetDate: previous.lastResetDate || null,
+        channel: YOUTUBE_STACK_CHANNEL,
+        reason:
+          "YouTube videos.list 호출에 실패했습니다. 기존 상태를 유지합니다.",
+      };
+    }
+
+    if (status.live) {
+      return processYouTubeLiveVideo(blobStore, status);
+    }
+  }
+
+  // Push 누락 복구용 Search fallback.
+  const lastSearchMs = previous.lastSearchAt
+    ? Date.parse(previous.lastSearchAt)
+    : 0;
+  const shouldFallbackSearch = !lastSearchMs ||
+    Date.now() - lastSearchMs >= YOUTUBE_SEARCH_INTERVAL_MS;
+
+  if (shouldFallbackSearch) {
+    const searchResult = await searchYouTubeLive();
+
+    if (searchResult.apiError) {
+      return {
+        ok: false,
+        live: previous.wasLive ?? false,
+        reset: false,
+        resetTimeReached: isYouTubeResetTimeReachedKst(),
+        videoId: previous.videoId || null,
+        resetDate: previous.lastResetDate || null,
+        channel: YOUTUBE_STACK_CHANNEL,
+        reason:
+          "YouTube Search API 호출에 실패했습니다. 기존 상태를 유지합니다.",
+      };
+    }
+
+    await setYouTubeLiveState(blobStore, {
+      ...previous,
+      lastSearchAt: new Date().toISOString(),
+      ...(searchResult.videoId ? { pendingVideoId: searchResult.videoId } : {}),
+    });
+
+    if (searchResult.videoId) {
+      const status = await getYouTubeVideoStatus(searchResult.videoId);
+
+      if (status.apiError) {
+        return {
+          ok: false,
+          live: previous.wasLive ?? false,
+          reset: false,
+          resetTimeReached: isYouTubeResetTimeReachedKst(),
+          videoId: previous.videoId || null,
+          resetDate: previous.lastResetDate || null,
+          channel: YOUTUBE_STACK_CHANNEL,
+          reason: "Search 후 videos.list 확인에 실패했습니다.",
+        };
+      }
+
+      if (status.live) {
+        return processYouTubeLiveVideo(blobStore, status);
+      }
+    }
+  }
+
+  await setYouTubeLiveState(blobStore, {
+    ...previous,
+    wasLive: false,
+  });
+
+  return {
+    ok: true,
+    live: false,
+    reset: false,
+    resetTimeReached: isYouTubeResetTimeReachedKst(),
+    videoId: null,
+    resetDate: previous.lastResetDate || null,
+    channel: YOUTUBE_STACK_CHANNEL,
+    reason: "현재 YouTube Live가 아닙니다.",
+  };
+}
+
+function parseYouTubePushEntry(body: string): {
+  videoId: string | null;
+  channelId: string | null;
+} {
+  const videoIdMatch = body.match(
+    /<yt:videoId[^>]*>\s*([^<\s]+)\s*<\/yt:videoId>/i,
+  );
+  const channelIdMatch = body.match(
+    /<yt:channelId[^>]*>\s*([^<\s]+)\s*<\/yt:channelId>/i,
+  );
+
+  return {
+    videoId: videoIdMatch?.[1] || null,
+    channelId: channelIdMatch?.[1] || null,
+  };
+}
+
+function isValidYouTubePushTopic(topic: string | null): boolean {
+  return topic ===
+    `https://www.youtube.com/feeds/videos.xml?channel_id=${YOUTUBE_CHANNEL_ID}`;
+}
+
+function getYouTubeWebhookCallback(req: Request): string {
+  const url = new URL(req.url);
+  return `${url.origin}/youtube-webhook`;
+}
+
+async function subscribeYouTubePush(req: Request): Promise<Response> {
+  if (!YOUTUBE_PUSH_SECRET) {
+    return jsonResponse({
+      ok: false,
+      error: "YOUTUBE_PUSH_SECRET 환경변수가 설정되지 않았습니다.",
+    }, 500);
+  }
+
+  const url = new URL(req.url);
+  const supplied = req.headers.get("x-youtube-check-secret") ||
+    url.searchParams.get("secret") ||
+    "";
+
+  if (!timingSafeEqualText(supplied, YOUTUBE_PUSH_SECRET)) {
+    return forbiddenResponse();
+  }
+
+  const topic =
+    `https://www.youtube.com/feeds/videos.xml?channel_id=${YOUTUBE_CHANNEL_ID}`;
+  const callback = getYouTubeWebhookCallback(req);
+
+  const body = new URLSearchParams();
+  body.set("hub.mode", "subscribe");
+  body.set("hub.topic", topic);
+  body.set("hub.callback", callback);
+  body.set("hub.verify", "async");
+  body.set("hub.verify_token", YOUTUBE_PUSH_SECRET);
+  body.set("hub.secret", YOUTUBE_PUSH_SECRET);
+
+  try {
+    const response = await fetch(
+      "https://pubsubhubbub.appspot.com/subscribe",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body,
+      },
+    );
+
+    const text = await response.text();
+
+    return jsonResponse({
+      ok: response.ok,
+      status: response.status,
+      callback,
+      topic,
+      hubResponse: text.slice(0, 500),
+      reason: response.ok
+        ? "YouTube Push 구독 요청을 전송했습니다. Hub 검증 후 알림이 전달됩니다."
+        : "YouTube Push 구독 요청이 실패했습니다.",
+    }, response.ok ? 200 : 502);
+  } catch {
+    return jsonResponse({
+      ok: false,
+      error: "YouTube Push Hub 연결에 실패했습니다.",
+    }, 502);
+  }
+}
+
+async function handleYouTubeWebhook(
+  req: Request,
+  blobStore: {
+    getJSON: (key: string) => Promise<unknown>;
+    setJSON: (key: string, value: unknown) => Promise<void>;
+    delete: (key: string) => Promise<void>;
+  },
+): Promise<Response> {
+  const url = new URL(req.url);
+
+  if (req.method === "GET") {
+    const mode = url.searchParams.get("hub.mode");
+    const topic = url.searchParams.get("hub.topic");
+    const challenge = url.searchParams.get("hub.challenge");
+    const verifyToken = url.searchParams.get("hub.verify_token");
+
+    if (
+      mode === "subscribe" &&
+      challenge &&
+      isValidYouTubePushTopic(topic) &&
+      timingSafeEqualText(verifyToken || "", YOUTUBE_PUSH_SECRET)
+    ) {
+      return new Response(challenge, {
+        status: 200,
+        headers: {
+          "content-type": "text/plain; charset=utf-8",
+        },
+      });
+    }
+
+    return new Response("Bad Request", { status: 400 });
+  }
+
+  if (req.method !== "POST") {
+    return jsonResponse(
+      { ok: false, error: "Method Not Allowed" },
+      405,
+      { Allow: "GET, POST" },
+    );
+  }
+
+  if (!YOUTUBE_PUSH_SECRET) {
+    return jsonResponse({
+      ok: false,
+      error: "YOUTUBE_PUSH_SECRET 환경변수가 설정되지 않았습니다.",
+    }, 500);
+  }
+
+  const body = await req.text();
+  const { videoId, channelId } = parseYouTubePushEntry(body);
+
+  if (!videoId || channelId !== YOUTUBE_CHANNEL_ID) {
+    return jsonResponse({
+      ok: true,
+      ignored: true,
+      reason: "대상 채널의 Push 알림이 아닙니다.",
+    });
+  }
+
+  const status = await getYouTubeVideoStatus(videoId);
+
+  if (status.apiError) {
+    return jsonResponse({
+      ok: false,
+      error: "Push 영상의 YouTube API 상태 확인에 실패했습니다.",
+    }, 502);
+  }
+
+  const result = await processYouTubeLiveVideo(blobStore, status);
+
+  return jsonResponse({
+    ...result,
+    source: "youtube-push",
+    pushedVideoId: videoId,
+  }, result.ok ? 200 : 502);
+}
+
 // Main
-// ─────────────────────────────────────────────
 
 type HttpOrCronInput =
   | Request
@@ -3177,8 +3091,16 @@ export default async function (
     return jsonResponse({ ok: true, on: body.on });
   }
 
+  if (url.pathname === "/youtube-webhook") {
+    return handleYouTubeWebhook(req, blob);
+  }
+
+  if (url.pathname === "/youtube-webhook/subscribe" && req.method === "POST") {
+    return subscribeYouTubePush(req);
+  }
+
   if (url.pathname === "/youtube-check") {
-    const checkSecret = Deno.env.get("YOUTUBE_CHECK_SECRET") || "";
+    const checkSecret = YOUTUBE_CHECK_SECRET;
     if (!checkSecret) {
       return jsonResponse({
         ok: false,
