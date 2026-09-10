@@ -2909,6 +2909,18 @@ async function subscribeYouTubePush(req: Request): Promise<Response> {
 
     const text = await response.text();
 
+    if (!response.ok) {
+      console.error(JSON.stringify({
+        type: "youtube-push-subscribe-failed",
+        hubStatus: response.status,
+        callback,
+        topic,
+        hubResponse: text.slice(0, 500),
+      }));
+    }
+
+    // 주의: 502/504 로 응답하면 val.run 앞단(Cloudflare)이 본문을
+    // "error code: 502" 로 바꿔버려서 실패 원인이 안 보입니다. 500 을 사용합니다.
     return jsonResponse({
       ok: response.ok,
       status: response.status,
@@ -2918,12 +2930,19 @@ async function subscribeYouTubePush(req: Request): Promise<Response> {
       reason: response.ok
         ? "YouTube Push 구독 요청을 전송했습니다. Hub 검증 후 알림이 전달됩니다."
         : "YouTube Push 구독 요청이 실패했습니다.",
-    }, response.ok ? 200 : 502);
-  } catch {
+    }, response.ok ? 200 : 500);
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    console.error(JSON.stringify({
+      type: "youtube-push-subscribe-error",
+      callback,
+      detail,
+    }));
     return jsonResponse({
       ok: false,
       error: "YouTube Push Hub 연결에 실패했습니다.",
-    }, 502);
+      detail,
+    }, 500);
   }
 }
 
@@ -2989,19 +3008,32 @@ async function handleYouTubeWebhook(
   const status = await getYouTubeVideoStatus(videoId);
 
   if (status.apiError) {
+    console.error(JSON.stringify({
+      type: "youtube-push-api-error",
+      videoId,
+      hasApiKey: Boolean(YOUTUBE_API_KEY),
+    }));
     return jsonResponse({
       ok: false,
       error: "Push 영상의 YouTube API 상태 확인에 실패했습니다.",
-    }, 502);
+    }, 500);
   }
 
   const result = await processYouTubeLiveVideo(blobStore, status);
+
+  if (!result.ok) {
+    console.error(JSON.stringify({
+      type: "youtube-push-process-failed",
+      videoId,
+      reason: result.reason ?? null,
+    }));
+  }
 
   return jsonResponse({
     ...result,
     source: "youtube-push",
     pushedVideoId: videoId,
-  }, result.ok ? 200 : 502);
+  }, result.ok ? 200 : 500);
 }
 
 // Main
