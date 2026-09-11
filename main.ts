@@ -1,4 +1,5 @@
-// ver.3.6 SINGLE-FILE (YouTube Push 자동 재구독)
+// ver.4.0-B SINGLE-FILE — 시간 기준 초기화
+//   cron.ts 가 매일 06:00 KST 에 /api/stack 으로 초기화한다. (YouTube 연동 없음)
 const EMOJI_MAP: Record<string, string> = {
   "금연": "🚭",
   "흡연": "🚬",
@@ -15,13 +16,12 @@ const EMOJI_MAP: Record<string, string> = {
 // 현재 사용하는 정식 채널명
 const PRIMARY_CHANNEL = "암본이수혁aguking";
 
-// 기존에 사용하던 채널명
-const LEGACY_CHANNELS = ["암본이수혁 aguking"];
-
 const AUTO_REFRESH_INTERVAL_MS = 15000;
 
-// Monitor/Admin/History 세 페이지가 동일하게 쓰는 클라이언트 JS.
+// Monitor/Admin/History 세 페이지가 함께 쓰는 클라이언트 JS.
+// (각 페이지에서 chInput, statusEl을 먼저 선언한 뒤 삽입한다.)
 const CLIENT_COMMON_JS = `
+let timer = null;
 function setStatus(msg, isErr) {
   statusEl.textContent = msg;
   statusEl.className = "status" + (isErr ? " err" : "");
@@ -31,6 +31,36 @@ function formatCount(raw) {
   const n = Number(raw);
   if (!Number.isFinite(n)) return String(raw);
   return n.toLocaleString("en-US", { maximumFractionDigits: 6 });
+}
+function errorMessage(e) {
+  return e && e.message ? e.message : "알 수 없는 오류";
+}
+async function fetchJson(path, options) {
+  const res = await fetch(path, {
+    cache: "no-store",
+    credentials: "same-origin",
+    ...(options || {})
+  });
+  const text = await res.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {}
+  if (!res.ok || !data || data.ok === false) {
+    const detail = data && (data.message || data.error);
+    throw new Error(detail || ("HTTP " + res.status + (text ? ": " + text : "")));
+  }
+  return data;
+}
+function bindCommonControls(load) {
+  document.getElementById("loadBtn").onclick = load;
+  document.getElementById("autoRefresh").onchange = e => {
+    clearInterval(timer);
+    timer = e.target.checked ? setInterval(load, ${AUTO_REFRESH_INTERVAL_MS}) : null;
+  };
+  chInput.addEventListener("keydown", e => {
+    if (e.key === "Enter") load();
+  });
 }
 `;
 
@@ -54,8 +84,8 @@ function toNfc(value: string): string {
 
 function normalizeChannel(channel: string): string {
   const trimmed = toNfc(String(channel ?? "").trim());
-  if (trimmed === "암본이수혁 aguking") return PRIMARY_CHANNEL;
-  return trimmed || PRIMARY_CHANNEL;
+  // 예전 채널명(띄어쓰기 포함)으로 들어온 요청도 같은 데이터를 쓴다.
+  return trimmed === "암본이수혁 aguking" ? PRIMARY_CHANNEL : trimmed;
 }
 
 function isSafeChannelName(channel: string): boolean {
@@ -322,40 +352,7 @@ const statusEl = document.getElementById("status");
 const resultPanel = document.getElementById("resultPanel");
 const itemsEl = document.getElementById("items");
 const updatedEl = document.getElementById("updated");
-let timer = null;
 ${CLIENT_COMMON_JS}
-function parseStackText(text) {
-  const t = text.trim();
-  if (t === "🤖​ 현재 스택 없음.") {
-    return [];
-  }
-  return t.split(",").map(chunk => {
-    const c = chunk.trim();
-    const m = c.match(/^(.*)\\s(-?\\d+(?:\\.\\d+)?)$/);
-    if (!m) {
-      return {
-        name:c,
-        count:""
-      };
-    }
-    return {
-      name:m[1].trim(),
-      count:m[2]
-    };
-  });
-}
-async function requestText(path, options) {
-  const res = await fetch(path, {
-    cache: "no-store",
-    credentials: "same-origin",
-    ...(options || {})
-  });
-  const text = await res.text();
-  if (!res.ok) {
-    throw new Error("HTTP " + res.status + (text ? ": " + text : ""));
-  }
-  return text;
-}
 async function load() {
   const ch = chInput.value.trim();
   if (!ch) {
@@ -364,12 +361,11 @@ async function load() {
   }
   setStatus("불러오는 중...");
   try {
-    const url = API + "?ch=" + encodeURIComponent(ch) + "&q=";
-    const text = await requestText(url);
-    const items = parseStackText(text);
+    const data = await fetchJson(API + "api/stack?ch=" + encodeURIComponent(ch));
+    const items = data.items || [];
     resultPanel.style.display = "block";
     itemsEl.replaceChildren();
-    if (items.length === 0) {
+    if (!items.length) {
       const empty = document.createElement("div");
       empty.className = "empty";
       empty.textContent = "🤖​ 현재 스택 없음.";
@@ -380,7 +376,7 @@ async function load() {
         row.className = "item";
         const nameEl = document.createElement("span");
         nameEl.className = "name";
-        nameEl.textContent = it.name;
+        nameEl.textContent = it.label || it.item;
         const countEl = document.createElement("span");
         countEl.className = "count";
         countEl.textContent = formatCount(it.count);
@@ -394,31 +390,10 @@ async function load() {
       new Date().toLocaleTimeString("ko-KR");
     setStatus("정상적으로 불러왔습니다.");
   } catch (e) {
-    setStatus(
-      "불러오지 못했습니다: " +
-      (e && e.message ? e.message : "알 수 없는 오류"),
-      true
-    );
+    setStatus("불러오지 못했습니다: " + errorMessage(e), true);
   }
 }
-document.getElementById("loadBtn").onclick = load;
-document.getElementById("autoRefresh").onchange = e => {
-  if (e.target.checked) {
-    clearInterval(timer);
-    timer = setInterval(
-      load,
-      ${AUTO_REFRESH_INTERVAL_MS}
-    );
-  } else {
-    clearInterval(timer);
-    timer = null;
-  }
-};
-chInput.addEventListener("keydown", e => {
-  if (e.key === "Enter") {
-    load();
-  }
-});
+bindCommonControls(load);
 load();
 </script>
 </body>
@@ -735,7 +710,6 @@ const newItemSelect = document.getElementById("newItem");
 const newItemCustom = document.getElementById("newItemCustom");
 const maintenanceToggle = document.getElementById("maintenanceToggle");
 const maintenanceStatusEl = document.getElementById("maintenanceStatus");
-let timer = null;
 ${CLIENT_COMMON_JS}
 function renderMaintenanceStatus(on) {
   maintenanceStatusEl.textContent =
@@ -743,104 +717,42 @@ function renderMaintenanceStatus(on) {
       ? "🔧 ON - 나이트봇 요청에는 점검 안내 문구만 응답합니다."
       : "정상 작동 중입니다.";
 }
-async function fetchAdmin(path, options) {
-  const res = await fetch(path, {
-    cache: "no-store",
-    credentials: "same-origin",
-    ...(options || {})
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(
-      "HTTP " + res.status + (text ? ": " + text : "")
-    );
-  }
-  return res;
-}
 async function loadMaintenanceStatus() {
   try {
-    const res = await fetchAdmin(
-      window.location.origin + "/admin/maintenance-status"
-    );
-    const data = await res.json();
+    const data = await fetchJson(API + "admin/maintenance-status");
     maintenanceToggle.checked = !!data.on;
     renderMaintenanceStatus(!!data.on);
   } catch (e) {
-    maintenanceStatusEl.textContent =
-      "점검 모드 상태 오류: " +
-      (e && e.message ? e.message : "알 수 없는 오류");
+    maintenanceStatusEl.textContent = "점검 모드 상태 오류: " + errorMessage(e);
   }
 }
-maintenanceToggle.addEventListener(
-  "change",
-  async e => {
-    const on = e.target.checked;
-    maintenanceStatusEl.textContent = "변경 중...";
-    try {
-      const res = await fetchAdmin(
-        window.location.origin + "/admin/maintenance",
-        {
-          method:"POST",
-          headers:{
-            "content-type": "application/json"
-          },
-          body:JSON.stringify({ on })
-        }
-      );
-      const data = await res.json();
-      maintenanceToggle.checked = !!data.on;
-      renderMaintenanceStatus(!!data.on);
-    } catch (err) {
-      maintenanceStatusEl.textContent =
-        "변경 실패: " +
-        (err && err.message ? err.message : "알 수 없는 오류");
-      maintenanceToggle.checked = !on;
-    }
+maintenanceToggle.addEventListener("change", async e => {
+  const on = e.target.checked;
+  maintenanceStatusEl.textContent = "변경 중...";
+  try {
+    const data = await fetchJson(API + "admin/maintenance", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ on })
+    });
+    maintenanceToggle.checked = !!data.on;
+    renderMaintenanceStatus(!!data.on);
+  } catch (err) {
+    maintenanceStatusEl.textContent = "변경 실패: " + errorMessage(err);
+    maintenanceToggle.checked = !on;
   }
-);
+});
 loadMaintenanceStatus();
-function parseStackText(text) {
-  const t = text.trim();
-  if (t === "🤖​ 현재 스택 없음.") {
-    return [];
-  }
-  return t.split(",").map(chunk => {
-    const c = chunk.trim();
-    const m = c.match(/^(.*)\\s(-?\\d+(?:\\.\\d+)?)$/);
-    if (!m) {
-      return {
-        name:c,
-        rawName:c,
-        count:""
-      };
-    }
-    const displayName = m[1].trim();
-    return {
-      name:displayName,
-      rawName:stripEmoji(displayName),
-      count:m[2]
-    };
-  });
-}
-const EMOJI_MAP = ${JSON.stringify(EMOJI_MAP)};
-const EMOJI_VALUES = new Set(Object.values(EMOJI_MAP));
-function stripEmoji(name) {
-  const m = name.match(/^(\\S+)\\s+(.*)$/u);
-  if (!m) return name;
-  const emoji = m[1];
-  const rest = m[2];
-  if (EMOJI_VALUES.has(emoji) && EMOJI_MAP[rest] === emoji) {
-    return rest;
-  }
-  return name;
-}
 function looksLikeNameWithNumber(name) {
   return /(^|\\s)-?\\d+(?:\\.\\d+)?$/.test(name.trim());
 }
-async function callApi(ch, q) {
-  const url = API + "?ch=" + encodeURIComponent(ch) + "&q=" + encodeURIComponent(q);
-  const res = await fetchAdmin(url);
-  return await res.text();
+// 0보다 큰 숫자면 서버로 보낼 문자열을, 아니면 null을 돌려준다.
+function parseAmount(raw) {
+  const s = String(raw).trim();
+  if (!/^\\d+(?:\\.\\d+)?$/.test(s)) return null;
+  const n = Number(s);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return s;
 }
 async function load() {
   const ch = chInput.value.trim();
@@ -850,23 +762,12 @@ async function load() {
   }
   setStatus("불러오는 중...");
   try {
-    const text = await callApi(ch, "");
-    render(parseStackText(text));
+    const data = await fetchJson(API + "api/stack?ch=" + encodeURIComponent(ch));
+    render(data.items || []);
     setStatus("정상적으로 불러왔습니다.");
   } catch (e) {
-    setStatus(
-      "불러오기 실패: " +
-      (e && e.message ? e.message : "알 수 없는 오류"),
-      true
-    );
+    setStatus("불러오기 실패: " + errorMessage(e), true);
   }
-}
-function parseStrictPositiveNumber(raw) {
-  const s = String(raw).trim();
-  if (!/^\\d+(?:\\.\\d+)?$/.test(s)) return null;
-  const n = Number(s);
-  if (!Number.isFinite(n) || n <= 0) return null;
-  return n;
 }
 function render(items) {
   resultPanel.style.display = "block";
@@ -879,11 +780,12 @@ function render(items) {
     return;
   }
   items.forEach(it => {
+    const displayName = it.label || it.item;
     const row = document.createElement("div");
     row.className = "item";
     const nameEl = document.createElement("span");
     nameEl.className = "name";
-    nameEl.textContent = it.name;
+    nameEl.textContent = displayName;
     const countEl = document.createElement("span");
     countEl.className = "count";
     countEl.textContent = formatCount(it.count);
@@ -912,69 +814,61 @@ function render(items) {
     row.appendChild(nameEl);
     row.appendChild(countEl);
     row.appendChild(btns);
-    const getStep = () => parseStrictPositiveNumber(stepInput.value);
-    plusBtn.onclick = () => {
-      const n = getStep();
-      if (n === null) {
+    const getStep = () => {
+      const amount = parseAmount(stepInput.value);
+      if (amount === null) {
         setStatus("수량은 0 보다 큰 숫자만 입력할 수 있습니다.", true);
+      }
+      return amount;
+    };
+    plusBtn.onclick = () => {
+      const amount = getStep();
+      if (amount === null) return;
+      if (looksLikeNameWithNumber(it.item) && !confirm(
+        "이 항목의 실제 이름이 \\"" + it.item + "\\" 입니다. " +
+        "이름 끝에 숫자가 포함되어 있는데, 이 이름 그대로 계속 추가할까요?\\n" +
+        "(잘못 생성된 항목이면 취소를 누르고 먼저 삭제 후 새로 추가하세요.)"
+      )) {
         return;
       }
-      if (looksLikeNameWithNumber(it.rawName)) {
-        if (!confirm(
-          "이 항목의 실제 이름이 \\"" + it.rawName + "\\" 입니다. " +
-          "이름 끝에 숫자가 포함되어 있는데, 이 이름 그대로 계속 추가할까요?\\n" +
-          "(잘못 생성된 항목이면 취소를 누르고 먼저 삭제 후 새로 추가하세요.)"
-        )) {
-          return;
-        }
-      }
-      runCommand("추가 " + it.rawName + " " + n);
+      runAction("추가", it.item, amount);
     };
     minusBtn.onclick = () => {
-      const n = getStep();
-      if (n === null) {
-        setStatus("수량은 0 보다 큰 숫자만 입력할 수 있습니다.", true);
-        return;
-      }
-      runCommand("차감 " + it.rawName + " " + n);
+      const amount = getStep();
+      if (amount === null) return;
+      runAction("차감", it.item, amount);
     };
     delBtn.onclick = () => {
-      if (confirm(it.name + " 항목을 완전히 삭제할까요?")) {
-        runCommand("삭제 " + it.rawName);
+      if (confirm(displayName + " 항목을 완전히 삭제할까요?")) {
+        runAction("삭제", it.item);
       }
     };
     itemsEl.appendChild(row);
   });
 }
-async function runCommand(q) {
+async function runAction(action, item, amount) {
   const ch = chInput.value.trim();
   if (!ch) {
     setStatus("채널을 입력해주세요.", true);
     return;
   }
+  const body = { channel: ch, action };
+  if (item !== undefined) body.item = item;
+  if (amount !== undefined) body.amount = amount;
   setStatus("처리 중...");
   try {
-    const result = await callApi(ch, q);
+    const data = await fetchJson(API + "api/stack", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body)
+    });
     await load();
-    setStatus("처리 완료 : " + result);
+    setStatus("처리 완료 : " + data.message);
   } catch (e) {
-    setStatus(
-      "처리 실패: " +
-      (e && e.message ? e.message : "알 수 없는 오류"),
-      true
-    );
+    setStatus("처리 실패: " + errorMessage(e), true);
   }
 }
-document.getElementById("loadBtn").onclick = load;
-document.getElementById("autoRefresh").onchange = e => {
-  if (e.target.checked) {
-    clearInterval(timer);
-    timer = setInterval(load, ${AUTO_REFRESH_INTERVAL_MS});
-  } else {
-    clearInterval(timer);
-    timer = null;
-  }
-};
+bindCommonControls(load);
 newItemSelect.onchange = () => {
   const isCustom = newItemSelect.value === "__custom__";
   newItemCustom.style.display = isCustom ? "" : "none";
@@ -1006,43 +900,30 @@ function getNewItemName() {
   const isCustom = newItemSelect.value === "__custom__";
   return isCustom ? newItemCustom.value.trim() : newItemSelect.value;
 }
-function getNewAmount() {
+function submitNewItem(action) {
+  const name = getNewItemName();
+  if (!validateNewItemName(name)) return;
   const raw = document.getElementById("newAmount").value;
-  const n = parseStrictPositiveNumber(raw);
-  if (n === null) {
+  const amount = parseAmount(raw);
+  if (amount === null) {
     setStatus(
       "수량은 0 보다 큰 숫자만 입력할 수 있습니다. (입력값: \\"" + raw + "\\")",
       true
     );
-    return null;
+    return;
   }
-  return n;
+  runAction(action, name, amount);
+  if (newItemSelect.value === "__custom__") {
+    newItemCustom.value = "";
+  }
 }
-document.getElementById("addBtn").onclick = () => {
-  const name = getNewItemName();
-  if (!validateNewItemName(name)) return;
-  const amount = getNewAmount();
-  if (amount === null) return;
-  runCommand("추가 " + name + " " + amount);
-  if (newItemSelect.value === "__custom__") {
-    newItemCustom.value = "";
-  }
-};
-document.getElementById("subBtn").onclick = () => {
-  const name = getNewItemName();
-  if (!validateNewItemName(name)) return;
-  const amount = getNewAmount();
-  if (amount === null) return;
-  runCommand("차감 " + name + " " + amount);
-  if (newItemSelect.value === "__custom__") {
-    newItemCustom.value = "";
-  }
-};
+document.getElementById("addBtn").onclick = () => submitNewItem("추가");
+document.getElementById("subBtn").onclick = () => submitNewItem("차감");
 document.getElementById("resetBtn").onclick = () => {
   const ch = chInput.value.trim();
   if (!ch) return;
   if (confirm(ch + " 채널의 모든 항목을 초기화할까요? 되돌릴 수 없습니다.")) {
-    runCommand("초기화");
+    runAction("초기화");
   }
 };
 document.getElementById("resetHistoryBtn").onclick = () => {
@@ -1052,14 +933,9 @@ document.getElementById("resetHistoryBtn").onclick = () => {
     return;
   }
   if (confirm(ch + " 채널의 기록 (History) 을 모두 삭제할까요? 되돌릴 수 없습니다.")) {
-    runCommand("기록초기화");
+    runAction("기록초기화");
   }
 };
-chInput.addEventListener("keydown", e => {
-  if (e.key === "Enter") {
-    load();
-  }
-});
 load();
 </script>
 </body>
@@ -1343,7 +1219,8 @@ const ACTION_LABEL = {
   "초기화":{ text:"초기화", cls:"reset" }
 };
 function historySourceLabel(e) {
-  if (e.source === "youtube-auto") return "자동초기화";
+  if (e.source === "cron") return "자동초기화(06시)";
+  if (e.source === "youtube-auto") return "자동초기화(방송)";
   if (e.source === "admin") return "admin";
   if (e.source === "api") return "API";
   if (e.source === "nightbot") return "nightbot";
@@ -1353,7 +1230,6 @@ const chInput = document.getElementById("ch");
 const statusEl = document.getElementById("status");
 const resultPanel = document.getElementById("resultPanel");
 const logEl = document.getElementById("log");
-let timer = null;
 ${CLIENT_COMMON_JS}
 function formatTime(iso) {
   try {
@@ -1370,16 +1246,7 @@ async function load() {
   }
   setStatus("불러오는 중...");
   try {
-    const url = API + "api/history?ch=" + encodeURIComponent(ch);
-    const res = await fetch(url, { cache:"no-store" });
-    if (!res.ok) {
-      const errorText = await res.text();
-      throw new Error("HTTP " + res.status + ": " + (errorText || "요청 실패"));
-    }
-    const data = await res.json();
-    if (!data.ok) {
-      throw new Error(data.error || "요청 실패");
-    }
+    const data = await fetchJson(API + "api/history?ch=" + encodeURIComponent(ch));
     const entries = data.history || [];
     resultPanel.style.display = "block";
     logEl.replaceChildren();
@@ -1415,11 +1282,7 @@ async function load() {
         }
         const count = document.createElement("span");
         count.className = "count";
-        if (typeof e.count === "number") {
-          count.textContent = "현재: " + formatCount(e.count);
-        } else {
-          count.textContent = "";
-        }
+        count.textContent = typeof e.count === "number" ? "현재: " + formatCount(e.count) : "";
         row.appendChild(when);
         row.appendChild(what);
         row.appendChild(count);
@@ -1428,28 +1291,10 @@ async function load() {
     }
     setStatus("정상적으로 불러왔습니다.");
   } catch (e) {
-    setStatus(
-      "History 불러오기 실패: " +
-      (e && e.message ? e.message : "알 수 없는 오류"),
-      true
-    );
+    setStatus("History 불러오기 실패: " + errorMessage(e), true);
   }
 }
-document.getElementById("loadBtn").onclick = load;
-document.getElementById("autoRefresh").onchange = e => {
-  if (e.target.checked) {
-    clearInterval(timer);
-    timer = setInterval(load, ${AUTO_REFRESH_INTERVAL_MS});
-  } else {
-    clearInterval(timer);
-    timer = null;
-  }
-};
-chInput.addEventListener("keydown", e => {
-  if (e.key === "Enter") {
-    load();
-  }
-});
+bindCommonControls(load);
 load();
 </script>
 </body>
@@ -1486,12 +1331,16 @@ function timingSafeEqualText(a: string, b: string): boolean {
   return diff === 0;
 }
 
-async function sha256Hex(value: string): Promise<string> {
-  const data = new TextEncoder().encode(value);
-  const digest = await crypto.subtle.digest("SHA-256", data);
-  return Array.from(new Uint8Array(digest))
+function bytesToHex(buffer: ArrayBuffer): string {
+  return Array.from(new Uint8Array(buffer))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  return bytesToHex(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)),
+  );
 }
 
 async function getAuthenticatedAdminUser(req: Request): Promise<string | null> {
@@ -1541,11 +1390,6 @@ function checkStackApiKey(req: Request): boolean {
   const url = new URL(req.url);
   const queryKey = url.searchParams.get("key") || "";
   return !!queryKey && timingSafeEqualText(queryKey, STACK_API_SECRET);
-}
-
-async function checkStackCommandAuth(req: Request): Promise<boolean> {
-  if (await checkAuth(req)) return true;
-  return checkStackApiKey(req);
 }
 
 function unauthorizedResponse(): Response {
@@ -1657,11 +1501,8 @@ type ParsedCommandAmount = {
   item: string;
   amount: number;
   valid: boolean;
-  debug: {
-    tokens: string[];
-    lastToken: string | null;
-    treatedLastAsAmount: boolean;
-  };
+  // 수량으로 인식하려던 마지막 토큰 (오류 안내 문구용)
+  lastToken: string | null;
 };
 
 function endsWithBareNumber(item: string): boolean {
@@ -1671,47 +1512,19 @@ function endsWithBareNumber(item: string): boolean {
 function splitItemAndAmount(rest: string[]): ParsedCommandAmount {
   const tokens = rest.map((token) => toNfc(token.trim())).filter(Boolean);
   if (!tokens.length) {
-    return {
-      item: "",
-      amount: 1,
-      valid: true,
-      debug: { tokens, lastToken: null, treatedLastAsAmount: false },
-    };
-  }
-  if (tokens.length === 1) {
-    return {
-      item: tokens[0],
-      amount: 1,
-      valid: true,
-      debug: { tokens, lastToken: tokens[0], treatedLastAsAmount: false },
-    };
+    return { item: "", amount: 1, valid: true, lastToken: null };
   }
 
   const last = tokens[tokens.length - 1];
-  if (!/^-?(?:\d+(?:\.\d+)?)$/.test(last)) {
-    return {
-      item: tokens.join(" "),
-      amount: 1,
-      valid: true,
-      debug: { tokens, lastToken: last, treatedLastAsAmount: false },
-    };
+  if (tokens.length === 1 || !/^-?(?:\d+(?:\.\d+)?)$/.test(last)) {
+    return { item: tokens.join(" "), amount: 1, valid: true, lastToken: last };
   }
 
+  const item = tokens.slice(0, -1).join(" ");
   const amount = parsePositiveAmount(last);
-  if (amount === null) {
-    return {
-      item: tokens.slice(0, -1).join(" "),
-      amount: 0,
-      valid: false,
-      debug: { tokens, lastToken: last, treatedLastAsAmount: true },
-    };
-  }
-  return {
-    item: tokens.slice(0, -1).join(" "),
-    amount,
-    valid: true,
-    debug: { tokens, lastToken: last, treatedLastAsAmount: true },
-  };
+  return amount === null
+    ? { item, amount: 0, valid: false, lastToken: last }
+    : { item, amount, valid: true, lastToken: last };
 }
 
 function normalizeItem(raw: unknown): string {
@@ -1740,14 +1553,13 @@ function sanitizeStack(input: unknown): Record<string, number> {
 // History: bounded + normalized + exact-duplicate removal
 
 const MAX_HISTORY_ENTRIES = 200;
-const MIGRATION_DONE_KEY = "migration_v3_done";
 
 interface HistoryEntry {
   id?: string;
   time: string;
   action: "추가" | "차감" | "삭제" | "초기화";
   item?: string;
-  source?: "nightbot" | "admin" | "api" | "youtube-auto";
+  source?: "nightbot" | "admin" | "api" | "youtube-auto" | "cron";
   actor?: string;
   amount?: number;
   count?: number;
@@ -1818,53 +1630,6 @@ async function readHistory(
   return sanitizeHistory(await safeGetJSON(blob, `history_${channel}`, null));
 }
 
-const KST_TIME_FORMATTER = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Asia/Seoul",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hour12: false,
-});
-
-function toKstString(iso: string): string {
-  try {
-    const parts = Object.fromEntries(
-      KST_TIME_FORMATTER.formatToParts(new Date(iso)).map((
-        p,
-      ) => [p.type, p.value]),
-    );
-    return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second} (KST)`;
-  } catch {
-    return iso;
-  }
-}
-
-function historyActorLabel(entry: HistoryEntry): string {
-  if (entry.source === "youtube-auto") return "자동초기화 (YouTube)";
-  if (entry.source === "admin") return "admin";
-  if (entry.source === "nightbot") return "nightbot";
-  if (entry.source === "api") {
-    return entry.actor ? `API (${entry.actor})` : "API";
-  }
-  return "알 수 없음";
-}
-
-async function getLastResetInfo(
-  blob: { getJSON: (k: string) => Promise<unknown> },
-  channel: string,
-): Promise<{ time: string; by: string } | null> {
-  const history = await readHistory(blob, channel);
-  for (let i = history.length - 1; i >= 0; i--) {
-    if (history[i].action === "초기화") {
-      return { time: history[i].time, by: historyActorLabel(history[i]) };
-    }
-  }
-  return null;
-}
-
 async function appendHistory(
   blob: {
     getJSON: (k: string) => Promise<unknown>;
@@ -1897,50 +1662,15 @@ function formatStack(stack: Record<string, number>): string {
   return keys.map((k) => `${label(k)} ${roundAmount(stack[k])}`).join(", ");
 }
 
-// Legacy data migration / dedupe
-
-async function migrateLegacyChannelData(
-  blob: {
-    getJSON: (k: string) => Promise<unknown>;
-    setJSON: (k: string, v: unknown) => Promise<void>;
-    delete: (k: string) => Promise<void>;
-  },
-): Promise<void> {
-  const newStackKey = `stack_${PRIMARY_CHANNEL}`;
-  const newHistoryKey = `history_${PRIMARY_CHANNEL}`;
-  let newStack = sanitizeStack(
-    await blob.getJSON(newStackKey).catch(() => null),
-  );
-  let newHistory = sanitizeHistory(
-    await blob.getJSON(newHistoryKey).catch(() => null),
-  );
-
-  for (const legacyChannel of LEGACY_CHANNELS) {
-    const legacyStackKey = `stack_${legacyChannel}`;
-    const legacyHistoryKey = `history_${legacyChannel}`;
-    const legacyStack = sanitizeStack(
-      await blob.getJSON(legacyStackKey).catch(() => null),
-    );
-    const legacyHistory = sanitizeHistory(
-      await blob.getJSON(legacyHistoryKey).catch(() => null),
-    );
-
-    for (const [item, value] of Object.entries(legacyStack)) {
-      newStack[item] = roundAmount((newStack[item] || 0) + value);
-    }
-    newHistory = sanitizeHistory(newHistory.concat(legacyHistory));
-
-    await blob.delete(legacyStackKey).catch(() => {});
-    await blob.delete(legacyHistoryKey).catch(() => {});
-  }
-
-  await blob.setJSON(newStackKey, sanitizeStack(newStack));
-  await blob.setJSON(newHistoryKey, sanitizeHistory(newHistory));
-}
-
 // Unified stack action engine (single source of truth)
 
 type StackAction = "추가" | "차감" | "삭제" | "초기화";
+
+const STACK_ACTIONS: readonly string[] = ["추가", "차감", "삭제", "초기화"];
+
+function isStackAction(value: string): value is StackAction {
+  return STACK_ACTIONS.includes(value);
+}
 
 type ActionResult = {
   ok: boolean;
@@ -2209,11 +1939,24 @@ function getValidatedChannel(raw: unknown): string | null {
   return normalizeChannel(value);
 }
 
-async function handleStackJsonApi(req: Request, url: URL, blob: {
-  getJSON: (k: string) => Promise<unknown>;
-  setJSON: (k: string, v: unknown) => Promise<void>;
-  delete: (k: string) => Promise<void>;
-}): Promise<Response> {
+type BlobStore = {
+  getJSON: (key: string) => Promise<unknown>;
+  setJSON: (key: string, value: unknown) => Promise<void>;
+  delete: (key: string) => Promise<void>;
+};
+
+// 매일 06:00 크론(cron.ts)이 보내는 초기화 요청 표시
+const DAILY_RESET_TRIGGER = "daily-reset";
+// 크론 재시도 등으로 같은 초기화가 두 번 기록되지 않도록 이 시간 안의 중복 요청은 건너뛴다.
+const DAILY_RESET_DEDUPE_MS = 60 * 60 * 1000;
+
+// JSON API: GET /api/stack?ch=  (공개 조회)
+//           POST /api/stack     (관리자 화면 또는 API Key)
+async function handleStackJsonApi(
+  req: Request,
+  url: URL,
+  blob: BlobStore,
+): Promise<Response> {
   if (req.method === "GET") {
     const channel = getValidatedChannel(url.searchParams.get("ch"));
     if (!channel) {
@@ -2228,7 +1971,11 @@ async function handleStackJsonApi(req: Request, url: URL, blob: {
         ok: true,
         channel,
         stack,
-        items: Object.entries(stack).map(([item, count]) => ({ item, count })),
+        items: Object.entries(stack).map(([item, count]) => ({
+          item,
+          label: label(item),
+          count,
+        })),
       });
     });
   }
@@ -2239,10 +1986,12 @@ async function handleStackJsonApi(req: Request, url: URL, blob: {
     });
   }
 
-  if (!(await checkStackCommandAuth(req))) return forbiddenResponse();
-  if (!sameOrigin(req, url) && !checkStackApiKey(req)) {
-    return forbiddenResponse();
-  }
+  // 관리자(Basic 인증)는 같은 출처(관리자 화면)에서 온 요청만 허용한다.
+  // API Key 요청은 서버 간 호출이므로 출처 검사를 하지 않는다.
+  const adminUser = await getAuthenticatedAdminUser(req);
+  const apiKey = checkStackApiKey(req);
+  if (!adminUser && !apiKey) return forbiddenResponse();
+  if (!apiKey && !sameOrigin(req, url)) return forbiddenResponse();
 
   const body = await readJsonBody(req);
   if (!body) {
@@ -2260,20 +2009,58 @@ async function handleStackJsonApi(req: Request, url: URL, blob: {
     );
   }
 
-  const action = toNfc(String(body.action ?? "")) as StackAction;
-  if (!["추가", "차감", "삭제", "초기화"].includes(action)) {
+  const action = toNfc(String(body.action ?? ""));
+
+  // 기록초기화는 되돌릴 수 없으므로 관리자만 실행할 수 있다.
+  if (action === "기록초기화") {
+    if (!adminUser) return forbiddenResponse();
+    return await withChannelLock(channel, async () => {
+      await blob.delete(`history_${channel}`);
+      return jsonResponse({
+        ok: true,
+        action,
+        channel,
+        message: "기록 (History) 을 초기화했습니다.",
+      });
+    });
+  }
+
+  if (!isStackAction(action)) {
     return jsonResponse(
       { ok: false, error: "지원하지 않는 action입니다." },
       400,
     );
   }
 
-  const adminUser = await getAuthenticatedAdminUser(req);
+  const isDailyReset = !adminUser && apiKey && action === "초기화" &&
+    body.trigger === DAILY_RESET_TRIGGER;
   const historyMeta: Pick<HistoryEntry, "source" | "actor"> = adminUser
     ? { source: "admin", actor: adminUser }
+    : isDailyReset
+    ? { source: "cron", actor: "매일 06:00 초기화" }
     : { source: "api", actor: "API Key" };
 
   return await withChannelLock(channel, async () => {
+    if (isDailyReset) {
+      const now = Date.now();
+      const history = await readHistory(blob, channel);
+      const alreadyDone = history.some((e) =>
+        e.action === "초기화" &&
+        e.source === "cron" &&
+        now - Date.parse(e.time) < DAILY_RESET_DEDUPE_MS
+      );
+      if (alreadyDone) {
+        return jsonResponse({
+          ok: true,
+          action,
+          channel,
+          skipped: true,
+          stack: await readStack(blob, channel),
+          message: "최근 1시간 안에 매일 초기화를 이미 실행해서 건너뜁니다.",
+        });
+      }
+    }
+
     const result = await applyStackAction(
       blob,
       channel,
@@ -2289,7 +2076,7 @@ async function handleStackJsonApi(req: Request, url: URL, blob: {
 async function handleHistoryJsonApi(
   req: Request,
   url: URL,
-  blob: { getJSON: (k: string) => Promise<unknown> },
+  blob: Pick<BlobStore, "getJSON">,
 ): Promise<Response> {
   if (req.method !== "GET") {
     return jsonResponse({ ok: false, error: "Method Not Allowed" }, 405, {
@@ -2303,874 +2090,35 @@ async function handleHistoryJsonApi(
       400,
     );
   }
-  const history = await readHistory(blob, channel);
+  // 공개 API이므로 관리자 계정명(actor)은 내보내지 않는다.
+  const history = (await readHistory(blob, channel)).map((entry) => ({
+    ...entry,
+    actor: undefined,
+  }));
   return jsonResponse({ ok: true, channel, history });
 }
 
-// YouTube Live 자동 초기화 (매일 06:00 KST 기준)
-// Push Notification + videos.list 기반.
-// Push는 "새 영상/업데이트"를 알려주고, videos.list가 실제 LIVE 여부를 확정한다.
-// search.list는 Push 누락 대비 fallback으로만 15분마다 사용한다.
-
-const YOUTUBE_CHANNEL_ID = "UC1LiqB9tfyRge5fZ2-7BTVQ";
-const YOUTUBE_STACK_CHANNEL = PRIMARY_CHANNEL;
-const YOUTUBE_API_KEY = Deno.env.get("YOUTUBE_API_KEY") || "";
-const YOUTUBE_AUTO_RESET_KEY = "youtube_live_auto_reset";
-const YOUTUBE_PUSH_SECRET = Deno.env.get("YOUTUBE_PUSH_SECRET") || "";
-const YOUTUBE_CHECK_SECRET = Deno.env.get("YOUTUBE_CHECK_SECRET") || "";
-
-// YouTube Push 구독: cron이 유효 기간 절반 시점에 재구독, 실패 시 30분 뒤 재시도
-const YOUTUBE_PUSH_TOPIC =
-  `https://www.youtube.com/feeds/videos.xml?channel_id=${YOUTUBE_CHANNEL_ID}`;
-const YOUTUBE_PUSH_CALLBACK = "https://aguking-stack.val.run/youtube-webhook";
-const YOUTUBE_PUSH_KEY = "youtube_push_subscription";
-const YOUTUBE_PUSH_RETRY_MS = 30 * 60 * 1000;
-
-const YOUTUBE_AUTO_RESET_ENABLED =
-  (Deno.env.get("YOUTUBE_AUTO_RESET_ENABLED") ?? "false") === "true";
-
-// Search API는 Push 누락 복구용으로만 사용한다.
-const YOUTUBE_SEARCH_INTERVAL_MS = 15 * 60 * 1000;
-
-type YouTubeLiveState = {
-  videoId?: string;
-  wasLive?: boolean;
-  lastResetDate?: string;
-  lastSearchAt?: string;
-  pendingVideoId?: string;
-};
-
-type YouTubeVideoStatus = {
-  videoId: string | null;
-  channelId: string | null;
-  live: boolean;
-  actualStartTime: string | null;
-  actualEndTime: string | null;
-  apiError: boolean;
-};
-
-const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
-const YOUTUBE_RESET_HOUR_KST = 6;
-const YOUTUBE_RESET_MINUTE_KST = 0;
-
-function isYouTubeResetTimeReachedKst(nowMs = Date.now()): boolean {
-  const kst = new Date(nowMs + KST_OFFSET_MS);
-  const hour = kst.getUTCHours();
-  const minute = kst.getUTCMinutes();
-
-  return (
-    hour > YOUTUBE_RESET_HOUR_KST ||
-    (hour === YOUTUBE_RESET_HOUR_KST &&
-      minute >= YOUTUBE_RESET_MINUTE_KST)
-  );
-}
-
-function getYouTubeResetDateKey(nowMs = Date.now()): string {
-  const kst = new Date(nowMs + KST_OFFSET_MS);
-
-  if (!isYouTubeResetTimeReachedKst(nowMs)) {
-    kst.setUTCDate(kst.getUTCDate() - 1);
-  }
-
-  return kst.toISOString().slice(0, 10);
-}
-
-function getYouTubeResetBoundaryMs(resetDateKey: string): number {
-  return Date.parse(`${resetDateKey}T06:00:00+09:00`);
-}
-
-async function getYouTubeVideoStatus(
-  videoId: string,
-): Promise<YouTubeVideoStatus> {
-  if (!YOUTUBE_API_KEY) {
-    return {
-      videoId: null,
-      channelId: null,
-      live: false,
-      actualStartTime: null,
-      actualEndTime: null,
-      apiError: true,
-    };
-  }
-
-  const url = new URL("https://www.googleapis.com/youtube/v3/videos");
-  url.searchParams.set("part", "snippet,liveStreamingDetails,status");
-  url.searchParams.set("id", videoId);
-  url.searchParams.set("key", YOUTUBE_API_KEY);
-
-  try {
-    const response = await fetch(url);
-
-    if (!response.ok) {
-      return {
-        videoId: null,
-        channelId: null,
-        live: false,
-        actualStartTime: null,
-        actualEndTime: null,
-        apiError: true,
-      };
-    }
-
-    const data = await response.json() as {
-      items?: Array<{
-        id?: string;
-        snippet?: {
-          channelId?: string;
-          liveBroadcastContent?: string;
-        };
-        liveStreamingDetails?: {
-          actualStartTime?: string;
-          actualEndTime?: string;
-        };
-      }>;
-    };
-
-    const video = data.items?.[0];
-
-    if (!video?.id) {
-      return {
-        videoId: null,
-        channelId: null,
-        live: false,
-        actualStartTime: null,
-        actualEndTime: null,
-        apiError: false,
-      };
-    }
-
-    const actualStartTime = video.liveStreamingDetails?.actualStartTime || null;
-    const actualEndTime = video.liveStreamingDetails?.actualEndTime || null;
-
-    const live = video.snippet?.channelId === YOUTUBE_CHANNEL_ID &&
-      video.snippet?.liveBroadcastContent === "live" &&
-      !!actualStartTime &&
-      !actualEndTime;
-
-    return {
-      videoId: video.id,
-      channelId: video.snippet?.channelId || null,
-      live,
-      actualStartTime,
-      actualEndTime,
-      apiError: false,
-    };
-  } catch {
-    return {
-      videoId: null,
-      channelId: null,
-      live: false,
-      actualStartTime: null,
-      actualEndTime: null,
-      apiError: true,
-    };
-  }
-}
-
-async function searchYouTubeLive(): Promise<{
-  videoId: string | null;
-  apiError: boolean;
-}> {
-  if (!YOUTUBE_API_KEY) return { videoId: null, apiError: true };
-
-  const url = new URL("https://www.googleapis.com/youtube/v3/search");
-  url.searchParams.set("part", "id");
-  url.searchParams.set("channelId", YOUTUBE_CHANNEL_ID);
-  url.searchParams.set("eventType", "live");
-  url.searchParams.set("type", "video");
-  url.searchParams.set("maxResults", "1");
-  url.searchParams.set("key", YOUTUBE_API_KEY);
-
-  try {
-    const response = await fetch(url);
-    if (!response.ok) return { videoId: null, apiError: true };
-
-    const data = await response.json() as {
-      items?: Array<{ id?: { videoId?: string } }>;
-    };
-
-    return {
-      videoId: data.items?.[0]?.id?.videoId || null,
-      apiError: false,
-    };
-  } catch {
-    return { videoId: null, apiError: true };
-  }
-}
-
-async function getYouTubeLiveState(
-  blobStore: { getJSON: (key: string) => Promise<unknown> },
-): Promise<YouTubeLiveState> {
-  return (await safeGetJSON<YouTubeLiveState | null>(
-    blobStore,
-    YOUTUBE_AUTO_RESET_KEY,
-    null,
-  )) || {};
-}
-
-async function setYouTubeLiveState(
-  blobStore: {
-    setJSON: (key: string, value: unknown) => Promise<void>;
-  },
-  state: YouTubeLiveState,
-): Promise<void> {
-  await blobStore.setJSON(YOUTUBE_AUTO_RESET_KEY, state);
-}
-
-async function processYouTubeLiveVideo(
-  blobStore: {
-    getJSON: (key: string) => Promise<unknown>;
-    setJSON: (key: string, value: unknown) => Promise<void>;
-    delete: (key: string) => Promise<void>;
-  },
-  videoStatus: YouTubeVideoStatus,
-): Promise<{
-  ok: boolean;
-  live: boolean;
-  reset: boolean;
-  resetTimeReached: boolean;
-  videoId: string | null;
-  resetDate: string | null;
-  channel: string;
-  reason?: string;
-}> {
-  if (!YOUTUBE_AUTO_RESET_ENABLED) {
-    return {
-      ok: true,
-      live: videoStatus.live,
-      reset: false,
-      resetTimeReached: isYouTubeResetTimeReachedKst(),
-      videoId: videoStatus.videoId,
-      resetDate: null,
-      channel: YOUTUBE_STACK_CHANNEL,
-      reason:
-        "YOUTUBE_AUTO_RESET_ENABLED=false 로 비활성화되어 YouTube 자동 초기화를 실행하지 않습니다.",
-    };
-  }
-
-  return await withChannelLock(YOUTUBE_STACK_CHANNEL, async () => {
-    const previous = await getYouTubeLiveState(blobStore);
-    const todayKst = getYouTubeResetDateKey();
-    const resetTimeReached = isYouTubeResetTimeReachedKst();
-
-    if (videoStatus.apiError) {
-      return {
-        ok: false,
-        live: previous.wasLive ?? false,
-        reset: false,
-        resetTimeReached,
-        videoId: previous.videoId || null,
-        resetDate: previous.lastResetDate || null,
-        channel: YOUTUBE_STACK_CHANNEL,
-        reason: "YouTube API 호출에 실패했습니다. 기존 상태를 유지합니다.",
-      };
-    }
-
-    if (
-      !videoStatus.videoId ||
-      videoStatus.channelId !== YOUTUBE_CHANNEL_ID
-    ) {
-      return {
-        ok: true,
-        live: false,
-        reset: false,
-        resetTimeReached,
-        videoId: null,
-        resetDate: previous.lastResetDate || null,
-        channel: YOUTUBE_STACK_CHANNEL,
-        reason: "대상 채널의 유효한 영상이 아닙니다.",
-      };
-    }
-
-    if (!videoStatus.live) {
-      await setYouTubeLiveState(blobStore, {
-        ...previous,
-        wasLive: false,
-        pendingVideoId: videoStatus.videoId,
-      });
-
-      return {
-        ok: true,
-        live: false,
-        reset: false,
-        resetTimeReached,
-        videoId: videoStatus.videoId,
-        resetDate: previous.lastResetDate || null,
-        channel: YOUTUBE_STACK_CHANNEL,
-        reason: "아직 LIVE가 아닙니다. 다음 확인에서 다시 검사합니다.",
-      };
-    }
-
-    const liveVideoId = videoStatus.videoId;
-    const isNewBroadcast = previous.videoId !== liveVideoId;
-    const alreadyResetToday = previous.lastResetDate === todayKst;
-
-    await setYouTubeLiveState(blobStore, {
-      ...previous,
-      videoId: liveVideoId,
-      wasLive: true,
-      pendingVideoId: undefined,
-    });
-
-    if (!resetTimeReached) {
-      return {
-        ok: true,
-        live: true,
-        reset: false,
-        resetTimeReached: false,
-        videoId: liveVideoId,
-        resetDate: previous.lastResetDate || null,
-        channel: YOUTUBE_STACK_CHANNEL,
-        reason: "06:00 KST 이전이므로 YouTube 자동 초기화를 실행하지 않습니다.",
-      };
-    }
-
-    const actualStartMs = videoStatus.actualStartTime
-      ? Date.parse(videoStatus.actualStartTime)
-      : NaN;
-    const resetBoundaryMs = getYouTubeResetBoundaryMs(todayKst);
-    const startedAfterResetBoundary = Number.isFinite(actualStartMs) &&
-      actualStartMs >= resetBoundaryMs;
-
-    if (!isNewBroadcast) {
-      return {
-        ok: true,
-        live: true,
-        reset: false,
-        resetTimeReached: true,
-        videoId: liveVideoId,
-        resetDate: previous.lastResetDate || null,
-        channel: YOUTUBE_STACK_CHANNEL,
-        reason: "동일한 방송(재연결 포함)이므로 추가 초기화하지 않습니다.",
-      };
-    }
-
-    if (!startedAfterResetBoundary) {
-      return {
-        ok: true,
-        live: true,
-        reset: false,
-        resetTimeReached: true,
-        videoId: liveVideoId,
-        resetDate: previous.lastResetDate || null,
-        channel: YOUTUBE_STACK_CHANNEL,
-        reason:
-          "방송 실제 시작 시각이 06:00 KST 이전이므로 초기화하지 않습니다.",
-      };
-    }
-
-    if (alreadyResetToday) {
-      return {
-        ok: true,
-        live: true,
-        reset: false,
-        resetTimeReached: true,
-        videoId: liveVideoId,
-        resetDate: todayKst,
-        channel: YOUTUBE_STACK_CHANNEL,
-        reason:
-          "금일 YouTube 자동 초기화가 이미 실행되어 추가 초기화하지 않습니다.",
-      };
-    }
-
-    await blobStore.delete(`stack_${YOUTUBE_STACK_CHANNEL}`);
-
-    await appendHistory(blobStore, YOUTUBE_STACK_CHANNEL, {
-      time: new Date().toISOString(),
-      action: "초기화",
-      source: "youtube-auto",
-      actor: "YouTube 자동 초기화",
-    });
-
-    await setYouTubeLiveState(blobStore, {
-      videoId: liveVideoId,
-      wasLive: true,
-      lastResetDate: todayKst,
-      pendingVideoId: undefined,
-    });
-
-    return {
-      ok: true,
-      live: true,
-      reset: true,
-      resetTimeReached: true,
-      videoId: liveVideoId,
-      resetDate: todayKst,
-      channel: YOUTUBE_STACK_CHANNEL,
-      reason: "새 YouTube Live 감지 — 금일 최초 1회 초기화를 실행했습니다.",
-    };
-  });
-}
-
-async function runYouTubeAutoReset(
-  blobStore: {
-    getJSON: (key: string) => Promise<unknown>;
-    setJSON: (key: string, value: unknown) => Promise<void>;
-    delete: (key: string) => Promise<void>;
-  },
-): Promise<{
-  ok: boolean;
-  live: boolean;
-  reset: boolean;
-  resetTimeReached: boolean;
-  videoId: string | null;
-  resetDate: string | null;
-  channel: string;
-  reason?: string;
-}> {
-  if (!YOUTUBE_AUTO_RESET_ENABLED) {
-    return {
-      ok: true,
-      live: false,
-      reset: false,
-      resetTimeReached: isYouTubeResetTimeReachedKst(),
-      videoId: null,
-      resetDate: null,
-      channel: YOUTUBE_STACK_CHANNEL,
-      reason:
-        "YOUTUBE_AUTO_RESET_ENABLED=false 로 비활성화되어 YouTube 자동 초기화를 실행하지 않습니다.",
-    };
-  }
-
-  if (!YOUTUBE_API_KEY) {
-    return {
-      ok: false,
-      live: false,
-      reset: false,
-      resetTimeReached: isYouTubeResetTimeReachedKst(),
-      videoId: null,
-      resetDate: null,
-      channel: YOUTUBE_STACK_CHANNEL,
-      reason: "YOUTUBE_API_KEY 환경변수가 설정되지 않았습니다.",
-    };
-  }
-
-  const previous = await getYouTubeLiveState(blobStore);
-
-  // Push로 받은 영상 또는 직전에 발견한 영상은 Search 없이 videos.list로 확인한다.
-  const candidates = [
-    previous.pendingVideoId,
-    previous.videoId,
-  ].filter(
-    (id, index, arr): id is string => !!id && arr.indexOf(id) === index,
-  );
-
-  for (const candidateId of candidates) {
-    const status = await getYouTubeVideoStatus(candidateId);
-
-    if (status.apiError) {
-      return {
-        ok: false,
-        live: previous.wasLive ?? false,
-        reset: false,
-        resetTimeReached: isYouTubeResetTimeReachedKst(),
-        videoId: previous.videoId || null,
-        resetDate: previous.lastResetDate || null,
-        channel: YOUTUBE_STACK_CHANNEL,
-        reason:
-          "YouTube videos.list 호출에 실패했습니다. 기존 상태를 유지합니다.",
-      };
-    }
-
-    if (status.live) {
-      return processYouTubeLiveVideo(blobStore, status);
-    }
-  }
-
-  // Push 누락 복구용 Search fallback.
-  const lastSearchMs = previous.lastSearchAt
-    ? Date.parse(previous.lastSearchAt)
-    : 0;
-  const shouldFallbackSearch = !lastSearchMs ||
-    Date.now() - lastSearchMs >= YOUTUBE_SEARCH_INTERVAL_MS;
-
-  if (shouldFallbackSearch) {
-    const searchResult = await searchYouTubeLive();
-
-    if (searchResult.apiError) {
-      return {
-        ok: false,
-        live: previous.wasLive ?? false,
-        reset: false,
-        resetTimeReached: isYouTubeResetTimeReachedKst(),
-        videoId: previous.videoId || null,
-        resetDate: previous.lastResetDate || null,
-        channel: YOUTUBE_STACK_CHANNEL,
-        reason:
-          "YouTube Search API 호출에 실패했습니다. 기존 상태를 유지합니다.",
-      };
-    }
-
-    await setYouTubeLiveState(blobStore, {
-      ...previous,
-      lastSearchAt: new Date().toISOString(),
-      ...(searchResult.videoId ? { pendingVideoId: searchResult.videoId } : {}),
-    });
-
-    if (searchResult.videoId) {
-      const status = await getYouTubeVideoStatus(searchResult.videoId);
-
-      if (status.apiError) {
-        return {
-          ok: false,
-          live: previous.wasLive ?? false,
-          reset: false,
-          resetTimeReached: isYouTubeResetTimeReachedKst(),
-          videoId: previous.videoId || null,
-          resetDate: previous.lastResetDate || null,
-          channel: YOUTUBE_STACK_CHANNEL,
-          reason: "Search 후 videos.list 확인에 실패했습니다.",
-        };
-      }
-
-      if (status.live) {
-        return processYouTubeLiveVideo(blobStore, status);
-      }
-    }
-  }
-
-  await setYouTubeLiveState(blobStore, {
-    ...previous,
-    wasLive: false,
-  });
-
-  return {
-    ok: true,
-    live: false,
-    reset: false,
-    resetTimeReached: isYouTubeResetTimeReachedKst(),
-    videoId: null,
-    resetDate: previous.lastResetDate || null,
-    channel: YOUTUBE_STACK_CHANNEL,
-    reason: "현재 YouTube Live가 아닙니다.",
-  };
-}
-
-function parseYouTubePushEntry(body: string): {
-  videoId: string | null;
-  channelId: string | null;
-} {
-  const videoIdMatch = body.match(
-    /<yt:videoId[^>]*>\s*([^<\s]+)\s*<\/yt:videoId>/i,
-  );
-  const channelIdMatch = body.match(
-    /<yt:channelId[^>]*>\s*([^<\s]+)\s*<\/yt:channelId>/i,
-  );
-
-  return {
-    videoId: videoIdMatch?.[1] || null,
-    channelId: channelIdMatch?.[1] || null,
-  };
-}
-
-type PushBlob = {
-  getJSON: (key: string) => Promise<unknown>;
-  setJSON: (key: string, value: unknown) => Promise<void>;
-};
-
-async function requestYouTubePush(blobStore: PushBlob) {
-  await blobStore.setJSON(YOUTUBE_PUSH_KEY, {
-    requestedAt: new Date().toISOString(),
-  });
-
-  try {
-    const res = await fetch("https://pubsubhubbub.appspot.com/subscribe", {
-      method: "POST",
-      body: new URLSearchParams({
-        "hub.mode": "subscribe",
-        "hub.topic": YOUTUBE_PUSH_TOPIC,
-        "hub.callback": YOUTUBE_PUSH_CALLBACK,
-        "hub.verify": "async",
-        "hub.verify_token": YOUTUBE_PUSH_SECRET,
-        "hub.secret": YOUTUBE_PUSH_SECRET,
-      }),
-      signal: AbortSignal.timeout(30_000),
-    });
-    const result = {
-      ok: res.ok,
-      status: res.status,
-      hubResponse: (await res.text()).slice(0, 500),
-    };
-    if (!res.ok) console.error("youtube-push-subscribe-failed", result);
-    return result;
-  } catch (err) {
-    console.error("youtube-push-subscribe-failed", err);
-    return { ok: false, status: 0, hubResponse: String(err) };
-  }
-}
-
-// cron: 구독이 유효하거나 최근에 요청했으면 건너뛴다.
-async function renewYouTubePush(blobStore: PushBlob) {
-  const state = await safeGetJSON<{ requestedAt?: string; renewAt?: string }>(
-    blobStore,
-    YOUTUBE_PUSH_KEY,
-    {},
-  );
-  const now = Date.now();
-
-  if (
-    !YOUTUBE_PUSH_SECRET ||
-    now < Date.parse(state.renewAt ?? "") ||
-    now < Date.parse(state.requestedAt ?? "") + YOUTUBE_PUSH_RETRY_MS
-  ) {
-    return { requested: false, ...state };
-  }
-  return { requested: true, ...(await requestYouTubePush(blobStore)) };
-}
-
-async function subscribeYouTubePush(
+// 나이트봇 텍스트 API: /?ch=채널&q=명령&key=STACK_API_SECRET
+// - q가 없으면 현재 스택을 보여준다. (인증 불필요)
+// - 명령은 API Key로만 실행한다. 관리자 화면은 /api/stack(POST)을 쓴다.
+async function handleNightbotRequest(
   req: Request,
-  blobStore: PushBlob,
+  url: URL,
+  blob: BlobStore,
 ): Promise<Response> {
-  if (!YOUTUBE_PUSH_SECRET) {
-    return jsonResponse({
-      ok: false,
-      error: "YOUTUBE_PUSH_SECRET 환경변수가 설정되지 않았습니다.",
-    }, 500);
-  }
-
-  const supplied = req.headers.get("x-youtube-check-secret") ||
-    new URL(req.url).searchParams.get("secret") || "";
-  if (!timingSafeEqualText(supplied, YOUTUBE_PUSH_SECRET)) {
-    return forbiddenResponse();
-  }
-
-  const result = await requestYouTubePush(blobStore);
-  // 502는 Cloudflare가 본문을 가리므로 500으로 응답
-  return jsonResponse(result, result.ok ? 200 : 500);
-}
-
-async function handleYouTubeWebhook(
-  req: Request,
-  blobStore: {
-    getJSON: (key: string) => Promise<unknown>;
-    setJSON: (key: string, value: unknown) => Promise<void>;
-    delete: (key: string) => Promise<void>;
-  },
-): Promise<Response> {
-  const url = new URL(req.url);
-
-  if (req.method === "GET") {
-    const mode = url.searchParams.get("hub.mode");
-    const topic = url.searchParams.get("hub.topic");
-    const challenge = url.searchParams.get("hub.challenge");
-    const verifyToken = url.searchParams.get("hub.verify_token");
-
-    if (
-      YOUTUBE_PUSH_SECRET &&
-      mode === "subscribe" &&
-      challenge &&
-      topic === YOUTUBE_PUSH_TOPIC &&
-      timingSafeEqualText(verifyToken || "", YOUTUBE_PUSH_SECRET)
-    ) {
-      // 유효 기간(없으면 2일)의 절반이 지나면 cron이 재구독
-      const lease = Number(url.searchParams.get("hub.lease_seconds")) || 172800;
-      await blobStore.setJSON(YOUTUBE_PUSH_KEY, {
-        renewAt: new Date(Date.now() + lease * 500).toISOString(),
-      }).catch(console.error);
-      return new Response(challenge, {
-        status: 200,
-        headers: {
-          "content-type": "text/plain; charset=utf-8",
-        },
-      });
-    }
-
-    return new Response("Bad Request", { status: 400 });
-  }
-
-  if (req.method !== "POST") {
-    return jsonResponse(
-      { ok: false, error: "Method Not Allowed" },
-      405,
-      { Allow: "GET, POST" },
-    );
-  }
-
-  if (!YOUTUBE_PUSH_SECRET) {
-    return jsonResponse({
-      ok: false,
-      error: "YOUTUBE_PUSH_SECRET 환경변수가 설정되지 않았습니다.",
-    }, 500);
-  }
-
-  const body = await req.text();
-  const { videoId, channelId } = parseYouTubePushEntry(body);
-
-  if (!videoId || channelId !== YOUTUBE_CHANNEL_ID) {
-    return jsonResponse({
-      ok: true,
-      ignored: true,
-      reason: "대상 채널의 Push 알림이 아닙니다.",
-    });
-  }
-
-  const status = await getYouTubeVideoStatus(videoId);
-
-  if (status.apiError) {
-    console.error("youtube-api-error", {
-      videoId,
-      hasApiKey: !!YOUTUBE_API_KEY,
-    });
-    return jsonResponse({
-      ok: false,
-      error: "Push 영상의 YouTube API 상태 확인에 실패했습니다.",
-    }, 500);
-  }
-
-  const result = await processYouTubeLiveVideo(blobStore, status);
-
-  return jsonResponse({
-    ...result,
-    source: "youtube-push",
-    pushedVideoId: videoId,
-  }, result.ok ? 200 : 500);
-}
-
-// Main
-
-type HttpOrCronInput =
-  | Request
-  | {
-    lastRunAt?: Date;
-  };
-
-function isRequestInput(value: HttpOrCronInput): value is Request {
-  return value instanceof Request;
-}
-
-export default async function (
-  input: HttpOrCronInput,
-): Promise<Response | string> {
-  const { blob } = await import("https://esm.town/v/std/blob");
-
-  if (!isRequestInput(input)) {
-    const push = renewYouTubePush(blob).catch((e) => ({ error: String(e) }));
-    const result = await runYouTubeAutoReset(blob);
-    const lastReset = await getLastResetInfo(blob, YOUTUBE_STACK_CHANNEL);
-    const payload = {
-      ...result,
-      lastResetTime: lastReset ? toKstString(lastReset.time) : null,
-      lastResetBy: lastReset?.by || null,
-      pushSubscription: await push,
-    };
-    console.log(
-      JSON.stringify({
-        type: "youtube-auto-reset",
-        ...payload,
-      }),
-    );
-    return JSON.stringify(payload);
-  }
-
-  const req = input;
-  const url = new URL(req.url);
-
-  await withChannelLock("__migration__", async () => {
-    let migrationDone = false;
-    try {
-      const state = await blob.getJSON(MIGRATION_DONE_KEY);
-      migrationDone = state === true ||
-        (state as { done?: boolean } | null)?.done === true;
-    } catch {}
-    if (!migrationDone) {
-      await migrateLegacyChannelData(blob);
-      await blob.setJSON(MIGRATION_DONE_KEY, { done: true, version: 3 });
-    }
-  });
-
-  if (url.pathname === "/admin") {
-    if (!(await checkAuth(req))) return unauthorizedResponse();
-    return htmlResponse(ADMIN_HTML);
-  }
-  if (url.pathname === "/monitor") return htmlResponse(MONITOR_HTML);
-  if (url.pathname === "/history") return htmlResponse(HISTORY_HTML);
-
-  if (url.pathname === "/api/stack") {
-    if (await getMaintenanceMode(blob) && req.method !== "GET") {
-      return jsonResponse({ ok: false, error: MAINTENANCE_MESSAGE }, 503);
-    }
-    return handleStackJsonApi(req, url, blob);
-  }
-
-  if (url.pathname === "/api/history") {
-    return handleHistoryJsonApi(req, url, blob);
-  }
-
-  if (url.pathname === "/admin/maintenance-status") {
-    if (!(await checkAuth(req))) return unauthorizedResponse();
-    return jsonResponse({ ok: true, on: await getMaintenanceMode(blob) });
-  }
-
-  if (url.pathname === "/admin/maintenance" && req.method === "POST") {
-    if (!(await checkAuth(req))) return unauthorizedResponse();
-    if (!sameOrigin(req, url)) return forbiddenResponse();
-    const body = await readJsonBody(req);
-    if (!body || typeof body.on !== "boolean") {
-      return jsonResponse(
-        { ok: false, error: "on(boolean)이 필요합니다." },
-        400,
-      );
-    }
-    await setMaintenanceMode(blob, body.on);
-    return jsonResponse({ ok: true, on: body.on });
-  }
-
-  if (url.pathname === "/youtube-webhook") {
-    return handleYouTubeWebhook(req, blob);
-  }
-
-  if (url.pathname === "/youtube-webhook/subscribe" && req.method === "POST") {
-    return subscribeYouTubePush(req, blob);
-  }
-
-  if (url.pathname === "/youtube-check") {
-    const checkSecret = YOUTUBE_CHECK_SECRET;
-    if (!checkSecret) {
-      return jsonResponse({
-        ok: false,
-        error: "YOUTUBE_CHECK_SECRET 환경변수가 설정되지 않았습니다.",
-      }, 500);
-    }
-
-    const supplied = req.headers.get("x-youtube-check-secret") ||
-      url.searchParams.get("secret") ||
-      "";
-
-    if (!timingSafeEqualText(supplied, checkSecret)) {
-      return forbiddenResponse();
-    }
-
-    const push = renewYouTubePush(blob).catch((e) => ({ error: String(e) }));
-    const result = await runYouTubeAutoReset(blob);
-    const lastReset = await getLastResetInfo(blob, YOUTUBE_STACK_CHANNEL);
-
-    return jsonResponse({
-      ...result,
-      lastResetTime: lastReset ? toKstString(lastReset.time) : null,
-      lastResetBy: lastReset?.by || null,
-      pushSubscription: await push,
-    });
-  }
-
   const requestedQuery = toNfc((url.searchParams.get("q") || "").trim());
-  const rawChannel = toNfc((url.searchParams.get("ch") || "").trim());
-  const channel = getValidatedChannel(rawChannel);
+  const channel = getValidatedChannel(url.searchParams.get("ch"));
 
   if (!channel) return textResponse("채널명을 입력해주세요.", 200);
-  if (requestedQuery && !(await checkStackCommandAuth(req))) {
-    return forbiddenResponse();
-  }
+  if (requestedQuery && !checkStackApiKey(req)) return forbiddenResponse();
   if (await getMaintenanceMode(blob)) {
     return textResponse(MAINTENANCE_MESSAGE, 200);
   }
 
-  const adminUser = requestedQuery
-    ? await getAuthenticatedAdminUser(req)
-    : null;
-  const historyMeta: Pick<HistoryEntry, "source" | "actor"> = adminUser
-    ? { source: "admin", actor: adminUser }
-    : { source: "nightbot", actor: "nightbot" };
+  const historyMeta: Pick<HistoryEntry, "source" | "actor"> = {
+    source: "nightbot",
+    actor: "nightbot",
+  };
 
   return await withChannelLock(channel, async () => {
     if (!requestedQuery) {
@@ -3181,9 +2129,7 @@ export default async function (
     const command = parts[0];
 
     if (command === "기록초기화") {
-      if (!(await checkStackCommandAuth(req))) return forbiddenResponse();
-      await blob.delete(`history_${channel}`);
-      return textResponse("기록 (History) 을 초기화했습니다.");
+      return textResponse("기록초기화는 관리자 화면에서만 할 수 있습니다.");
     }
 
     if (command === "추가" || command === "차감" || command === "빼기") {
@@ -3198,7 +2144,7 @@ export default async function (
       if (!parsed.valid) {
         return textResponse(
           `수량은 0 보다 큰 숫자만 입력할 수 있습니다. (인식된 수량 토큰: "${
-            parsed.debug.lastToken ?? ""
+            parsed.lastToken ?? ""
           }")`,
         );
       }
@@ -3220,12 +2166,11 @@ export default async function (
     }
 
     if (command === "삭제") {
-      const item = parts.slice(1).join(" ");
       const result = await applyStackAction(
         blob,
         channel,
         "삭제",
-        item,
+        parts.slice(1).join(" "),
         undefined,
         historyMeta,
       );
@@ -3249,4 +2194,59 @@ export default async function (
       200,
     );
   });
+}
+
+// Main (HTTP)
+
+export default async function (req: Request): Promise<Response> {
+  const { blob } = await import("https://esm.town/v/std/blob");
+  const url = new URL(req.url);
+
+  if (url.pathname === "/admin") {
+    if (!(await checkAuth(req))) return unauthorizedResponse();
+    return htmlResponse(ADMIN_HTML);
+  }
+  if (url.pathname === "/monitor") return htmlResponse(MONITOR_HTML);
+  if (url.pathname === "/history") return htmlResponse(HISTORY_HTML);
+
+  if (url.pathname === "/api/stack") {
+    return handleStackJsonApi(req, url, blob);
+  }
+  if (url.pathname === "/api/history") {
+    return handleHistoryJsonApi(req, url, blob);
+  }
+
+  if (url.pathname === "/admin/maintenance-status") {
+    if (!(await checkAuth(req))) return unauthorizedResponse();
+    return jsonResponse({ ok: true, on: await getMaintenanceMode(blob) });
+  }
+
+  if (url.pathname === "/admin/maintenance" && req.method === "POST") {
+    if (!(await checkAuth(req))) return unauthorizedResponse();
+    if (!sameOrigin(req, url)) return forbiddenResponse();
+    const body = await readJsonBody(req);
+    if (!body || typeof body.on !== "boolean") {
+      return jsonResponse(
+        { ok: false, error: "on(boolean)이 필요합니다." },
+        400,
+      );
+    }
+    await setMaintenanceMode(blob, body.on);
+    return jsonResponse({ ok: true, on: body.on });
+  }
+
+  // 시간 기준 운영에서는 YouTube 연동을 쓰지 않는다.
+  // 남아 있는 워커나 Push 알림이 들어오면 로그에서 바로 보이도록 410으로 응답한다.
+  if (
+    url.pathname === "/youtube-check" ||
+    url.pathname.startsWith("/youtube-webhook")
+  ) {
+    return jsonResponse({
+      ok: false,
+      error:
+        "YouTube 자동 초기화는 사용하지 않습니다. (매일 06:00 초기화로 운영)",
+    }, 410);
+  }
+
+  return handleNightbotRequest(req, url, blob);
 }
