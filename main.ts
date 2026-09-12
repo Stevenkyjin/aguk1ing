@@ -1,12 +1,11 @@
 // ver.4.2 main.ts — 서버 로직. 화면/상수는 ./ui.ts 에 있다. (val.town 80,000자 제한 때문에 분리)
 import {
-  ADMIN_HTML,
-  HISTORY_HTML,
   isSafeChannelName,
   isSafeItemName,
   label,
   MONITOR_HTML,
   normalizeChannel,
+  renderAdminHtml,
   toNfc,
 } from "./ui.ts";
 
@@ -148,6 +147,18 @@ function textResponse(
       "x-content-type-options": "nosniff",
       "referrer-policy": "no-referrer",
       ...extraHeaders,
+    },
+  });
+}
+
+function redirectResponse(location: string): Response {
+  // 302 를 쓴다. 301 은 브라우저가 오래 캐시해서 나중에 되돌리기 어렵다.
+  return new Response(null, {
+    status: 302,
+    headers: {
+      location,
+      "cache-control": "no-store",
+      "referrer-policy": "no-referrer",
     },
   });
 }
@@ -934,12 +945,27 @@ export default async function (req: Request): Promise<Response> {
   const { blob } = await import("https://esm.town/v/std/blob");
   const url = new URL(req.url);
 
+  // /admin 은 기록 조회까지 공개하고, 관리 패널은 로그인한 관리자에게만 내려준다.
   if (url.pathname === "/admin") {
-    if (!(await checkAuth(req))) return unauthorizedResponse();
-    return htmlResponse(ADMIN_HTML);
+    const adminUser = await getAuthenticatedAdminUser(req);
+
+    // ?login=1 은 브라우저 로그인 창을 띄우기 위한 주소다.
+    // 로그인 창을 같은 경로(/admin)에서 띄워야 이후 요청에도 인증 정보가 함께 간다.
+    if (url.searchParams.has("login")) {
+      if (!adminUser) return unauthorizedResponse();
+      const back = new URL(url.href);
+      back.searchParams.delete("login");
+      return redirectResponse(back.pathname + back.search);
+    }
+
+    return htmlResponse(renderAdminHtml(!!adminUser));
   }
   if (url.pathname === "/monitor") return htmlResponse(MONITOR_HTML);
-  if (url.pathname === "/history") return htmlResponse(HISTORY_HTML);
+
+  // 예전 주소로 들어오거나 이미 공유된 링크를 눌러도 통합된 화면으로 보낸다.
+  if (url.pathname === "/history") {
+    return redirectResponse("/admin" + url.search);
+  }
 
   if (url.pathname === "/api/stack") {
     return handleStackJsonApi(req, url, blob);
