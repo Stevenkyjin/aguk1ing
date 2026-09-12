@@ -1,4 +1,5 @@
-// ver.4.2 main.ts — 서버 로직. 화면/상수는 ./ui.ts 에 있다. (val.town 80,000자 제한 때문에 분리)
+// ver.4.3 main.ts — 서버 로직. 화면/상수는 ./ui.ts 에 있다. (val.town 80,000자 제한 때문에 분리)
+// ui.ts 와 반드시 같은 버전끼리 배포할 것. (import 이름이 하나만 어긋나도 전체가 멈춘다)
 import {
   isSafeChannelName,
   isSafeItemName,
@@ -162,6 +163,24 @@ function redirectResponse(location: string): Response {
     },
   });
 }
+
+// 알림 전용 서비스워커.
+// 페이지에서 직접 띄우는 알림과 달리, 탭이 백그라운드에서 멈춰 있어도 배너가 뜬다.
+// 알림을 누르면 이미 열려 있는 /admin 탭으로 이동하고, 없으면 새로 연다.
+const SERVICE_WORKER_JS =
+  `self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const w of wins) {
+      if (w.url.indexOf("/admin") !== -1) return w.focus();
+    }
+    return self.clients.openWindow("/admin");
+  })());
+});
+`;
 
 function htmlResponse(html: string): Response {
   return new Response(html, {
@@ -961,6 +980,18 @@ export default async function (req: Request): Promise<Response> {
     return htmlResponse(renderAdminHtml(!!adminUser));
   }
   if (url.pathname === "/monitor") return htmlResponse(MONITOR_HTML);
+
+  // 알림용 서비스워커. 반드시 최상위 경로(/sw.js)에서 내려줘야 사이트 전체를 담당한다.
+  if (url.pathname === "/sw.js") {
+    return new Response(SERVICE_WORKER_JS, {
+      headers: {
+        "content-type": "text/javascript; charset=utf-8",
+        "cache-control": "no-cache",
+        "service-worker-allowed": "/",
+        "x-content-type-options": "nosniff",
+      },
+    });
+  }
 
   // 예전 주소로 들어오거나 이미 공유된 링크를 눌러도 통합된 화면으로 보낸다.
   if (url.pathname === "/history") {
