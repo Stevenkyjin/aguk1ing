@@ -1,4 +1,4 @@
-// ver.4.3 main.ts — 서버 로직. 화면/상수는 ./ui.ts 에 있다. (val.town 80,000자 제한 때문에 분리)
+// ver.4.4 main.ts — 서버 로직. 화면/상수는 ./ui.ts 에 있다. (val.town 80,000자 제한 때문에 분리)
 // ui.ts 와 반드시 같은 버전끼리 배포할 것. (import 이름이 하나만 어긋나도 전체가 멈춘다)
 import {
   isSafeChannelName,
@@ -304,7 +304,13 @@ interface HistoryEntry {
   time: string;
   action: "추가" | "차감" | "삭제" | "초기화";
   item?: string;
-  source?: "nightbot" | "admin" | "api" | "youtube-auto" | "cron";
+  source?:
+    | "nightbot"
+    | "admin"
+    | "api"
+    | "youtube-auto"
+    | "cron"
+    | "toonation";
   actor?: string;
   amount?: number;
   count?: number;
@@ -832,11 +838,21 @@ async function handleHistoryJsonApi(
       400,
     );
   }
-  // 공개 API이므로 관리자 계정명(actor)은 내보내지 않는다.
-  const history = (await readHistory(blob, channel)).map((entry) => ({
-    ...entry,
-    actor: undefined,
-  }));
+
+  // 후원 기록 자체는 공개하되, 비로그인 방문자에게는 후원자 닉네임을 가린다.
+  // 화면에서만 가리면 /api/history 를 직접 열어 볼 수 있으므로 서버에서 바꿔서 내보낸다.
+  // 마스킹 문구는 "투네이션 후원" 으로 둔다. 후원자가 투네이션에서 익명으로 보낸
+  // 경우의 실제 표기("투네이션 익명")와 헷갈리지 않게 하려는 것이다.
+  // 투네이션 외 출처(admin 등)의 계정명은 그대로 비공개다.
+  const DONOR_MASK = "투네이션 후원";
+  const isAdmin = !!(await getAuthenticatedAdminUser(req));
+  const history = (await readHistory(blob, channel)).map((entry) =>
+    isAdmin ? entry : {
+      ...entry,
+      actor: entry.source === "toonation" ? DONOR_MASK : undefined,
+    }
+  );
+
   const payload = { ok: true, channel, history };
 
   // 기록이 바뀌지 않았으면 본문 없이 304로 응답한다.
@@ -851,13 +867,190 @@ async function handleHistoryJsonApi(
       status: 304,
       headers: {
         etag,
+        vary: "Authorization",
         "cache-control": "no-store",
         "x-content-type-options": "nosniff",
         "referrer-policy": "no-referrer",
       },
     });
   }
-  return jsonResponse(payload, 200, { etag });
+  return jsonResponse(payload, 200, { etag, vary: "Authorization" });
+}
+
+// Toonation 후원 → 스택 자동 적립
+//
+// 금액을 기준 단가의 정수 조합으로 푼다.
+//   11,900 × a + 12,000 × b = 후원금액
+//   예) 11900 → 흡연 1 / 24000 → 금연 2 / 23900 → 흡연 1 + 금연 1
+// 두 단가가 100원밖에 차이나지 않아서 금액이 커지면 조합이 여러 개 나올 수 있다.
+// (예: 1,428,000 = 11900×120 = 12000×119) 이런 금액은 자동 적립하지 않고 보류한다.
+const DONATION_UNITS: readonly { unit: number; item: string }[] = [
+  { unit: 11900, item: "흡연" },
+  { unit: 12000, item: "금연" },
+];
+
+// 조합이 여러 개일 때: "hold" = 적립 보류(수동 처리) / "first" = 첫 후보로 적립
+const DONATION_AMBIGUOUS_POLICY: "hold" | "first" = "hold";
+
+// 같은 후원이 재시도로 두 번 들어오는 것을 막는다.
+const MAX_DONATION_IDS = 300;
+
+type DonationSplit = { item: string; count: number }[];
+
+function donationTotal(split: DonationSplit): number {
+  return split.reduce((sum, s) => sum + s.count, 0);
+}
+
+function solveDonation(amount: number): DonationSplit[] {
+  const [A, B] = DONATION_UNITS;
+  const out: DonationSplit[] = [];
+
+  for (let a = 0; a * A.unit <= amount; a++) {
+    const rest = amount - a * A.unit;
+    if (rest % B.unit !== 0) continue;
+    const b = rest / B.unit;
+    if (a + b < 1) continue;
+    out.push([
+      ...(a ? [{ item: A.item, count: a }] : []),
+      ...(b ? [{ item: B.item, count: b }] : []),
+    ]);
+  }
+
+  // 한 종류로 떨어지는 조합을 먼저, 그 다음 개수가 적은 조합을 먼저 본다.
+  return out.sort((x, y) =>
+    (x.length - y.length) || (donationTotal(x) - donationTotal(y))
+  );
+}
+
+async function readDonationIds(
+  blob: Pick<BlobStore, "getJSON">,
+  channel: string,
+): Promise<string[]> {
+  const raw = await safeGetJSON<unknown>(blob, `donation_ids_${channel}`, null);
+  return Array.isArray(raw) ? raw.filter((v) => typeof v === "string") : [];
+}
+
+// POST /api/donation   (API Key 전용)
+// body: { channel, amount, id?, name?, message? }
+async function handleDonationApi(
+  req: Request,
+  _url: URL,
+  blob: BlobStore,
+): Promise<Response> {
+  if (req.method !== "POST") {
+    return jsonResponse({ ok: false, error: "Method Not Allowed" }, 405, {
+      Allow: "POST",
+    });
+  }
+  if (!checkStackApiKey(req)) return forbiddenResponse();
+
+  const body = await readJsonBody(req);
+  if (!body) {
+    return jsonResponse({
+      ok: false,
+      error: "JSON body가 올바르지 않거나 너무 큽니다.",
+    }, 400);
+  }
+
+  const channel = getValidatedChannel(body.channel);
+  if (!channel) {
+    return jsonResponse(
+      { ok: false, error: "유효하지 않은 채널명입니다." },
+      400,
+    );
+  }
+
+  const amount = Number(body.amount);
+  if (!Number.isInteger(amount) || amount <= 0 || amount > 100_000_000) {
+    return jsonResponse(
+      { ok: false, error: "후원 금액이 올바르지 않습니다." },
+      400,
+    );
+  }
+
+  if (await getMaintenanceMode(blob)) {
+    return jsonResponse({ ok: false, error: MAINTENANCE_MESSAGE }, 503);
+  }
+
+  const donationId = toNfc(String(body.id ?? "").trim()).slice(0, 100);
+  const donor = toNfc(String(body.name ?? "").trim()).slice(0, 50);
+
+  return await withChannelLock(channel, async () => {
+    // 중복 후원 차단
+    if (donationId) {
+      const seen = await readDonationIds(blob, channel);
+      if (seen.includes(donationId)) {
+        return jsonResponse({
+          ok: true,
+          duplicated: true,
+          channel,
+          amount,
+          stack: await readStack(blob, channel),
+          message: "이미 처리한 후원입니다.",
+        });
+      }
+      await blob.setJSON(
+        `donation_ids_${channel}`,
+        [...seen, donationId].slice(-MAX_DONATION_IDS),
+      );
+    }
+
+    const candidates = solveDonation(amount);
+
+    if (!candidates.length) {
+      return jsonResponse({
+        ok: true,
+        matched: false,
+        channel,
+        amount,
+        stack: await readStack(blob, channel),
+        message: `${amount}원은 스택 단가 조합에 맞지 않아 적립하지 않았습니다.`,
+      });
+    }
+
+    if (candidates.length > 1 && DONATION_AMBIGUOUS_POLICY === "hold") {
+      return jsonResponse({
+        ok: true,
+        matched: false,
+        held: true,
+        channel,
+        amount,
+        candidates,
+        stack: await readStack(blob, channel),
+        message:
+          `${amount}원은 해석이 여러 가지라 자동 적립하지 않았습니다. 관리자 화면에서 직접 처리해주세요.`,
+      });
+    }
+
+    const applied: { item: string; count: number; total?: number }[] = [];
+
+    for (const { item, count } of candidates[0]) {
+      const result = await applyStackAction(
+        blob,
+        channel,
+        "추가",
+        item,
+        count,
+        {
+          source: "toonation",
+          actor: donor ? `투네이션 ${donor}` : "투네이션",
+        },
+      );
+      if (result.ok) applied.push({ item, count, total: result.count });
+    }
+
+    const stack = await readStack(blob, channel);
+    return jsonResponse({
+      ok: true,
+      matched: true,
+      channel,
+      amount,
+      applied,
+      stack,
+      message: applied.map((a) => `${label(a.item)} +${a.count}`).join(", ") ||
+        "적립된 항목이 없습니다.",
+    });
+  });
 }
 
 // 나이트봇 텍스트 API: /?ch=채널&q=명령&key=STACK_API_SECRET
@@ -1000,6 +1193,9 @@ export default async function (req: Request): Promise<Response> {
 
   if (url.pathname === "/api/stack") {
     return handleStackJsonApi(req, url, blob);
+  }
+  if (url.pathname === "/api/donation") {
+    return handleDonationApi(req, url, blob);
   }
   if (url.pathname === "/api/history") {
     return handleHistoryJsonApi(req, url, blob);
