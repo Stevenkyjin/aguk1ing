@@ -1,49 +1,43 @@
 name: Pull from Val Town
-
-# Val Town에는 GitHub push 알림 기능이 없으므로
-# 10분마다 확인하거나 Actions 탭에서 수동 실행합니다.
+# 매일 한국시간 오전 6시에 Val Town의 최신 코드를 확인합니다.
+# 필요하면 Actions 탭에서 수동으로 실행할 수도 있습니다.
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    # 매일 오전 6시 (한국시간 KST = UTC+9)
+    - cron: "0 21 * * *"
   workflow_dispatch:
-
 permissions:
   contents: write
-
 jobs:
   sync:
     runs-on: ubuntu-latest
-
     steps:
       - name: 저장소 체크아웃
         uses: actions/checkout@v6
-
       - name: Deno 설치 (vt CLI 실행에 필요)
         uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-
       - name: vt CLI 설치
         run: |
           deno install --global --force --reload --allow-all \
             jsr:@valtown/vt
           echo "$HOME/.deno/bin" >> "$GITHUB_PATH"
-
       - name: Val Town에서 최신 코드 가져오기
         env:
           VAL_TOWN_API_KEY: ${{ secrets.VAL_TOWN_API_KEY }}
-        run: printf 'y\n' | vt clone "${{ vars.VAL_URL }}" valtown-sync
-
+        run: |
+          printf 'y\n' | vt clone \
+            "${{ vars.VAL_URL }}" \
+            valtown-sync
       - name: 저장소 파일에 반영
-        run: cp valtown-sync/main.ts main.ts
-
+        run: |
+          cp valtown-sync/main.ts main.ts
       - name: 변경 사항이 있으면 커밋 및 푸시
         run: |
           git config user.name "valtown-sync-bot"
           git config user.email "actions@users.noreply.github.com"
-
           git add main.ts
-
           if git diff --cached --quiet; then
             echo "변경 없음. 건너뜁니다."
           else
