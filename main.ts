@@ -1,4 +1,4 @@
-// 2026.09.30 Ver. 1.1.0
+// 2026.10.04 Ver. 1.3.0
 // main.ts — HTTP 진입점. 주소별로 알맞은 처리 함수에 넘긴다.
 //
 // 파일 구성 — 모든 파일은 같은 버전끼리 함께 배포할 것.
@@ -11,6 +11,7 @@
 //   announce.ts       : 공지 전송·프리셋·예약·전송 로그·방송 시간 알림
 //   donation.ts       : 투네이션 후원 적립 API (/api/donation)
 //   nightbot_oauth.ts : Nightbot OAuth 연결과 access token 관리
+//   youtube_mod.ts    : YouTube OAuth + 생방송 채금/숨김 (liveChatBans)
 //   timers.ts         : Nightbot 타이머·명령어 관리, 엑셀 자동 타이머
 //   ops.ts            : 백업·복원, 상태 점검, 선택 대기 후원, 텔레그램 상태 알림(checkHealth)
 //   bot_control.ts    : 점검 모드 바꾸기 (관리 화면 · 채팅 !스택 온/오프 · 텔레그램 명령 공용)
@@ -22,8 +23,8 @@
 // 예약 공지는 Val Town 크론을 하나밖에 못 써서 Cloudflare Workers(cf-worker.js)가
 // 1분마다 /admin/announcement-run-due 를 호출하는 방식으로 보낸다.
 // Val Town 파일 크기 제한(80,000자) 때문에 기능별로 파일을 나눠 두었다.
+import { hasEmoji } from "./shared.ts";
 import {
-  EMOJI_MAP,
   label,
   MONITOR_LOOK_KEY_PREFIX,
   PRIMARY_CHANNEL,
@@ -52,7 +53,9 @@ import {
   isNightbotTimer,
   jsonResponse,
   listBlobKeys,
+  LockBusyError,
   newChannelKey,
+  NO_FRAME_HEADERS,
   nightbotUserName,
   randomIndex,
   readAutoResetChannels,
@@ -114,6 +117,14 @@ import {
   handleNightbotOAuthConnect,
   handleNightbotStatus,
 } from "./nightbot_oauth.ts";
+import {
+  handleYoutubeBan,
+  handleYoutubeCallback,
+  handleYoutubeConnect,
+  handleYoutubeDisconnect,
+  handleYoutubeStatus,
+  handleYoutubeUnban,
+} from "./youtube_mod.ts";
 import { changeMaintenance, maintenanceBody } from "./bot_control.ts";
 import { telegramCommands } from "./tg_commands.ts";
 import {
@@ -153,7 +164,7 @@ div{text-align:center;padding:24px}a{display:inline-block;margin-top:14px;paddin
   return htmlResponse(
     html,
     loggedOut ? 200 : 401,
-    loggedOut ? {} : { "WWW-Authenticate": BASIC_AUTH_CHALLENGE },
+    loggedOut ? NO_FRAME_HEADERS : { ...NO_FRAME_HEADERS, "WWW-Authenticate": BASIC_AUTH_CHALLENGE },
   );
 }
 
@@ -236,7 +247,7 @@ function fixGluedAmount(
   const m = parsed.item.match(/^(.*\D)(\d+(?:\.\d{1,6})?)$/);
   if (!m) return parsed;
   const base = m[1].trim();
-  if (!base || !(base in stack || base in EMOJI_MAP)) return parsed;
+  if (!base || !(Object.hasOwn(stack, base) || hasEmoji(base))) return parsed;
   const amount = parsePositiveAmount(m[2]);
   return amount === null
     ? parsed
@@ -672,7 +683,7 @@ async function handleNightbotRequest(
     if (st.channels.includes(channel) === off) {
       return textResponse(off ? "🚧 스택봇 점검모드가 이미 ON이에요." : "✅ 스택봇 점검모드가 이미 OFF예요.");
     }
-    await changeMaintenance(blob, url, "channel", off, channel, actorFact("chat", nightbotUserName(req, url)), 3000);
+    await changeMaintenance(blob, url, "channel", off, channel, actorFact("chat", nightbotUserName(req)), 3000);
     return textResponse(off ? "🚧 스택봇 점검모드 ON (!스택 온 으로 해제)" : "✅ 스택봇 점검모드 OFF");
   }
 
@@ -682,8 +693,9 @@ async function handleNightbotRequest(
     return textResponse(isNightbotTimer(req) ? "" : MAINTENANCE_MESSAGE, 200);
   }
 
-  // 기록에는 명령어를 친 사람 닉네임을 남긴다. (헤더가 없으면 주소의 &u=, 그것도 없으면 "nightbot")
-  const chatUser = nightbotUserName(req, url);
+  // 기록에는 명령어를 친 사람 닉네임을 남긴다. (Nightbot-User 헤더. 없으면 "nightbot")
+  // 주소의 &u= 는 부르는 쪽이 바꿀 수 있어서 기록·알림의 이름으로 쓰지 않는다. (1.3.0)
+  const chatUser = nightbotUserName(req);
   const historyMeta: { source: "nightbot"; actor: string } = {
     source: "nightbot",
     actor: chatUser || "nightbot",
@@ -703,13 +715,15 @@ async function handleNightbotRequest(
       return textResponse("");
     }
 
-    // 공배수 후원 선택: "!스택 선택 흡연" (후원자 본인만, &u=$(user) 필요)
+    // 공배수 후원 선택: "!스택 선택 흡연" (후원자 본인만)
+    // 고른 사람은 Nightbot-User 헤더로 확인한다. 헤더가 먼저다. (1.2.3 까지는 주소의 &u= 가 먼저라 바꿔 넣을 수 있었다)
+    // &u= 는 헤더가 없는 직접 호출(key 를 가진 쪽)에서만 쓴다.
     if (command === "선택") {
       return textResponse(
         await chooseDonation(
           blob,
           channel,
-          url.searchParams.get("u") || chatUser,
+          chatUser || url.searchParams.get("u"),
           parts.slice(1).join(" "),
         ),
       );
@@ -794,7 +808,7 @@ async function handleNightbotRequest(
     // 항목 하나만 조회: "!스택 흡연" → "🚬 흡연 3"
     const stack = await readStack(blob, channel);
     const asked = normalizeItem(requestedQuery);
-    if (asked in stack || asked in EMOJI_MAP) {
+    if (Object.hasOwn(stack, asked) || hasEmoji(asked)) {
       return textResponse(`${label(asked)} ${roundAmount(stack[asked] || 0)}`);
     }
 
@@ -811,6 +825,25 @@ export default async function (req: Request): Promise<Response> {
   const { blob } = await import("https://esm.town/v/std/blob");
   countRun().catch(() => {}); // Val Town 하루 실행 한도 확인용 (기다리지 않음)
   const url = new URL(req.url);
+  try {
+    return await route(req, url, blob);
+  } catch (err) {
+    // 스택 잠금을 얻지 못해 실행하지 않은 경우 (core.ts LockBusyError, 1.3.0)
+    // 아무것도 바뀌지 않았으므로 다시 하면 된다. Nightbot 명령은 채팅 안내, 그 밖에는 503.
+    // (503 이면 후원 중계기·06시 크론이 다시 보낸다)
+    if (err instanceof LockBusyError) {
+      const isNightbot = (url.pathname === "/" || !url.pathname.startsWith("/admin")) &&
+        url.searchParams.has("ch") && !url.pathname.startsWith("/api/");
+      if (isNightbot) {
+        return textResponse(isNightbotTimer(req) ? "" : "⏳ 다른 처리와 겹쳤어요. 잠시 뒤 다시 해 주세요.");
+      }
+      return jsonResponse({ ok: false, retry: true, error: err.message }, 503, { "retry-after": "5" });
+    }
+    throw err;
+  }
+}
+
+async function route(req: Request, url: URL, blob: BlobStore): Promise<Response> {
 
   // /admin 은 로그인한 관리자만 볼 수 있다. (기록 조회 포함)
   if (url.pathname === "/admin") {
@@ -845,7 +878,7 @@ export default async function (req: Request): Promise<Response> {
     // 관리자 화면은 로그인한 사람만 볼 수 있다.
     // 로그인 창을 닫거나 로그아웃한 뒤에는 JSON 대신 안내 화면을 보여준다.
     if (!adminUser) return adminLoginPage(url.searchParams.has("loggedout"));
-    return htmlResponse(renderAdminHtml());
+    return htmlResponse(renderAdminHtml(), 200, NO_FRAME_HEADERS);
   }
   if (url.pathname === "/monitor") {
     // 방송 화면은 저장된 모양과 지금 숫자를 페이지에 같이 넣어 보낸다.
@@ -863,7 +896,8 @@ export default async function (req: Request): Promise<Response> {
         : null;
       return htmlResponse(renderMonitorHtml(true, look, items));
     }
-    return htmlResponse(renderMonitorHtml(false));
+    // 방송 화면 설정 화면은 관리자 저장 버튼이 있어서 iframe 에 넣지 못하게 한다. (방송 화면 자체는 그대로)
+    return htmlResponse(renderMonitorHtml(false), 200, NO_FRAME_HEADERS);
   }
   // 짧은 주소 /m/<토큰>: 긴 주소와 같은 방송 화면. 페이지 안에도 채널 이름은 넣지 않는다.
   // 없는(바뀐) 토큰이면 방송에 아무것도 안 보이도록 빈 투명 페이지를 준다.
@@ -972,6 +1006,24 @@ export default async function (req: Request): Promise<Response> {
   }
   if (url.pathname === "/admin/nightbot-disconnect" && req.method === "POST") {
     return handleNightbotDisconnect(req, url, blob);
+  }
+  if (url.pathname === "/admin/youtube-connect") {
+    return handleYoutubeConnect(req, url, blob);
+  }
+  if (url.pathname === "/youtube/callback") {
+    return handleYoutubeCallback(url, blob);
+  }
+  if (url.pathname === "/admin/youtube-status") {
+    return handleYoutubeStatus(req, url, blob);
+  }
+  if (url.pathname === "/admin/youtube-disconnect" && req.method === "POST") {
+    return handleYoutubeDisconnect(req, url, blob);
+  }
+  if (url.pathname === "/admin/youtube-ban" && req.method === "POST") {
+    return handleYoutubeBan(req, url, blob);
+  }
+  if (url.pathname === "/admin/youtube-unban" && req.method === "POST") {
+    return handleYoutubeUnban(req, url, blob);
   }
   if (url.pathname === "/admin/announce") {
     return handleAdminAnnouncement(req, url, blob);
