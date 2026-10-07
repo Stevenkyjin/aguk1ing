@@ -2,7 +2,8 @@ name: Deploy to Val Town
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
   workflow_dispatch:
 
 concurrency:
@@ -13,6 +14,9 @@ jobs:
   push-to-val:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+
+    # Val Town → GitHub 동기화 커밋은 다시 Val Town으로 보내지 않음
+    if: ${{ !contains(github.event.head_commit.message, '[vt-sync]') }}
 
     steps:
       - name: 저장소 체크아웃
@@ -30,4 +34,5 @@ jobs:
       - name: Val Town에 배포
         env:
           VAL_TOWN_API_KEY: ${{ secrets.VAL_TOWN_API_KEY }}
-        run: vt push
+        run: |
+          vt push
