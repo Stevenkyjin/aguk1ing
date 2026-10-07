@@ -2,19 +2,26 @@ name: Pull from Val Town
 
 on:
   schedule:
+    # 매일 한국시간 오전 6시 (UTC 21:00)
     - cron: "0 21 * * *"
+
   workflow_dispatch:
+
+concurrency:
+  group: vt-sync
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
-  sync:
+  pull-from-val:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
 
     steps:
       - name: 저장소 체크아웃
-        uses: actions/checkout@v6
+        uses: actions/checkout@v5
 
       - name: Deno 설치
         uses: denoland/setup-deno@v2
@@ -23,34 +30,29 @@ jobs:
 
       - name: vt CLI 설치
         run: |
-          deno install --global --force --reload --allow-all \
-            jsr:@valtown/vt
-          echo "$HOME/.deno/bin" >> "$GITHUB_PATH"
+          deno install -gArf jsr:@valtown/vt@0.1.56
 
-      - name: Val Town에서 최신 코드 가져오기
+      - name: Val Town에서 가져오기
         env:
           VAL_TOWN_API_KEY: ${{ secrets.VAL_TOWN_API_KEY }}
         run: |
-          printf 'y\n' | vt clone \
-            "${{ vars.VAL_URL }}" \
-            valtown-sync
+          vt pull -f
 
-      - name: 저장소 파일에 반영
+      - name: Val Town 상태 파일 변경 취소
         run: |
-          rsync -av --delete valtown-sync/ . \
-            --exclude='.git/' \
-            --exclude='.github/'
+          git checkout -- .vt/state.json
 
       - name: 변경 사항 커밋 및 푸시
         run: |
-          git config user.name "valtown-sync-bot"
-          git config user.email "actions@users.noreply.github.com"
-
           git add -A
 
           if git diff --cached --quiet; then
-            echo "변경 없음. 건너뜁니다."
-          else
-            git commit -m "chore: Val Town 코드 동기화"
-            git push
+            echo "Val Town과 GitHub에 변경 사항이 없습니다."
+            exit 0
           fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git commit -m "[vt-sync] Pull changes from Val Town"
+          git push
