@@ -1,0 +1,51 @@
+name: Init Val Town state (1회용)
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: vt-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  init:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: vt CLI 설치
+        run: deno install -gArf jsr:@valtown/vt@0.1.56
+
+      - name: val 연결 정보(state.json) 생성
+        env:
+          VAL_TOWN_API_KEY: ${{ secrets.VAL_TOWN_API_KEY }}
+          VAL_URL: ${{ vars.VAL_URL }}
+        run: |
+          if [ -z "$VAL_URL" ]; then
+            echo "VAL_URL 변수가 비어 있습니다. Settings → Secrets and variables → Actions → Variables 확인"
+            exit 1
+          fi
+          vt clone "$VAL_URL" "$RUNNER_TEMP/val" --no-editor-files
+          mkdir -p .vt
+          cp "$RUNNER_TEMP/val/.vt/state.json" .vt/state.json
+          cat .vt/state.json
+
+      - name: 커밋 & 푸시
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f .vt/state.json
+          if git diff --cached --quiet; then
+            echo "이미 같은 state.json이 있습니다."
+          else
+            git commit -m "[vt-sync] init .vt/state.json"
+            git push
+          fi
