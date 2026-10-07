@@ -1,4 +1,4 @@
-// 2026.10.07 Ver. 1.3.1
+// 2026.10.04 Ver. 1.3.0
 // announce.ts — Nightbot 공지 (즉시 전송 / 프리셋 / 예약 / 전송 로그 / 방송 시간 알림).
 // main.ts 가 80,000자 제한을 넘지 않도록 분리했다.
 // 공통 도구는 core.ts, 채팅 전송·기록은 stack.ts 에서 바로 가져온다.
@@ -853,18 +853,19 @@ export async function handleAnnouncementRunDue(
     }, 500);
   }
 }
-
 // ─── 방송 시간 알림 (리방 안내) ───────────────────────────────
 // run-due 가 호출될 때마다(= Cloudflare 크론 1분마다) 같이 확인한다.
 // YouTube API 는 5분에 한 번만 부른다. (호출당 할당량 2, 하루 약 576)
-// 방송이 9·10·11시간,11시간 20·30·40분을 넘으면 각각 한 번씩만 공지하고,
-// 새 방송(다른 영상 ID)이면 처음부터 다시 센다.
+// 11시간 50분 안내만 보내기 직전에 한 번 더 확인한다. (방송당 할당량 2 추가)
+//   리방을 11시간 45~50분 사이에 하면 5분 확인으로는 이전 방송이 끝난 것을 아직 모를 수 있어서,
+//   "다시보기 없음" 안내가 새 방송 채팅에 잘못 나가지 않게 막는다.
+// 방송이 9·10·11시간, 11시간 50분을 넘으면 각각 한 번씩만 공지하고, 새 방송(다른 영상 ID)이면 처음부터 다시 센다.
 // 방송이 안 잡힌 확인이 끼어도 보낸 기록은 지우지 않는다. (YouTube 가 잠깐 빈 결과를 줘도
 // 같은 방송이 다시 잡혔을 때 이미 보낸 알림을 또 보내지 않게)
 //
 // 텔레그램 🟣 방송 알림 (Ver. 0.1.7, notify.ts notifyEvent "stream", 설정 탭에서 끌 수 있음)
 //   방송 시작 : 새 방송(다른 영상 ID)이 잡히면. 제목·시작 시각·주소. 늦게 잡혔으면 "N분 전 시작"
-//   방송 N시간: 위의 리방 안내 채팅 공지를 보낼 때 같이. (loud 가 붙은 안내 = 리방 1시간 전만 소리)
+//   방송 N시간: 위의 9·10·11시간, 11시간 50분 채팅 공지를 보낼 때 같이. (loud 인 11시간 = 리방 1시간 전만 소리)
 //   방송 종료 : 방송이 "두 번 연달아"(5분 간격) 안 잡히면 끝난 것으로 본다. 방송 시간(시작~끝)을 적는다.
 //               한 번만 안 잡혔다가 다시 잡히면 종료로 치지 않는다. (YouTube 가 잠깐 빈 결과를 주는 경우)
 //               끝난 시각은 YouTube 가 알려 준 actualEndTime, 없으면 처음 안 잡힌 확인 시각.
@@ -878,56 +879,53 @@ const YOUTUBE_CHANNEL_ID = (Deno.env.get("YOUTUBE_CHANNEL_ID") || "").trim() ||
   "UC1LiqB9tfyRge5fZ2-7BTVQ";
 const STREAM_CHECK_INTERVAL_MS = 5 * 60 * 1000;
 const STREAM_REMINDER_LATE_LIMIT_MS = 30 * 60 * 1000;
-// 리방까지 1시간이 안 남은 안내(30·20·10분 전)는 5분 넘게 늦으면 보내지 않는다.
-// (늦게 나가면 "10분 남았습니다"가 실제로는 몇 분 안 남았을 때 나갈 수 있어서)
-const STREAM_REMINDER_SHORT_LATE_LIMIT_MS = 5 * 60 * 1000;
-const MINUTE_MS = 60 * 1000;
-const HOUR_MS = 60 * MINUTE_MS;
+const HOUR_MS = 60 * 60 * 1000;
 // 종료 알림은 끝난 지 이 시간 안에 확인됐을 때만 보낸다.
 const STREAM_END_NOTICE_LIMIT_MS = 2 * HOUR_MS;
 // 시작 뒤 이 시간이 지난 방송은 종료 알림을 보내지 않는다. (YouTube 방송은 12시간을 넘지 않는다)
 const STREAM_MAX_MS = 24 * HOUR_MS;
-// minutes = 방송 시작 뒤 몇 분에 보낼지. loud = 텔레그램 알림 소리를 낼지 (나머지는 무음)
-const STREAM_REMINDERS: { minutes: number; message: string; loud?: boolean }[] =
-  [
-    { minutes: 9 * 60, message: "리방시간이 약 3시간 남았습니다." },
-    { minutes: 10 * 60, message: "리방시간이 약 2시간 남았습니다." },
-    {
-      minutes: 11 * 60,
-      message: "리방시간이 약 1시간 남았습니다.",
-      loud: true,
-    },
-    { minutes: 11 * 60 + 20, message: "리방시간이 약 30분 남았습니다." },
-    { minutes: 11 * 60 + 30, message: "리방시간이 약 20분 남았습니다." },
-    { minutes: 11 * 60 + 40, message: "리방시간이 약 10분 남았습니다." },
-  ];
-
-// 540 → "9시간", 680 → "11시간 20분"
-function reminderLabel(minutes: number): string {
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return m ? `${h}시간 ${m}분` : `${h}시간`;
-}
+// hours   : 방송 시작 뒤 몇 시간에 보낼지. 보낸 기록(sentHours)에 이 값이 그대로 남는다.
+//           9·10·11 은 예전 기록과 맞추려고 그대로 두고, 11시간 50분은 11 + 50/60 (= 11.8333…) 이다.
+// label   : 텔레그램·/stream 에 보이는 이름
+// loud    : 텔레그램 알림에 소리를 낸다. (예전처럼 리방 1시간 전만)
+// recheck : 보내기 직전에 YouTube 를 한 번 더 확인한다. (위 설명 참고)
+type StreamReminder = {
+  hours: number;
+  label: string;
+  message: string;
+  loud?: true;
+  recheck?: true;
+};
+const STREAM_REMINDERS: readonly StreamReminder[] = [
+  { hours: 9, label: "9시간", message: "리방시간이 약 3시간 남았습니다." },
+  { hours: 10, label: "10시간", message: "리방시간이 약 2시간 남았습니다." },
+  {
+    hours: 11,
+    label: "11시간",
+    message: "리방시간이 약 1시간 남았습니다.",
+    loud: true,
+  },
+  {
+    hours: 11 + 50 / 60,
+    label: "11시간 50분",
+    message: "현재 시점부터 다시보기 없습니다.",
+    recheck: true,
+  },
+];
+// 보낼 시각 (방송 시작 뒤 ms). 소수 시간 계산 오차를 없앤다.
+const reminderMs = (r: StreamReminder) => Math.round(r.hours * HOUR_MS);
 
 type StreamReminderState = {
   lastCheckAt?: string;
   live?: boolean; // 마지막 확인에서 방송 중이었는지 (없으면 예전 기록 = 방송 중으로 본다)
   videoId?: string;
   startedAt?: string;
-  sentMinutes?: number[]; // 보낸 리방 안내 (방송 시작 뒤 몇 분째 안내인지)
-  sentHours?: number[]; // 예전 기록 (시간 단위). 읽기만 하고 다음 저장 때 지운다.
+  sentHours?: number[];
   title?: string; // 방송 제목 (텔레그램 알림용)
   offSince?: string; // 방송이 처음 안 잡힌 확인 시각 (두 번째에도 안 잡히면 종료)
   endedAt?: string; // YouTube 가 알려 준 끝난 시각
   endNotified?: string; // 종료를 확인(알림)한 영상 ID
 };
-
-// 보낸 리방 안내 (분). 업데이트 전에 저장된 sentHours(시간)도 분으로 바꿔 읽는다.
-// (방송 도중에 배포해도 이미 보낸 9·10·11시간 안내를 다시 보내지 않게)
-function sentReminderMinutes(s: StreamReminderState): number[] {
-  if (Array.isArray(s.sentMinutes)) return s.sentMinutes;
-  return (s.sentHours ?? []).map((h) => h * 60);
-}
 
 type VideoInfo = { startedAt?: string; endedAt?: string; title?: string };
 
@@ -1040,9 +1038,8 @@ export async function streamStatus(
   if (live) {
     const elapsed = now - Date.parse(s.startedAt!);
     const left = STREAM_LIMIT_MS - elapsed;
-    const sent = sentReminderMinutes(s);
     const next = STREAM_REMINDERS.find((r) =>
-      !sent.includes(r.minutes) && elapsed < r.minutes * MINUTE_MS
+      !(s.sentHours ?? []).includes(r.hours) && elapsed < reminderMs(r)
     );
     return {
       live: true,
@@ -1055,9 +1052,9 @@ export async function streamStatus(
           ? `리방까지 약 ${spanText(left)} (12시간 기준)`
           : "12시간이 지났어요",
         next
-          ? `다음 리방 안내: ${reminderLabel(next.minutes)} (${
+          ? `다음 안내: ${next.label} (${
             kstClock(
-              new Date(Date.parse(s.startedAt!) + next.minutes * MINUTE_MS)
+              new Date(Date.parse(s.startedAt!) + reminderMs(next))
                 .toISOString(),
             )
           })`
@@ -1142,6 +1139,41 @@ function markStreamOff(
   return fresh ? { endIso } : null;
 }
 
+// YouTube 에 방송 상태를 물어 state 를 고치고 저장한다. (방송 시작·종료 텔레그램 알림도 여기서)
+// 5분마다 하는 확인과 recheck 안내 직전 확인이 같이 쓴다.
+// 반환값: 지금 방송 중인 영상 ID (방송 중이 아니면 null)
+async function refreshStreamState(
+  blob: BlobStore,
+  state: StreamReminderState,
+  apiKey: string,
+  now: number,
+): Promise<string | null> {
+  const { live, videos } = await checkYouTube(apiKey);
+  state.lastCheckAt = new Date(now).toISOString();
+  if (!live) {
+    // 영상 ID·보낸 기록은 남겨 두고, 방송 중이 아니라는 것만 적는다.
+    const ended = markStreamOff(state, videos, now);
+    await blob.setJSON(STREAM_REMINDER_STATE_KEY, state);
+    if (ended) await notifyStreamEnd(blob, state, ended.endIso);
+    return null;
+  }
+  state.live = true;
+  const isNew = live.videoId !== state.videoId;
+  if (isNew) {
+    // 새 방송 → 처음부터 다시 센다.
+    state.videoId = live.videoId;
+    state.sentHours = [];
+    delete state.endNotified;
+    delete state.endedAt;
+  }
+  delete state.offSince; // 다시 잡혔다 (잠깐 안 잡힌 것은 종료가 아님)
+  state.startedAt = live.startedAt;
+  if (live.title) state.title = live.title;
+  await blob.setJSON(STREAM_REMINDER_STATE_KEY, state);
+  if (isNew) await notifyStreamStart(blob, state, now);
+  return live.videoId;
+}
+
 // run-due 잠금 안에서 호출된다. (handleAnnouncementRunDue 참고) 테스트용으로 내보낸다.
 export async function processStreamReminders(
   blob: BlobStore,
@@ -1160,31 +1192,10 @@ export async function processStreamReminders(
     const lastCheck = state.lastCheckAt ? Date.parse(state.lastCheckAt) : 0;
 
     // 마지막 확인 후 5분이 지났을 때만 YouTube 에 다시 물어본다.
+    let checkedNow = false;
     if (now - lastCheck >= STREAM_CHECK_INTERVAL_MS) {
-      const { live, videos } = await checkYouTube(apiKey);
-      state.lastCheckAt = new Date(now).toISOString();
-      if (!live) {
-        // 영상 ID·보낸 기록은 남겨 두고, 방송 중이 아니라는 것만 적는다.
-        const ended = markStreamOff(state, videos, now);
-        await blob.setJSON(STREAM_REMINDER_STATE_KEY, state);
-        if (ended) await notifyStreamEnd(blob, state, ended.endIso);
-        return { sent: 0 };
-      }
-      state.live = true;
-      const isNew = live.videoId !== state.videoId;
-      if (isNew) {
-        // 새 방송 → 처음부터 다시 센다.
-        state.videoId = live.videoId;
-        state.sentMinutes = [];
-        delete state.sentHours;
-        delete state.endNotified;
-        delete state.endedAt;
-      }
-      delete state.offSince; // 다시 잡혔다 (잠깐 안 잡힌 것은 종료가 아님)
-      state.startedAt = live.startedAt;
-      if (live.title) state.title = live.title;
-      await blob.setJSON(STREAM_REMINDER_STATE_KEY, state);
-      if (isNew) await notifyStreamStart(blob, state, now);
+      await refreshStreamState(blob, state, apiKey, now);
+      checkedNow = true;
     }
     // 방송이 끝난 것으로 확인된 뒤 5분 사이(다음 확인 전)에는 알림을 보내지 않는다.
     if (!state.videoId || !state.startedAt || state.live === false) {
@@ -1192,35 +1203,47 @@ export async function processStreamReminders(
     }
 
     const elapsed = now - Date.parse(state.startedAt);
-    const sentMinutes = sentReminderMinutes(state);
+    const sentHours = state.sentHours ?? [];
     const target = STREAM_REMINDERS
-      .filter((r) => elapsed >= r.minutes * MINUTE_MS)
+      .filter((r) => elapsed >= reminderMs(r))
       .pop();
-    if (!target || sentMinutes.includes(target.minutes)) return { sent: 0 };
+    if (!target || sentHours.includes(target.hours)) return { sent: 0 };
+    // 너무 늦게 감지한 알림(30분 초과)은 보내지 않고 넘긴다.
+    const tooLate =
+      elapsed - reminderMs(target) > STREAM_REMINDER_LATE_LIMIT_MS;
 
-    // 보내기 전에 먼저 "보냄"으로 기록해서 중복 전송을 막는다.
-    // 너무 늦게 감지한 알림은 보내지 않고 넘긴다. (보통 30분, 리방 1시간 안쪽 안내는 5분)
-    state.sentMinutes = STREAM_REMINDERS
-      .filter((r) => r.minutes <= target.minutes)
-      .map((r) => r.minutes);
-    delete state.sentHours;
-    await blob.setJSON(STREAM_REMINDER_STATE_KEY, state);
-    const lateLimit = STREAM_LIMIT_MS - target.minutes * MINUTE_MS < HOUR_MS
-      ? STREAM_REMINDER_SHORT_LATE_LIMIT_MS
-      : STREAM_REMINDER_LATE_LIMIT_MS;
-    if (elapsed - target.minutes * MINUTE_MS > lateLimit) {
-      return { sent: 0 };
+    // recheck 안내는 보내기 직전에 YouTube 를 한 번 더 확인한다. (이번 실행에서 막 확인했으면 생략)
+    //   이전 방송이 끝났거나 새 방송으로 바뀌었으면 보내지 않는다.
+    //   YouTube 가 잠깐 빈 결과를 준 것이면 다음 확인(5분 뒤)에 다시 잡혀서 그때 보낸다.
+    //   확인 자체가 실패하면(할당량 초과 등) 예전처럼 저장된 상태로 보내고 텔레그램에 적는다.
+    let recheckNote = "";
+    if (target.recheck && !checkedNow && !tooLate) {
+      const videoId = state.videoId;
+      let liveId: string | null = videoId;
+      try {
+        liveId = await refreshStreamState(blob, state, apiKey, Date.now());
+      } catch (err) {
+        recheckNote = `YouTube 재확인 실패 (확인 없이 진행): ${
+          String(err).slice(0, 200)
+        }`;
+      }
+      if (liveId !== videoId) return { sent: 0 };
     }
 
+    // 보내기 전에 먼저 "보냄"으로 기록해서 중복 전송을 막는다.
+    state.sentHours = STREAM_REMINDERS
+      .filter((r) => r.hours <= target.hours)
+      .map((r) => r.hours);
+    await blob.setJSON(STREAM_REMINDER_STATE_KEY, state);
+    if (tooLate) return { sent: 0 };
+
     const channel = getValidatedChannel(STREAM_REMINDER_CHANNEL);
-    const label = reminderLabel(target.minutes);
-    // 텔레그램에도 같이 알린다. loud 가 붙은 안내(리방 1시간 전)만 소리를 낸다.
+    // 텔레그램에도 같이 알린다. loud 인 안내(리방 1시간 전)만 소리를 낸다.
     const tell = (chatOk: boolean, error?: string) =>
-      notifyEvent(blob, "stream", `방송 ${label}`, {
+      notifyEvent(blob, "stream", `방송 ${target.label}`, {
         lines: [
-          chatOk
-            ? "채팅에 리방 안내를 보냈어요."
-            : `채팅 리방 안내 실패: ${error ?? ""}`,
+          chatOk ? "채팅에 안내를 보냈어요." : `채팅 안내 실패: ${error ?? ""}`,
+          recheckNote,
         ],
       }, { suffix: target.message, silent: !target.loud });
     try {

@@ -17,15 +17,15 @@
 import { label, toNfc } from "./shared.ts";
 import {
   type BlobStore,
+  broadcastDay,
   checkDonationApiKey,
   forbiddenResponse,
-  hasSecret,
-  LockBusyError,
-  broadcastDay,
   getJSONOr,
   getValidatedChannel,
+  hasSecret,
   jsonResponse,
   listBlobKeys,
+  LockBusyError,
   readJsonBody,
   sha256Hex,
   sleep,
@@ -56,7 +56,11 @@ import {
 } from "./notify.ts";
 
 // 후원 단가. primary(흡연·금연)는 기존 단가라 금액이 겹치면 먼저 쓴다.
-const DONATION_UNITS: readonly { unit: number; item: string; primary?: true }[] = [
+const DONATION_UNITS: readonly {
+  unit: number;
+  item: string;
+  primary?: true;
+}[] = [
   { unit: 11900, item: "흡연", primary: true },
   { unit: 12000, item: "금연", primary: true },
   { unit: 14000, item: "먹어" },
@@ -69,6 +73,11 @@ const PRIMARY_ITEMS = new Set(
 const DONATION_UNITS_TEXT = DONATION_UNITS
   .map((u) => `${u.unit.toLocaleString("ko-KR")}원(${u.item})`)
   .join("·");
+
+// 단가의 배수여도 적립하지 않는 금액. 여기서 빼면 원래대로 적립한다.
+//   30,000원 : 15,000원(먹지마) × 2 → 당분간 적립하지 않는다.
+// 받은 후원 집계(/today)에는 "적립 안 함"으로 센다.
+const DONATION_EXCLUDED_AMOUNTS: ReadonlySet<number> = new Set([30_000]);
 
 // 서로 상쇄되는 짝. 한쪽이 남아 있으면 다른 쪽을 추가할 때 먼저 깎고, 남는 만큼만 더한다.
 // 후원(흡연·금연·먹어·먹지마)과 채팅 "!스택 추가" 에 적용된다. (관리 화면의 + 버튼은 상쇄 없이 그대로 더함)
@@ -98,12 +107,17 @@ function solveDonation(amount: number): DonationSplit[] {
 }
 
 // 후원 금액 → 적립 후보. 후보가 하나면 자동 적립, 여러 개면 선택 대기, 없으면 무시.
+//  0) 적립 제외 금액(DONATION_EXCLUDED_AMOUNTS)이면 후보 없음 → 적립하지 않는다.
 //  1) 기존 단가(흡연·금연)가 후보에 있으면 그것만 남긴다.
 //     먹어·먹지마를 넣기 전에 자동 적립되던 금액(60,000원 = 금연 5 등)이 그대로 자동으로 남게 하려는 것.
 //     그래서 공배수 금액에서는 메시지에 "먹지마"가 있어도 금연으로 적립된다.
 //  2) 그래도 여러 개면 후원 메시지에 항목 이름이 하나만 있을 때 그걸로 고른다.
 //     (흡연·금연 공배수 1,428,000원, 먹어·먹지마 공배수 210,000원 등)
-export function donationCandidates(amount: number, message = ""): DonationSplit[] {
+export function donationCandidates(
+  amount: number,
+  message = "",
+): DonationSplit[] {
+  if (DONATION_EXCLUDED_AMOUNTS.has(amount)) return [];
   let candidates = solveDonation(amount);
   if (candidates.length > 1) {
     const primary = candidates.filter((c) =>
@@ -155,7 +169,8 @@ const donationChatReplyOn = () =>
   (Deno.env.get("DONATION_CHAT_REPLY") || "on").trim().toLowerCase() !== "off";
 // 채팅 응답에 후원자 닉네임을 넣을지 여부. DONATION_REPLY_SHOW_DONOR=off 면 넣지 않는다. (1.3.0)
 const showDonorInChat = () =>
-  (Deno.env.get("DONATION_REPLY_SHOW_DONOR") || "on").trim().toLowerCase() !== "off";
+  (Deno.env.get("DONATION_REPLY_SHOW_DONOR") || "on").trim().toLowerCase() !==
+    "off";
 
 // 후원자 이름은 후원한 사람이 마음대로 적는 글자다. Nightbot(보통 모더레이터라 링크 필터를 받지 않음)이
 // 채팅에 그대로 옮기면 주소·명령처럼 보이는 글이 봇 이름으로 퍼질 수 있어서, 채팅에 넣기 전에 걸러 낸다. (1.3.0)
@@ -275,7 +290,13 @@ function applyDonationPiece(
     blob,
     channel,
     async () => {
-      const changes = await applyDonationPieceInner(blob, channel, item, count, historyMeta);
+      const changes = await applyDonationPieceInner(
+        blob,
+        channel,
+        item,
+        count,
+        historyMeta,
+      );
       // 후원으로 적립한 몫만 오늘 집계에 넣는다. (채팅 !스택 추가 도 이 함수를 쓰지만 source 가 다르다)
       if (historyMeta.source === "toonation") {
         await tallyToday(blob, channel, (t) => {
@@ -309,13 +330,29 @@ export async function readDonationToday(
   channel: string,
   day = broadcastDay(),
 ): Promise<DonationToday> {
-  const raw = await getJSONOr<Partial<DonationToday> | null>(blob, donationTodayKey(channel), null);
-  const empty: DonationToday = { day, count: 0, won: 0, matched: 0, pending: 0, ignored: 0, items: {} };
+  const raw = await getJSONOr<Partial<DonationToday> | null>(
+    blob,
+    donationTodayKey(channel),
+    null,
+  );
+  const empty: DonationToday = {
+    day,
+    count: 0,
+    won: 0,
+    matched: 0,
+    pending: 0,
+    ignored: 0,
+    items: {},
+  };
   if (!raw || raw.day !== day) return empty;
   return { ...empty, ...raw, items: { ...(raw.items ?? {}) } };
 }
 
-async function tallyToday(blob: BlobStore, channel: string, patch: (t: DonationToday) => void): Promise<void> {
+async function tallyToday(
+  blob: BlobStore,
+  channel: string,
+  patch: (t: DonationToday) => void,
+): Promise<void> {
   try {
     const t = await readDonationToday(blob, channel);
     patch(t);
@@ -328,7 +365,11 @@ async function tallyToday(blob: BlobStore, channel: string, patch: (t: DonationT
 // 적립 도중 실패. changes 는 실패 전까지 실제로 스택에 반영된 변동.
 // uncertain 이면 마지막 변동이 반영됐는지 확인하지 못했다.
 class DonationPieceError extends Error {
-  constructor(message: string, readonly changes: DonationChange[], readonly uncertain: boolean) {
+  constructor(
+    message: string,
+    readonly changes: DonationChange[],
+    readonly uncertain: boolean,
+  ) {
     super(message);
   }
 }
@@ -347,9 +388,17 @@ async function applyDonationPieceInner(
   // 지금 하는 변동: 성공하면 스택의 그 항목이 expect 가 된다.
   let step: { change: DonationChange; expect: number } | null = null;
   try {
-    return await applyDonationSteps(blob, channel, item, count, historyMeta, changes, (s) => {
-      step = s;
-    });
+    return await applyDonationSteps(
+      blob,
+      channel,
+      item,
+      count,
+      historyMeta,
+      changes,
+      (s) => {
+        step = s;
+      },
+    );
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     let uncertain = false;
@@ -357,7 +406,9 @@ async function applyDonationPieceInner(
     if (s) {
       const now = await readStack(blob, channel).catch(() => null);
       if (!now) uncertain = true;
-      else if (roundAmount(now[s.change.item] || 0) === s.expect) changes.push(s.change);
+      else if (roundAmount(now[s.change.item] || 0) === s.expect) {
+        changes.push(s.change);
+      }
     }
     throw new DonationPieceError(message, changes, uncertain);
   }
@@ -380,7 +431,15 @@ async function applyDonationSteps(
     const offset = roundAmount(Math.min(stack[opposite] || 0, rest));
     if (offset > 0) {
       const after = roundAmount((stack[opposite] || 0) - offset);
-      begin({ change: { action: "차감", item: opposite, amount: offset, total: after }, expect: after });
+      begin({
+        change: {
+          action: "차감",
+          item: opposite,
+          amount: offset,
+          total: after,
+        },
+        expect: after,
+      });
       const r = await applyStackAction(
         blob,
         channel,
@@ -403,7 +462,10 @@ async function applyDonationSteps(
 
   if (rest > 0) {
     const after = roundAmount((stack[item] || 0) + rest);
-    begin({ change: { action: "추가", item, amount: rest, total: after }, expect: after });
+    begin({
+      change: { action: "추가", item, amount: rest, total: after },
+      expect: after,
+    });
     const r = await applyStackAction(
       blob,
       channel,
@@ -422,14 +484,21 @@ async function applyDonationSteps(
 
 // 남은 몫 = 원래 적립할 몫 - 실제로 반영된 것. 확실히 알 수 있을 때만 돌려준다.
 // (한 단가의 배수만 적립하므로 plan 은 항목 하나. 상쇄로 깎은 반대 항목도 이 후원의 몫으로 센다)
-function heldRemainder(p: DonationPending): { item: string; count: number } | null {
-  if (!p.error || p.uncertain || !Array.isArray(p.plan) || p.plan.length !== 1) return null;
+function heldRemainder(
+  p: DonationPending,
+): { item: string; count: number } | null {
+  if (
+    !p.error || p.uncertain || !Array.isArray(p.plan) || p.plan.length !== 1
+  ) return null;
   const { item, count } = p.plan[0] ?? {};
-  if (!DONATION_UNITS.some((u) => u.item === item) || !(Number(count) > 0)) return null;
+  if (!DONATION_UNITS.some((u) => u.item === item) || !(Number(count) > 0)) {
+    return null;
+  }
   const opposite = DONATION_OPPOSITE[item];
   const applied = (Array.isArray(p.changes) ? p.changes : []).reduce(
     (sum, c) =>
-      (c.action === "추가" && c.item === item) || (c.action === "차감" && c.item === opposite)
+      (c.action === "추가" && c.item === item) ||
+        (c.action === "차감" && c.item === opposite)
         ? sum + (Number(c.amount) || 0)
         : sum,
     0,
@@ -475,7 +544,9 @@ function formatDonationChoiceReply(
   candidates: DonationSplit[],
 ): string {
   const options = candidates
-    .map((split) => split.map((s) => `${label(s.item)}(${s.count})`).join(" + "))
+    .map((split) =>
+      split.map((s) => `${label(s.item)}(${s.count})`).join(" + ")
+    )
     .join(" or ");
   const name = chatDonorName(donor);
   const head = name ? `💸 ${name}님 후원` : "💸 후원";
@@ -497,7 +568,13 @@ export async function addWithOffset(
   historyMeta: Pick<HistoryEntry, "source" | "actor">,
 ): Promise<string | null> {
   if (!DONATION_OPPOSITE[item]) return null;
-  const changes = await applyDonationPiece(blob, channel, item, amount, historyMeta);
+  const changes = await applyDonationPiece(
+    blob,
+    channel,
+    item,
+    amount,
+    historyMeta,
+  );
   return formatChangeParts(changes).join(", ") || `${label(item)} 0`;
 }
 
@@ -576,18 +653,18 @@ async function saveDonationChoice(
 ): Promise<string> {
   const id = crypto.randomUUID();
   await withStackGuard(blob, channel, async () => {
-  const list = await readDonationChoices(blob, channel);
-  list.push({
-    id,
-    donor,
-    amount,
-    candidates: candidates.map((c) => c[0]).filter(Boolean),
-    at: new Date().toISOString(),
-  });
-  await blob.setJSON(
-    donationChoiceKey(channel),
-    list.slice(-DONATION_CHOICE_MAX),
-  );
+    const list = await readDonationChoices(blob, channel);
+    list.push({
+      id,
+      donor,
+      amount,
+      candidates: candidates.map((c) => c[0]).filter(Boolean),
+      at: new Date().toISOString(),
+    });
+    await blob.setJSON(
+      donationChoiceKey(channel),
+      list.slice(-DONATION_CHOICE_MAX),
+    );
   });
   return id;
 }
@@ -614,35 +691,50 @@ export async function chooseDonation(
   // 채팅 선택과 관리자 처리가 동시에 와도 한 번만 적립되도록 목록 확인부터 적립까지 잠근다.
   let picked: { id: string; text: string } | undefined;
   const reply = await withStackGuard(blob, channel, async () => {
-  const list = await readDonationChoices(blob, channel);
-  if (!list.some((c) => isChoiceActive(c))) return "선택을 기다리는 후원이 없습니다.";
+    const list = await readDonationChoices(blob, channel);
+    if (!list.some((c) => isChoiceActive(c))) {
+      return "선택을 기다리는 후원이 없습니다.";
+    }
 
-  // 채팅 선택은 10분 안의 대기만 받는다. (지난 것은 관리자 화면에서 처리)
-  const idx = list.findIndex((c) => isChoiceActive(c) && donorMatchKey(c.donor) === user);
-  if (idx < 0) return "후원자 본인만 선택할 수 있습니다.";
+    // 채팅 선택은 10분 안의 대기만 받는다. (지난 것은 관리자 화면에서 처리)
+    const idx = list.findIndex((c) =>
+      isChoiceActive(c) && donorMatchKey(c.donor) === user
+    );
+    if (idx < 0) return "후원자 본인만 선택할 수 있습니다.";
 
-  const choice = list[idx];
-  const piece = choice.candidates.find((c) => c.item === item);
-  if (!piece) {
-    const allowed = [...new Set(choice.candidates.map((c) => c.item))];
-    return `이 후원은 ${allowed.join(" / ")} 중에서 고를 수 있습니다.`;
-  }
+    const choice = list[idx];
+    const piece = choice.candidates.find((c) => c.item === item);
+    if (!piece) {
+      const allowed = [...new Set(choice.candidates.map((c) => c.item))];
+      return `이 후원은 ${allowed.join(" / ")} 중에서 고를 수 있습니다.`;
+    }
 
-  // 적립 전에 대기 목록에서 먼저 빼서 두 번 적립되지 않게 한다.
-  list.splice(idx, 1);
-  await blob.setJSON(donationChoiceKey(channel), list);
+    // 적립 전에 대기 목록에서 먼저 빼서 두 번 적립되지 않게 한다.
+    list.splice(idx, 1);
+    await blob.setJSON(donationChoiceKey(channel), list);
 
-  const changes = await applyDonationPiece(blob, channel, piece.item, piece.count, {
-    source: "toonation",
-    ...(choice.donor ? { actor: choice.donor } : {}),
-  });
-  picked = { id: choice.id, text: `${label(piece.item)} +${piece.count}` };
-  return formatDonationReply(choice.donor, changes) || "변동 없음";
+    const changes = await applyDonationPiece(
+      blob,
+      channel,
+      piece.item,
+      piece.count,
+      {
+        source: "toonation",
+        ...(choice.donor ? { actor: choice.donor } : {}),
+      },
+    );
+    picked = { id: choice.id, text: `${label(piece.item)} +${piece.count}` };
+    return formatDonationReply(choice.donor, changes) || "변동 없음";
   });
   const done = picked as { id: string; text: string } | undefined; // 잠금 안에서 정해진다
   if (done) {
     await Promise.race([
-      resolveNotice(blob, { kind: "choice", channel, id: done.id }, "후원자가 선택", [done.text]),
+      resolveNotice(
+        blob,
+        { kind: "choice", channel, id: done.id },
+        "후원자가 선택",
+        [done.text],
+      ),
       sleep(1500),
     ]);
   }
@@ -676,7 +768,11 @@ export async function listPendingDonations(
       0,
       Math.round((Date.parse(c.at) + DONATION_CHOICE_TTL_MS - now) / 1000),
     ),
-    options: c.candidates.map((p) => ({ item: p.item, label: label(p.item), count: p.count })),
+    options: c.candidates.map((p) => ({
+      item: p.item,
+      label: label(p.item),
+      count: p.count,
+    })),
   })).reverse();
 }
 
@@ -687,28 +783,47 @@ export async function resolvePendingDonation(
   channel: string,
   id: string,
   item: string | null,
-): Promise<{ ok: boolean; message: string; piece?: { item: string; count: number } }> {
+): Promise<
+  { ok: boolean; message: string; piece?: { item: string; count: number } }
+> {
   return await withStackGuard(blob, channel, async () => {
-  const list = await readDonationChoices(blob, channel);
-  const idx = list.findIndex((c) => c.id === id);
-  if (idx < 0) return { ok: false, message: "이미 처리됐거나 찾을 수 없는 후원입니다." };
-  const choice = list[idx];
-  const piece = item ? choice.candidates.find((c) => c.item === item) : null;
-  if (item && !piece) return { ok: false, message: "선택할 수 없는 항목입니다." };
+    const list = await readDonationChoices(blob, channel);
+    const idx = list.findIndex((c) => c.id === id);
+    if (idx < 0) {
+      return { ok: false, message: "이미 처리됐거나 찾을 수 없는 후원입니다." };
+    }
+    const choice = list[idx];
+    const piece = item ? choice.candidates.find((c) => c.item === item) : null;
+    if (item && !piece) {
+      return { ok: false, message: "선택할 수 없는 항목입니다." };
+    }
 
-  list.splice(idx, 1);
-  await blob.setJSON(donationChoiceKey(channel), list);
-  if (!piece) return { ok: true, message: `${choice.donor || "후원자"}님 후원을 적립 없이 목록에서 지웠습니다.` };
+    list.splice(idx, 1);
+    await blob.setJSON(donationChoiceKey(channel), list);
+    if (!piece) {
+      return {
+        ok: true,
+        message: `${
+          choice.donor || "후원자"
+        }님 후원을 적립 없이 목록에서 지웠습니다.`,
+      };
+    }
 
-  const changes = await applyDonationPiece(blob, channel, piece.item, piece.count, {
-    source: "toonation",
-    ...(choice.donor ? { actor: choice.donor } : {}),
-  });
-  return {
-    ok: true,
-    message: formatDonationReply(choice.donor, changes) || "변동 없음",
-    piece: { item: piece.item, count: piece.count },
-  };
+    const changes = await applyDonationPiece(
+      blob,
+      channel,
+      piece.item,
+      piece.count,
+      {
+        source: "toonation",
+        ...(choice.donor ? { actor: choice.donor } : {}),
+      },
+    );
+    return {
+      ok: true,
+      message: formatDonationReply(choice.donor, changes) || "변동 없음",
+      piece: { item: piece.item, count: piece.count },
+    };
   });
 }
 
@@ -745,7 +860,10 @@ export async function listHeldDonations(
     const p = await getJSONOr<DonationPending | null>(blob, key, null);
     if (!p || typeof p !== "object") continue;
     const started = Date.parse(String(p.startedAt ?? ""));
-    if (!p.error && Number.isFinite(started) && now - started < DONATION_INFLIGHT_GRACE_MS) {
+    if (
+      !p.error && Number.isFinite(started) &&
+      now - started < DONATION_INFLIGHT_GRACE_MS
+    ) {
       continue; // 아직 처리 중
     }
     out.push({
@@ -753,7 +871,10 @@ export async function listHeldDonations(
       donor: String(p.donor ?? ""),
       amount: Number(p.amount) || 0,
       at: String(p.startedAt ?? ""),
-      error: String(p.error ?? "처리 도중 멈췄어요. (오류 기록 없음)").slice(0, 300),
+      error: String(p.error ?? "처리 도중 멈췄어요. (오류 기록 없음)").slice(
+        0,
+        300,
+      ),
       changesText: Array.isArray(p.changes) && p.changes.length
         ? formatDonationChanges(p.changes)
         : "",
@@ -776,12 +897,17 @@ export async function resolveHeldDonation(
   return await withStackGuard(blob, channel, async () => {
     const pendingKey = `donation_pending_${channel}_${id}`;
     const p = await getJSONOr<DonationPending | null>(blob, pendingKey, null);
-    if (!p) return { ok: false, message: "이미 처리됐거나 찾을 수 없는 후원입니다." };
+    if (!p) {
+      return { ok: false, message: "이미 처리됐거나 찾을 수 없는 후원입니다." };
+    }
     await markHeldDone(blob, channel, id, p, admin);
-    const who = `${p.donor || "후원자"}님 ${(Number(p.amount) || 0).toLocaleString("ko-KR")}원`;
+    const who = `${p.donor || "후원자"}님 ${
+      (Number(p.amount) || 0).toLocaleString("ko-KR")
+    }원`;
     return {
       ok: true,
-      message: `${who} 후원을 확인 완료로 표시했어요. 같은 후원이 다시 와도 적립하지 않아요.`,
+      message:
+        `${who} 후원을 확인 완료로 표시했어요. 같은 후원이 다시 와도 적립하지 않아요.`,
     };
   });
 }
@@ -820,19 +946,24 @@ export async function creditHeldDonation(
   channel: string,
   id: string,
   admin: string,
-): Promise<{ ok: boolean; message: string; piece?: { item: string; count: number } }> {
+): Promise<
+  { ok: boolean; message: string; piece?: { item: string; count: number } }
+> {
   if (!HELD_ID_RE.test(id)) {
     return { ok: false, message: "처리할 후원을 찾을 수 없습니다." };
   }
   return await withStackGuard(blob, channel, async () => {
     const pendingKey = `donation_pending_${channel}_${id}`;
     const p = await getJSONOr<DonationPending | null>(blob, pendingKey, null);
-    if (!p) return { ok: false, message: "이미 처리됐거나 찾을 수 없는 후원입니다." };
+    if (!p) {
+      return { ok: false, message: "이미 처리됐거나 찾을 수 없는 후원입니다." };
+    }
     const rest = heldRemainder(p);
     if (!rest) {
       return {
         ok: false,
-        message: "남은 몫을 확실히 알 수 없어 적립하지 않았어요. 기록 탭에서 확인해 주세요.",
+        message:
+          "남은 몫을 확실히 알 수 없어 적립하지 않았어요. 기록 탭에서 확인해 주세요.",
       };
     }
     try {
@@ -842,18 +973,28 @@ export async function creditHeldDonation(
       });
     } catch (err) {
       const e = err instanceof DonationPieceError ? err : null;
-      await blob.setJSON(pendingKey, {
-        ...p,
-        changes: [...(p.changes ?? []), ...(e?.changes ?? [])],
-        error: err instanceof Error ? err.message : String(err),
-        ...(e?.uncertain ? { uncertain: true } : {}),
-      } satisfies DonationPending).catch(() => {});
-      return { ok: false, message: `적립하지 못했어요: ${err instanceof Error ? err.message : String(err)}` };
+      await blob.setJSON(
+        pendingKey,
+        {
+          ...p,
+          changes: [...(p.changes ?? []), ...(e?.changes ?? [])],
+          error: err instanceof Error ? err.message : String(err),
+          ...(e?.uncertain ? { uncertain: true } : {}),
+        } satisfies DonationPending,
+      ).catch(() => {});
+      return {
+        ok: false,
+        message: `적립하지 못했어요: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      };
     }
     await markHeldDone(blob, channel, id, p, admin);
     return {
       ok: true,
-      message: `${label(rest.item)} +${rest.count} 적립하고 확인 완료로 표시했어요.`,
+      message: `${
+        label(rest.item)
+      } +${rest.count} 적립하고 확인 완료로 표시했어요.`,
       piece: rest,
     };
   });
@@ -1018,7 +1159,9 @@ async function processDonation(
   // 선점 표시를 지우고 503 으로 답한다. 중계기가 30초 뒤 같은 ID 로 다시 보내면 처음부터 처리한다.
   const busyRetry = async (): Promise<DonationOutcome> => {
     if (pendingKey) await blob.delete(pendingKey).catch(() => {});
-    const cur = await getJSONOr<DonationClaim | null>(blob, fpKey, null).catch(() => null);
+    const cur = await getJSONOr<DonationClaim | null>(blob, fpKey, null).catch(
+      () => null
+    );
     if (cur?.token === token) await blob.delete(fpKey).catch(() => {});
     return {
       status: 503,
@@ -1027,7 +1170,8 @@ async function processDonation(
         retry: true,
         channel,
         amount,
-        error: "다른 처리와 겹쳐서 아직 적립하지 않았어요. 잠시 뒤 다시 보내 주세요.",
+        error:
+          "다른 처리와 겹쳐서 아직 적립하지 않았어요. 잠시 뒤 다시 보내 주세요.",
       },
     };
   };
@@ -1050,21 +1194,25 @@ async function processDonation(
   };
 
   // 공배수 금액은 기존 단가(흡연·금연) 우선, 그다음 후원 메시지로 고른다. (donationCandidates 참고)
+  // 적립 제외 금액(DONATION_EXCLUDED_AMOUNTS)은 후보가 없어서 아래에서 적립하지 않는다.
   const candidates = donationCandidates(amount, donorMessage);
 
   if (!candidates.length) {
     await markSeen();
     await finishClaim();
+    const excluded = DONATION_EXCLUDED_AMOUNTS.has(amount);
     return {
       status: 200,
       body: {
         ok: true,
         matched: false,
+        ...(excluded ? { excluded: true } : {}),
         channel,
         amount,
         stack: await readStack(blob, channel),
-        message:
-          `${amount}원은 ${DONATION_UNITS_TEXT} 중 어느 단가의 배수도 아니라 적립하지 않았습니다.`,
+        message: excluded
+          ? `${amount}원은 적립 제외 금액이라 적립하지 않았습니다.`
+          : `${amount}원은 ${DONATION_UNITS_TEXT} 중 어느 단가의 배수도 아니라 적립하지 않았습니다.`,
       },
     };
   }
@@ -1073,7 +1221,13 @@ async function processDonation(
   if (candidates.length > 1) {
     let choiceId = "";
     try {
-      choiceId = await saveDonationChoice(blob, channel, donor, amount, candidates);
+      choiceId = await saveDonationChoice(
+        blob,
+        channel,
+        donor,
+        amount,
+        candidates,
+      );
     } catch (err) {
       // 스택 잠금을 못 얻어 저장하지 않았으면 아무것도 바뀌지 않았다. 표시를 지우고 다시 보내 달라고 한다.
       if (err instanceof LockBusyError) return await busyRetry();
@@ -1084,9 +1238,13 @@ async function processDonation(
     //   저장됨   : 🔵 소리 없이. 후원자가 10분 안에 채팅으로 고를 수 있어서. 안 고르면 ops.ts 가 소리 내서 답장
     //   저장 실패 : 🔴 버튼 없이. 관리자가 직접 더해야 한다
     const options = candidates
-      .map((split) => split.map((c) => `${label(c.item)} ${c.count}`).join(" + "))
+      .map((split) =>
+        split.map((c) => `${label(c.item)} ${c.count}`).join(" + ")
+      )
       .join("  또는  ");
-    const commands = candidateItems(candidates).map((item) => `\`!스택 선택 ${item}\``).join(" · ");
+    const commands = candidateItems(candidates).map((item) =>
+      `\`!스택 선택 ${item}\``
+    ).join(" · ");
     const after = () =>
       notifyTelegram(
         blob,
@@ -1100,7 +1258,11 @@ async function processDonation(
         },
         // 버튼: 후보 항목으로 바로 적립 / 보류 / 적립 안 함 (저장에 실패했으면 버튼 없음)
         saved
-          ? choiceKeyboard(channel, choiceId, candidates.map((c) => c[0]).filter(Boolean))
+          ? choiceKeyboard(
+            channel,
+            choiceId,
+            candidates.map((c) => c[0]).filter(Boolean),
+          )
           : undefined,
         saved ? { silent: true } : { level: "critical" },
       );
@@ -1159,7 +1321,9 @@ async function processDonation(
       plan: candidates[0],
       // 조각 오류가 아니면(예상 밖 오류) 어디까지 반영됐는지 모른다.
       // 잠금을 못 얻은 조각은 실행하지 않았으므로 확실하다.
-      ...(!busy && (!pieceErr || pieceErr.uncertain) ? { uncertain: true as const } : {}),
+      ...(!busy && (!pieceErr || pieceErr.uncertain)
+        ? { uncertain: true as const }
+        : {}),
     };
     let saved = false;
     if (pendingKey) {
@@ -1171,7 +1335,9 @@ async function processDonation(
       }
     }
     await finishClaim();
-    const heldId = pendingKey ? pendingKey.slice(`donation_pending_${channel}_`.length) : "";
+    const heldId = pendingKey
+      ? pendingKey.slice(`donation_pending_${channel}_`.length)
+      : "";
     const rest = saved ? heldRemainder(pending) : null;
     const changesText = changes.length ? formatDonationChanges(changes) : "";
     // 텔레그램 "후원 적립 실패" (락을 푼 뒤에 보낸다)
@@ -1221,11 +1387,21 @@ async function processDonation(
 
   const after = suspect
     ? () =>
-      sendAlert(blob, `중복 의심 후원 · ${won(amount)}`, {
-        facts: [donor ? `${donor}님` : "", channelTag(channel)],
-        lines: [`몇 초 간격으로 같은 금액·메시지가 두 번 와서 둘 다 적립했어요. (${formatDonationChanges(changes)})`],
-        hint: "투네이션 내역에서 한 번뿐이면 스택 탭에서 차감해 주세요.",
-      }, undefined, { level: "warning" })
+      sendAlert(
+        blob,
+        `중복 의심 후원 · ${won(amount)}`,
+        {
+          facts: [donor ? `${donor}님` : "", channelTag(channel)],
+          lines: [
+            `몇 초 간격으로 같은 금액·메시지가 두 번 와서 둘 다 적립했어요. (${
+              formatDonationChanges(changes)
+            })`,
+          ],
+          hint: "투네이션 내역에서 한 번뿐이면 스택 탭에서 차감해 주세요.",
+        },
+        undefined,
+        { level: "warning" },
+      )
     : undefined;
 
   return {
@@ -1325,9 +1501,14 @@ async function cleanupDonationKeys(
 }
 
 // done 키 { at } · fp 키 { at, doneAt } 에서 마지막 시각. 읽을 수 없으면 null (지우지 않는다).
-async function donationKeyTime(blob: BlobStore, key: string): Promise<number | null> {
+async function donationKeyTime(
+  blob: BlobStore,
+  key: string,
+): Promise<number | null> {
   try {
-    const raw = await blob.getJSON(key) as { at?: unknown; doneAt?: unknown } | null;
+    const raw = await blob.getJSON(key) as
+      | { at?: unknown; doneAt?: unknown }
+      | null;
     const times = [raw?.at, raw?.doneAt]
       .map((v) => Date.parse(String(v ?? "")))
       .filter((t) => Number.isFinite(t));
@@ -1351,17 +1532,31 @@ export async function handleDonationApi(
   // 403 이면 중계기가 후원을 버림(dead) 목록으로 보내지만, 503 이면 키를 넣을 때까지 30초마다 다시 보낸다.
   if (!hasSecret("DONATION_API_SECRET")) {
     await reportProblem(blob, "donation_secret", "후원 적립 멈춤 · 키 없음", {
-      lines: ["Val Town 환경 변수에 DONATION_API_SECRET 이 없어서 후원을 받지 못하고 있어요."],
-      hint: "중계기(toonation-listener)가 보내는 키와 같은 값을 DONATION_API_SECRET 에 넣어 주세요. 그동안의 후원은 중계기가 다시 보내요.",
+      lines: [
+        "Val Town 환경 변수에 DONATION_API_SECRET 이 없어서 후원을 받지 못하고 있어요.",
+      ],
+      hint:
+        "중계기(toonation-listener)가 보내는 키와 같은 값을 DONATION_API_SECRET 에 넣어 주세요. 그동안의 후원은 중계기가 다시 보내요.",
     }).catch(() => {});
-    return jsonResponse({ ok: false, retry: true, error: "DONATION_API_SECRET 이 설정되지 않았습니다." }, 503, { "retry-after": "30" });
+    return jsonResponse(
+      {
+        ok: false,
+        retry: true,
+        error: "DONATION_API_SECRET 이 설정되지 않았습니다.",
+      },
+      503,
+      { "retry-after": "30" },
+    );
   }
   reportResolved(blob, "donation_secret").catch(() => {});
   if (!checkDonationApiKey(req)) return forbiddenResponse();
   // toonation-listener 같은 서버 간 중계는 x-donation-key 헤더 권장. ?key= 는 호환용.
-  const queryKeyWarn: Record<string, string> = usedQueryKey(req, ["x-donation-key", "x-stack-key"])
-    ? { Warning: '299 - "query ?key= is deprecated, use x-donation-key header"' }
-    : {};
+  const queryKeyWarn: Record<string, string> =
+    usedQueryKey(req, ["x-donation-key", "x-stack-key"])
+      ? {
+        Warning: '299 - "query ?key= is deprecated, use x-donation-key header"',
+      }
+      : {};
 
   const body = await readJsonBody(req);
   if (!body) {
@@ -1390,7 +1585,10 @@ export async function handleDonationApi(
   // 점검모드(B): Nightbot 명령만 중단하고 실제 후원 적립은 계속 처리한다.
   // 후원 고유 ID. 운영 중인 toonation-listener 는 이 값을 uid 가 아니라 id 로 보낸다.
   // (투네이션 원본 메시지의 SHA-256 앞 32자) 둘 다 받는다.
-  const donationId = toNfc(String(body.uid ?? body.id ?? "").trim()).slice(0, 100);
+  const donationId = toNfc(String(body.uid ?? body.id ?? "").trim()).slice(
+    0,
+    100,
+  );
   const donor = cleanDonorName(body.name);
   const donorMessage = toNfc(String(body.message ?? body.comment ?? ""))
     .replace(/\s+/g, " ")
@@ -1404,15 +1602,21 @@ export async function handleDonationApi(
   );
 
   // 오늘 받은 후원 집계 (텔레그램 /today). 중복으로 걸러진 것은 세지 않는다.
-  if (outcome.status < 400 && outcome.body.ok !== false && !outcome.body.duplicated) {
-    const kind = outcome.body.matched === true ? "matched" : outcome.body.held ? "pending" : "ignored";
+  if (
+    outcome.status < 400 && outcome.body.ok !== false &&
+    !outcome.body.duplicated
+  ) {
+    const kind = outcome.body.matched === true
+      ? "matched"
+      : outcome.body.held
+      ? "pending"
+      : "ignored";
     await withStackGuard(blob, channel, () =>
       tallyToday(blob, channel, (t) => {
         t.count++;
         t.won += amount;
         t[kind]++;
-      })
-    ).catch(() => {});
+      })).catch(() => {});
   }
 
   // 채널 락을 잡은 채로 Nightbot 전송(최대 약 5초 재시도)을 기다리지 않도록 락 밖에서 보낸다.
