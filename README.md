@@ -1,20 +1,28 @@
-# aguking-stack
+# aguk1ing
 
-나이트봇 연동용 채널별 스택(카운터) 관리 서비스 (val.town 배포)
+이 저장소는 Val Town의 val **`Steven_Jin/Aguking_Stack`** 과 GitHub Actions로 양방향 동기화됩니다.
 
-## 파일 구성
-- `main.ts` — val.town 서버 코드 (API + /admin + /monitor + /history)
-- `main.html` — 독립 실행형 모니터링 페이지 (참고용)
+## 동기화 방식
 
-## 주요 엔드포인트
-- `GET /?ch=채널&q=명령어` — 나이트봇 연동 API (추가/차감/빼기/삭제/초기화)
-- `GET /monitor` — 조회 전용 모니터링 페이지
-- `GET /history` — 기록 전용 모니터링 페이지
-- `GET /admin` — 관리자 페이지 (Basic 인증 필요, 환경변수 ADMIN_USER/ADMIN_PASSWORD 설정 필요)
+| 방향 | 언제 | 워크플로 |
+|---|---|---|
+| GitHub → Val Town | `main`에 push할 때마다 | `deploy-to-val-town.yml` (`vt push`) |
+| Val Town → GitHub | 정해진 주기 + 수동 실행 | `pull-from-val-town.yml` (`vt pull -f`) |
 
-## 나이트봇 명령어 등록 예시
+Val Town에서 가져온 변경사항은 `[vt-sync]`로 시작하는 커밋으로 기록됩니다.
 
- Nightbot
-- !스택 / $(urlfetch https://aguking-stack.val.run/?ch=$(channel)&q=$(querystring)&key=A)
-- Timer / $(urlfetch https://aguking-stack.val.run/?ch=%EC%95%94%EB%B3%B8%EC%9D%B4%EC%88%98%ED%98%81aguking&q=A)
-- !시간 / $(eval var d={"Monday":"월","Tuesday":"화","Wednesday":"수","Thursday":"목요일","Friday":"금","Saturday":"토","Sunday":"일"}; "한국 : $(time Asia/Seoul \"M월 D일\") "+d["$(time Asia/Seoul \"dddd\")"]+" $(time Asia/Seoul \"h:mm A\") | 영국 런던 : $(time Europe/London \"M월 D일\") "+d["$(time Europe/London \"dddd\")"]+" $(time Europe/London \"h:mm A\")")```
+## 수정할 때 주의할 점
+
+- 충돌이 나면 **마지막에 동기화된 쪽이 이깁니다** (병합 없음). 덮어쓰인 내용은 git 기록이나 Val Town 버전 기록에서 복구할 수 있습니다.
+- Val Town 웹 에디터에서 수정했다면, GitHub에서 수정하기 전에 **Actions → Pull from Val Town**을 먼저 실행하세요. 그러지 않으면 다음 push 때 웹에서 수정한 내용이 덮어쓰입니다.
+- 커밋 메시지에 `[vt-sync]`가 들어가면 Val Town으로 배포되지 않습니다.
+
+## 설정값
+
+- **Secrets** `VAL_TOWN_API_KEY`: val.town/settings/api 에서 발급 (val 읽기+쓰기 권한)
+- **Variables** `VAL_URL`: 연결할 val (`핸들/val이름` 형식)
+- **`.vt/state.json`**: 어떤 val·브랜치와 연결됐는지 기록한 파일입니다. 삭제하지 마세요.
+
+## Val Town으로 올라가지 않는 파일
+
+`.vtignore`에 적힌 `.github/`, `.gitignore`, `README.md`는 GitHub에만 있고 Val Town에는 동기화되지 않습니다.
