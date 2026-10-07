@@ -2,19 +2,21 @@ name: Deploy to Val Town
 
 on:
   push:
-    branches:
-      - main
-    paths:
-      - "**"
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: vt-sync
+  cancel-in-progress: false
 
 jobs:
-  deploy:
-    if: github.actor != 'valtown-sync-bot'
+  push-to-val:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
 
     steps:
       - name: 저장소 체크아웃
-        uses: actions/checkout@v6
+        uses: actions/checkout@v5
 
       - name: Deno 설치
         uses: denoland/setup-deno@v2
@@ -23,28 +25,9 @@ jobs:
 
       - name: vt CLI 설치
         run: |
-          deno install --global --force --reload --allow-all \
-            jsr:@valtown/vt
-          echo "$HOME/.deno/bin" >> "$GITHUB_PATH"
-
-      - name: Val Town에서 val 클론
-        env:
-          VAL_TOWN_API_KEY: ${{ secrets.VAL_TOWN_API_KEY }}
-        run: |
-          printf 'y\n' | vt clone \
-            "${{ vars.VAL_URL }}" \
-            valtown-sync
-
-      - name: GitHub 저장소 전체 파일을 Val Town 폴더에 반영
-        run: |
-          rsync -av --delete \
-            --exclude='.git/' \
-            --exclude='.github/' \
-            ./ valtown-sync/
+          deno install -gArf jsr:@valtown/vt@0.1.56
 
       - name: Val Town에 배포
         env:
           VAL_TOWN_API_KEY: ${{ secrets.VAL_TOWN_API_KEY }}
-        working-directory: valtown-sync
-        run: |
-          vt push
+        run: vt push
