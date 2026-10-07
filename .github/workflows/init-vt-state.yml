@@ -1,4 +1,4 @@
-name: Init Val Town state (1회용)
+name: Init Val Town (1회용)
 
 on:
   workflow_dispatch:
@@ -24,28 +24,34 @@ jobs:
       - name: vt CLI 설치
         run: deno install -gArf jsr:@valtown/vt@0.1.56
 
-      - name: val 연결 정보(state.json) 생성
+      - name: val 내려받기 + 파일 목록 확인
         env:
           VAL_TOWN_API_KEY: ${{ secrets.VAL_TOWN_API_KEY }}
           VAL_URL: ${{ vars.VAL_URL }}
         run: |
-          if [ -z "$VAL_URL" ]; then
-            echo "VAL_URL 변수가 비어 있습니다. Settings → Secrets and variables → Actions → Variables 확인"
-            exit 1
-          fi
+          echo "VAL_URL = [$VAL_URL]"
           vt clone "$VAL_URL" "$RUNNER_TEMP/val" --no-editor-files
+          echo "===== 받아온 파일 목록 ====="
+          find "$RUNNER_TEMP/val" -type f -not -path '*/.vt/*' | sed "s|$RUNNER_TEMP/val/||" | sort
+          echo "===== 총 $(find "$RUNNER_TEMP/val" -type f -not -path '*/.vt/*' | wc -l)개 ====="
+
+      - name: 저장소로 복사 (삭제 없음)
+        run: |
+          rsync -a --exclude='.git' --exclude='.github' --exclude='.vt' "$RUNNER_TEMP/val/" ./
           mkdir -p .vt
           cp "$RUNNER_TEMP/val/.vt/state.json" .vt/state.json
-          cat .vt/state.json
 
       - name: 커밋 & 푸시
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
           git add -f .vt/state.json
+          echo "===== 커밋될 변경 ====="
+          git status --short
           if git diff --cached --quiet; then
-            echo "이미 같은 state.json이 있습니다."
+            echo "변경 없음"
           else
-            git commit -m "[vt-sync] init .vt/state.json"
+            git commit -m "[vt-sync] import all files from Val Town"
             git push
           fi
