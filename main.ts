@@ -6,6 +6,7 @@
 //   core.ts           : 관리자 인증 · API key · 응답 · 입력 검사 · 잠금 (모든 서버 파일이 공유)
 //   stack.ts          : 스택 장부 엔진 · History · 점검 모드 · Nightbot 채팅 전송
 //   ui.ts             : 공통 상수·검증, Monitor 화면
+//   monitor_drag.ts   : 방송 화면 배지 끌어 옮기기 · 옮긴 자리 저장 (ui.ts 는 그대로 두고 덧붙임)
 //   admin_ui.ts       : /admin 화면 (탭: 스택 / 기록 / 공지 / Nightbot / 설정)
 //   admin_parts.ts    : 관리자 전용 탭·패널 조각
 //   announce.ts       : 공지 전송·프리셋·예약·전송 로그·방송 시간 알림
@@ -33,6 +34,7 @@ import {
   toNfc,
 } from "./ui.ts";
 import { renderAdminHtml } from "./admin_ui.ts";
+import { handleMonitorPos, withMonitorDrag, withMonitorPos } from "./monitor_drag.ts";
 import {
   AUTO_RESET_KEY,
   BASIC_AUTH_CHALLENGE,
@@ -894,7 +896,10 @@ async function route(req: Request, url: URL, blob: BlobStore): Promise<Response>
       const items = stack
         ? Object.entries(stack).map(([item, count]) => ({ item, count }))
         : null;
-      return htmlResponse(renderMonitorHtml(true, look, items));
+      // 배지 끌어 옮기기 스크립트와 저장된 자리를 같이 넣는다. (monitor_drag.ts)
+      return htmlResponse(
+        await withMonitorDrag(renderMonitorHtml(true, look, items), blob, channel),
+      );
     }
     // 방송 화면 설정 화면은 관리자 저장 버튼이 있어서 iframe 에 넣지 못하게 한다. (방송 화면 자체는 그대로)
     return htmlResponse(renderMonitorHtml(false), 200, NO_FRAME_HEADERS);
@@ -919,7 +924,10 @@ async function route(req: Request, url: URL, blob: BlobStore): Promise<Response>
     const items = stack
       ? Object.entries(stack).map(([item, count]) => ({ item, count }))
       : null;
-    return htmlResponse(renderMonitorHtml(true, look, items, token));
+    // 배지 끌어 옮기기 스크립트와 저장된 자리를 같이 넣는다. 채널 이름 대신 토큰만 넣는다. (monitor_drag.ts)
+    return htmlResponse(
+      await withMonitorDrag(renderMonitorHtml(true, look, items, token), blob, channel, token),
+    );
   }
   if (url.pathname === "/admin/api-usage") {
     return handleApiUsage(req, blob);
@@ -940,6 +948,10 @@ async function route(req: Request, url: URL, blob: BlobStore): Promise<Response>
   }
   if (url.pathname === "/api/monitor-look" || url.pathname === "/admin/monitor-look") {
     return handleMonitorLook(req, url, blob);
+  }
+  // 방송 화면에서 끌어 옮긴 배지 자리 저장 (monitor_drag.ts)
+  if (url.pathname === "/api/monitor-pos") {
+    return handleMonitorPos(req, url, blob);
   }
 
   // 알림용 서비스워커. 반드시 최상위 경로(/sw.js)에서 내려줘야 사이트 전체를 담당한다.
@@ -962,7 +974,8 @@ async function route(req: Request, url: URL, blob: BlobStore): Promise<Response>
   if (url.pathname === "/api/stack") {
     // 방송 화면이 계속 부르는 곳이라, 크론이 멈춰도 여기서 상태를 확인한다. (3분에 한 번, 기다리지 않음)
     if (req.method === "GET") checkHealth(blob).catch(() => {});
-    return handleStackJsonApi(req, url, blob);
+    // 방송 화면(&look=1) 응답에는 끌어 옮긴 배지 자리(pos)도 실어 보낸다. (monitor_drag.ts)
+    return withMonitorPos(req, url, blob, await handleStackJsonApi(req, url, blob));
   }
   if (url.pathname === "/api/donation") {
     const res = await handleDonationApi(req, url, blob);
