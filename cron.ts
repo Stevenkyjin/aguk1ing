@@ -1,0 +1,127 @@
+// 2026.10.04 Ver. 1.3.0
+// cron.ts — 매일 06:00 KST 스택 초기화 (시간 기준, B)
+// Val Town Cron 스케줄은 지금 설정 그대로 두면 된다. (UTC 기준 0 21 * * * = KST 06:00)
+//
+// - main.ts 의 /api/stack 에 trigger:"daily-reset" 으로 초기화를 요청한다.
+//   → History에 "자동초기화(06시)"로 기록된다.
+// - 일시적인 오류(네트워크, 5xx)는 최대 3번까지 다시 시도한다.
+//   서버가 최근 1시간 안의 매일 초기화를 건너뛰므로 재시도해도 두 번 초기화되지 않는다.
+// - 초기화할 채널은 관리자 화면 ⚙️ 설정의 "매일 06시 자동 초기화"로 정한다.
+//   (blob "auto_reset_channels". 한 번도 설정하지 않았으면 기본 채널만)
+// - 초기화에 실패하면 텔레그램으로 알리고(notify.ts), 끝나면 상태 점검(ops.ts checkHealth)도 한 번 한다.
+
+import { readAutoResetChannels } from "./core.ts";
+import { PRIMARY_CHANNEL } from "./shared.ts";
+import { reportProblem, reportResolved } from "./notify.ts";
+import { checkHealth, dailyResetTitle } from "./ops.ts";
+
+const getBlob = async () => (await import("https://esm.town/v/std/blob")).blob;
+
+// 스택 서버 주소. val 이름을 바꾸거나 포크하면 STACK_URL 환경 변수로 맞춘다.
+// (Cloudflare aguking-announce-cron 의 STACK_URL 과 같은 값)
+const STACK_API_URL =
+  ((Deno.env.get("STACK_URL") || "").trim() || "https://aguking-stack.val.run")
+    .replace(/\/+$/, "") + "/api/stack";
+const STACK_API_SECRET = (Deno.env.get("STACK_API_SECRET") || "").trim();
+
+const MAX_ATTEMPTS = 3;
+const REQUEST_TIMEOUT_MS = 15_000;
+const RETRY_DELAY_MS = 5_000;
+
+// 관리자 화면과 같은 규칙(core.ts)으로 읽는다. 읽지 못하면 기본 채널만 초기화한다.
+async function autoResetChannels(): Promise<string[]> {
+  try {
+    const { blob } = await import("https://esm.town/v/std/blob");
+    return await readAutoResetChannels(blob);
+  } catch (err) {
+    console.error("초기화 채널 목록을 읽지 못해 기본 채널만 초기화합니다:", String(err));
+    return [PRIMARY_CHANNEL];
+  }
+}
+
+// 성공하면 true
+async function resetChannel(channel: string): Promise<{ ok: boolean; detail: string }> {
+  let detail = "";
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    try {
+      const res = await fetch(STACK_API_URL, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-stack-key": STACK_API_SECRET,
+        },
+        body: JSON.stringify({
+          channel,
+          action: "초기화",
+          trigger: "daily-reset",
+        }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      const data = await res.json().catch(() => null);
+
+      if (res.ok && data?.ok) {
+        console.log(
+          `[${channel}]`,
+          data.skipped ? "매일 초기화 건너뜀:" : "매일 초기화 성공:",
+          data.message,
+        );
+        return { ok: true, detail: "" };
+      }
+      detail = `HTTP ${res.status} ${data?.error || data?.message || ""}`.trim();
+
+      console.error(
+        `[${channel}] 매일 초기화 실패 (${attempt}/${MAX_ATTEMPTS}):`,
+        res.status,
+        data,
+      );
+      // 인증·요청 오류(4xx)는 다시 시도해도 결과가 같으므로 바로 끝낸다.
+      if (res.status >= 400 && res.status < 500) return { ok: false, detail };
+    } catch (err) {
+      detail = String(err);
+      console.error(
+        `[${channel}] 매일 초기화 요청 오류 (${attempt}/${MAX_ATTEMPTS}):`,
+        String(err),
+      );
+    }
+
+    if (attempt < MAX_ATTEMPTS) {
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+    }
+  }
+  return { ok: false, detail };
+}
+
+export default async function (_interval: Interval) {
+  const blob = await getBlob().catch(() => null);
+  if (!STACK_API_SECRET) {
+    console.error("STACK_API_SECRET이 없어 매일 초기화를 실행할 수 없습니다.");
+    if (blob) {
+      await reportProblem(blob, "daily_reset_secret", "06시 초기화 불가", {
+        lines: ["STACK_API_SECRET 환경 변수가 없어요."],
+        hint: "Val Town 환경 변수에 STACK_API_SECRET 을 다시 넣어 주세요.",
+      });
+    }
+    return;
+  }
+  if (blob) await reportResolved(blob, "daily_reset_secret");
+
+  const channels = await autoResetChannels();
+  if (!channels.length) {
+    console.log("매일 초기화할 채널이 없습니다.");
+    return;
+  }
+  // 채널끼리는 서로 영향이 없으므로 한 채널이 실패해도 나머지는 계속한다.
+  for (const channel of channels) {
+    const r = await resetChannel(channel);
+    if (!blob) continue;
+    const key = "daily_reset:" + channel;
+    if (r.ok) await reportResolved(blob, key);
+    else {
+      await reportProblem(blob, key, dailyResetTitle(channel), {
+        quote: r.detail,
+        hint: "관리 화면 설정 탭의 상태 점검을 확인해 주세요.",
+      });
+    }
+  }
+  if (blob) await checkHealth(blob);
+}

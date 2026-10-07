@@ -1,0 +1,650 @@
+// 2026.10.04 Ver. 1.3.0
+// youtube_mod.ts — YouTube 생방송 채금/숨김 (liveChatBans) + OAuth 연결 관리.
+// main.ts 가 80,000자 제한을 넘지 않도록 분리했다. 패턴은 nightbot_oauth.ts 와 같다.
+//
+//   - OAuth: Google OAuth2 (scope: youtube.force-ssl). 스패너(모더레이터) 계정으로 1회 로그인.
+//     토큰은 blob youtube_oauth_tokens 에 저장 (백업 화이트리스트에 없으므로 자동 제외 = 재연결 필요).
+//   - 차단(/ban): 숨김 + 영구 차단. liveChatMessages.list 로 해당 작성자의 최근 메시지를 찾아
+//     delete (최대 10개)한 뒤 liveChatBans permanent 로 영구 차단한다.
+//   - 채금(/tempchat): POST /youtube/v3/liveChat/bans (할당량 약 50). 채널 소유자/모더레이터 토큰만 가능.
+//     type temporary(기본 300초, 타임아웃) · permanent(영구 채금)
+//   - 닉네임 → 채널ID 변환: liveChatMessages.list 로 최근 채팅을 뒤져 찾는다 (방송 중일 때만).
+//     채널ID(UC...)를 직접 주면 조회 없이 바로 차단 (오차단 없음, 권장).
+//   - liveChatId: 현재 방송의 activeLiveChatId. announce.ts 와 같은 방식
+//     (playlistItems → videos) 으로 찾는다. 방송이 없으면 실행 불가.
+//
+// 환경 변수 (비밀값은 코드에 박지 않는다)
+//   YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET — GCP OAuth 클라이언트 (웹 애플리케이션)
+//   YOUTUBE_REDIRECT_URI — 기본 `${origin}/youtube/callback`
+//   YOUTUBE_CHANNEL_ID — 대상 채널 (announce.ts 와 같은 기본값)
+//   YOUTUBE_API_KEY — liveChatId 찾을 때 fallback용 (없어도 OAuth 토큰으로 조회 가능)
+import {
+  type BlobStore,
+  forbiddenResponse,
+  getAuthenticatedAdminUser,
+  getJSONOr,
+  jsonResponse,
+  listBlobKeys,
+  redirectResponse,
+  sameOrigin,
+  textResponse,
+  unauthorizedResponse,
+  withBlobGuard,
+} from "./core.ts";
+import { actorFact, notifyEvent } from "./notify.ts";
+import { countYouTube } from "./usage.ts";
+
+const YT_TOKEN_KEY = "youtube_oauth_tokens";
+const YT_STATE_PREFIX = "youtube_oauth_state_";
+const YT_STATE_TTL_MS = 10 * 60 * 1000;
+const YT_REFRESH_GUARD_KEY = "youtube_oauth_refresh_guard";
+const YT_STATE_CLEANUP_MAX = 20;
+const YT_FETCH_TIMEOUT_MS = 10_000;
+const YT_BAN_PREFIX = "youtube_ban_"; // banId 저장: youtube_ban_<videoId>_<targetChannelId> → { banId, ... } (해제용, 백업 제외)
+const YT_BAN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const timeout = () => AbortSignal.timeout(YT_FETCH_TIMEOUT_MS);
+
+const YT_SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl";
+const YT_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
+const YT_TOKEN_URL = "https://oauth2.googleapis.com/token";
+const YT_REVOKE_URL = "https://oauth2.googleapis.com/revoke";
+
+type YtTokenResponse = {
+  access_token?: string;
+  refresh_token?: string;
+  token_type?: string;
+  expires_in?: number;
+  scope?: string;
+};
+
+type YtTokenRecord = {
+  accessToken: string;
+  refreshToken: string;
+  tokenType: string;
+  scope: string;
+  expiresAt: number;
+  updatedAt: string;
+  email?: string;
+  // 연결한 계정이 방송 채널(YOUTUBE_CHANNEL_ID) 소유 계정인지 (1.3.0. 경고 표시용)
+  ownsTarget?: boolean;
+};
+
+// youtube.force-ssl 은 연결한 계정의 YouTube 전체(영상·댓글·채널 설정)를 다룰 수 있는 넓은 권한이고,
+// 채금·메시지 삭제 API 에는 이보다 좁은 권한이 없다. 그래서 채널 소유 계정 대신
+// 모더레이터 전용 계정을 연결하도록 연결할 때와 상태 화면에서 알린다.
+const OWNER_WARNING =
+  "방송 채널 소유 계정으로 연결했어요. 이 권한은 계정 전체를 다룰 수 있어서, 채팅 모더레이터 전용 계정으로 다시 연결하는 것을 권장해요.";
+
+type YtState = { createdAt: number; by?: string };
+
+function ytConfig(url: URL): { clientId: string; clientSecret: string; redirectUri: string; channelId: string } {
+  return {
+    clientId: (Deno.env.get("YOUTUBE_CLIENT_ID") || "").trim(),
+    clientSecret: (Deno.env.get("YOUTUBE_CLIENT_SECRET") || "").trim(),
+    redirectUri: (Deno.env.get("YOUTUBE_REDIRECT_URI") || `${url.origin}/youtube/callback`).trim(),
+    channelId: (Deno.env.get("YOUTUBE_CHANNEL_ID") || "").trim() || "UC1LiqB9tfyRge5fZ2-7BTVQ",
+  };
+}
+
+async function readYtRecord(blob: Pick<BlobStore, "getJSON">): Promise<YtTokenRecord | null> {
+  const raw = await getJSONOr<unknown>(blob, YT_TOKEN_KEY, null);
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Partial<YtTokenRecord>;
+  if (!r.accessToken || typeof r.accessToken !== "string") return null;
+  return {
+    accessToken: r.accessToken,
+    refreshToken: typeof r.refreshToken === "string" ? r.refreshToken : "",
+    tokenType: typeof r.tokenType === "string" ? r.tokenType : "Bearer",
+    scope: typeof r.scope === "string" ? r.scope : "",
+    expiresAt: Number.isFinite(Number(r.expiresAt)) ? Number(r.expiresAt) : 0,
+    updatedAt: typeof r.updatedAt === "string" ? r.updatedAt : "",
+    ...(typeof r.email === "string" ? { email: r.email } : {}),
+    ...(r.ownsTarget === true ? { ownsTarget: true } : {}),
+  };
+}
+
+async function requestYtToken(params: Record<string, string>): Promise<YtTokenResponse> {
+  const res = await fetch(YT_TOKEN_URL, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+    body: new URLSearchParams(params).toString(),
+    signal: timeout(),
+  });
+  const text = await res.text();
+  let data: unknown = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+  if (!res.ok || !data || typeof data !== "object") {
+    throw new Error(`YouTube OAuth HTTP ${res.status}: ${text.slice(0, 300)}`);
+  }
+  return data as YtTokenResponse;
+}
+
+async function saveYtTokens(
+  blob: Pick<BlobStore, "setJSON">,
+  token: YtTokenResponse,
+  previous: YtTokenRecord | null,
+): Promise<YtTokenRecord> {
+  const accessToken = typeof token.access_token === "string" ? token.access_token : "";
+  if (!accessToken) throw new Error("Google에서 access token을 받지 못했습니다.");
+  const refreshToken = typeof token.refresh_token === "string" ? token.refresh_token : (previous?.refreshToken || "");
+  const expiresIn = Number(token.expires_in);
+  const record: YtTokenRecord = {
+    accessToken,
+    refreshToken,
+    tokenType: typeof token.token_type === "string" ? token.token_type : "Bearer",
+    scope: typeof token.scope === "string" ? token.scope : (previous?.scope || ""),
+    expiresAt: Date.now() + (Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn * 1000 : 60 * 60 * 1000),
+    updatedAt: new Date().toISOString(),
+    ...(previous?.email ? { email: previous.email } : {}),
+    ...(previous?.ownsTarget ? { ownsTarget: true } : {}),
+  };
+  await blob.setJSON(YT_TOKEN_KEY, record);
+  return record;
+}
+
+async function refreshYtToken(blob: Pick<BlobStore, "getJSON" | "setJSON">, url: URL, record: YtTokenRecord): Promise<YtTokenRecord> {
+  if (!record.refreshToken) throw new Error("YouTube refresh token이 없습니다. 관리 화면에서 다시 연결해주세요.");
+  const cfg = ytConfig(url);
+  if (!cfg.clientId || !cfg.clientSecret) throw new Error("YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET 환경변수가 필요합니다.");
+  const token = await requestYtToken({
+    client_id: cfg.clientId,
+    client_secret: cfg.clientSecret,
+    grant_type: "refresh_token",
+    refresh_token: record.refreshToken,
+  });
+  return await saveYtTokens(blob, token, record);
+}
+
+// 만료 10분 전이면 갱신
+function needsRefresh(r: YtTokenRecord): boolean {
+  return !r.expiresAt || r.expiresAt - Date.now() <= 10 * 60 * 1000;
+}
+
+export async function getYoutubeAccessToken(blob: BlobStore, url: URL, forceRefresh = false): Promise<string> {
+  let record = await readYtRecord(blob);
+  if (!record) throw new Error("YouTube가 연결되어 있지 않습니다. 관리자 화면에서 YouTube 연결을 먼저 해주세요.");
+  if (forceRefresh || needsRefresh(record)) {
+    const stale = record.accessToken;
+    record = await withBlobGuard(blob, YT_REFRESH_GUARD_KEY, async () => {
+      const latest = await readYtRecord(blob);
+      if (!latest) throw new Error("YouTube가 연결되어 있지 않습니다. 관리자 화면에서 YouTube 연결을 먼저 해주세요.");
+      if (latest.accessToken !== stale && !needsRefresh(latest) && !forceRefresh) return latest;
+      if (!forceRefresh && !needsRefresh(latest)) return latest;
+      return await refreshYtToken(blob, url, latest);
+    }, { staleMs: 20_000, attempts: 40, settleMs: 250 });
+  }
+  return record.accessToken;
+}
+
+async function cleanupStates(blob: BlobStore): Promise<void> {
+  let budget = YT_STATE_CLEANUP_MAX;
+  for (const entry of await listBlobKeys(blob, YT_STATE_PREFIX)) {
+    if (budget <= 0) return;
+    const raw = await blob.getJSON(entry.key).catch(() => null) as { createdAt?: unknown } | null;
+    const created = Number(raw?.createdAt);
+    if (Number.isFinite(created) && Date.now() - created < YT_STATE_TTL_MS) continue;
+    await blob.delete(entry.key);
+    budget--;
+  }
+}
+
+export async function handleYoutubeConnect(req: Request, url: URL, blob: BlobStore): Promise<Response> {
+  const adminUser = await getAuthenticatedAdminUser(req);
+  if (!adminUser) return unauthorizedResponse();
+  const cfg = ytConfig(url);
+  if (!cfg.clientId || !cfg.clientSecret) {
+    return textResponse("Val Town 환경변수 YOUTUBE_CLIENT_ID 와 YOUTUBE_CLIENT_SECRET 을 먼저 설정해주세요.", 500);
+  }
+  const state = crypto.randomUUID().replace(/-/g, "");
+  await blob.setJSON(YT_STATE_PREFIX + state, { createdAt: Date.now(), by: adminUser.slice(0, 100) } as YtState);
+  await cleanupStates(blob).catch(() => {});
+  const auth = new URL(YT_AUTH_URL);
+  auth.searchParams.set("response_type", "code");
+  auth.searchParams.set("client_id", cfg.clientId);
+  auth.searchParams.set("redirect_uri", cfg.redirectUri);
+  auth.searchParams.set("scope", YT_SCOPE);
+  auth.searchParams.set("access_type", "offline");
+  auth.searchParams.set("prompt", "consent"); // refresh_token 매번 받기
+  auth.searchParams.set("state", state);
+  return redirectResponse(auth.toString());
+}
+
+export async function handleYoutubeCallback(url: URL, blob: BlobStore): Promise<Response> {
+  const state = (url.searchParams.get("state") || "").trim();
+  const back = new URL("/admin", url.origin);
+  if (!state || !/^[0-9a-f]{32}$/i.test(state)) {
+    back.searchParams.set("youtube", "error");
+    return redirectResponse(back.pathname + back.search);
+  }
+  const key = YT_STATE_PREFIX + state;
+  const pending = await getJSONOr<YtState | null>(blob, key, null);
+  await blob.delete(key);
+  if (!pending || !Number.isFinite(pending.createdAt) || Date.now() - pending.createdAt > YT_STATE_TTL_MS) {
+    back.searchParams.set("youtube", "error");
+    return redirectResponse(back.pathname + back.search);
+  }
+  if (url.searchParams.get("error")) {
+    back.searchParams.set("youtube", url.searchParams.get("error") === "access_denied" ? "denied" : "error");
+    return redirectResponse(back.pathname + back.search);
+  }
+  const code = (url.searchParams.get("code") || "").trim();
+  if (!code) {
+    back.searchParams.set("youtube", "error");
+    return redirectResponse(back.pathname + back.search);
+  }
+  try {
+    const cfg = ytConfig(url);
+    const token = await requestYtToken({
+      client_id: cfg.clientId,
+      client_secret: cfg.clientSecret,
+      grant_type: "authorization_code",
+      redirect_uri: cfg.redirectUri,
+      code,
+    });
+    const rec = await saveYtTokens(blob, token, null);
+    // 연결 계정 이메일 확인 (실패해도 연결은 유지)
+    const extra: Partial<YtTokenRecord> = {};
+    try {
+      const me = await fetch("https://www.googleapis.com/oauth2/v2/userinfo", {
+        headers: { authorization: `Bearer ${rec.accessToken}` }, signal: timeout(),
+      });
+      if (me.ok) {
+        const j = await me.json() as { email?: unknown };
+        if (typeof j.email === "string") extra.email = j.email;
+      }
+    } catch { /* 무시 */ }
+    // 방송 채널 소유 계정인지 (channels.list mine=true, 1단위)
+    try {
+      const mine = await fetch(
+        "https://www.googleapis.com/youtube/v3/channels?" + new URLSearchParams({ part: "id", mine: "true" }),
+        { headers: { authorization: `Bearer ${rec.accessToken}` }, signal: timeout() },
+      );
+      countYouTube(1);
+      if (mine.ok) {
+        const j = await mine.json() as { items?: { id?: unknown }[] };
+        extra.ownsTarget = (j.items ?? []).some((it) => it.id === cfg.channelId);
+      }
+    } catch { /* 무시 */ }
+    if (Object.keys(extra).length) await blob.setJSON(YT_TOKEN_KEY, { ...rec, ...extra });
+    back.searchParams.set("youtube", "connected");
+    await notifyEvent(blob, "admin", "YouTube 연결", {
+      facts: [actorFact("admin", pending.by)],
+      lines: ["채금/숨김 API를 쓸 수 있어요.", extra.ownsTarget ? `⚠️ ${OWNER_WARNING}` : ""],
+    });
+  } catch {
+    back.searchParams.set("youtube", "error");
+  }
+  return redirectResponse(back.pathname + back.search);
+}
+
+export async function handleYoutubeStatus(req: Request, url: URL, blob: BlobStore): Promise<Response> {
+  const adminUser = await getAuthenticatedAdminUser(req);
+  if (!adminUser) return unauthorizedResponse();
+  const cfg = ytConfig(url);
+  const configured = !!(cfg.clientId && cfg.clientSecret);
+  const record = await readYtRecord(blob);
+  return jsonResponse({
+    ok: true, configured,
+    connected: !!record,
+    email: record?.email || "",
+    expiresAt: record?.expiresAt || null,
+    warning: record?.ownsTarget ? OWNER_WARNING : "",
+    redirectUri: cfg.redirectUri,
+    message: !configured
+      ? "YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET 환경변수를 설정해주세요."
+      : !record ? "YouTube가 아직 연결되지 않았습니다." : "YouTube OAuth 연결됨",
+  });
+}
+
+export async function handleYoutubeDisconnect(req: Request, url: URL, blob: BlobStore): Promise<Response> {
+  const adminUser = await getAuthenticatedAdminUser(req);
+  if (!adminUser) return unauthorizedResponse();
+  if (!sameOrigin(req, url)) return forbiddenResponse();
+  const record = await readYtRecord(blob);
+  if (record) {
+    try {
+      await fetch(YT_REVOKE_URL, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ token: record.refreshToken || record.accessToken }).toString(),
+        signal: timeout(),
+      });
+    } catch { /* 로컬 해제는 계속 */ }
+    await blob.delete(YT_TOKEN_KEY);
+    await notifyEvent(blob, "admin", "YouTube 연결 해제", {
+      facts: [actorFact("admin", adminUser)],
+      lines: ["채금/숨김 기능이 멈춰요. 다시 쓰려면 관리 화면에서 연결해 주세요."],
+    });
+  }
+  return jsonResponse({ ok: true, message: "YouTube 연결을 해제했습니다." });
+}
+
+// ── liveChatId 찾기 ───────────────────────────────────────────
+// announce.ts checkYouTube 와 같은 방식: 업로드 목록 → videos 에서 방송 중 영상 → activeLiveChatId.
+export async function getLiveChatId(blob: BlobStore, url: URL): Promise<{ videoId: string; liveChatId: string; title?: string }> {
+  const accessToken = await getYoutubeAccessToken(blob, url);
+  const cfg = ytConfig(url);
+  const uploads = "UU" + cfg.channelId.slice(2);
+  const listRes = await fetch(
+    "https://www.googleapis.com/youtube/v3/playlistItems?" + new URLSearchParams({
+      part: "contentDetails", playlistId: uploads, maxResults: "5",
+    }),
+    { headers: { authorization: `Bearer ${accessToken}` }, signal: timeout() },
+  );
+  countYouTube(1);
+  if (listRes.status === 401) {
+    await getYoutubeAccessToken(blob, url, true);
+    throw new Error("YouTube 토큰을 갱신했습니다. 다시 시도해주세요.");
+  }
+  if (!listRes.ok) throw new Error(`YouTube playlistItems ${listRes.status}`);
+  const list = await listRes.json() as { items?: { contentDetails?: { videoId?: string } }[] };
+  const ids = (list.items ?? []).map((it) => it.contentDetails?.videoId).filter((id): id is string => typeof id === "string");
+  if (!ids.length) throw new Error("방송 중인 영상을 찾지 못했어요. (업로드 목록 비어 있음)");
+  const vRes = await fetch(
+    "https://www.googleapis.com/youtube/v3/videos?" + new URLSearchParams({
+      part: "liveStreamingDetails,snippet", id: ids.join(","),
+    }),
+    { headers: { authorization: `Bearer ${accessToken}` }, signal: timeout() },
+  );
+  countYouTube(1);
+  if (!vRes.ok) throw new Error(`YouTube videos ${vRes.status}`);
+  const data = await vRes.json() as {
+    items?: { id?: string; snippet?: { title?: string; liveBroadcastContent?: string }; liveStreamingDetails?: { activeLiveChatId?: string; actualStartTime?: string; actualEndTime?: string } }[];
+  };
+  for (const v of data.items ?? []) {
+    const d = v.liveStreamingDetails;
+    if (v.id && d?.activeLiveChatId && d?.actualStartTime && !d?.actualEndTime) {
+      return { videoId: v.id, liveChatId: d.activeLiveChatId, title: v.snippet?.title };
+    }
+  }
+  throw new Error("지금 방송 중인 영상이 없어요. 방송 중에만 채금/숨김이 돼요.");
+}
+
+// 닉네임 → 채널ID. UC... 로 시작하면 그대로 둔다.
+// @핸들로 부르면 channels.list(forHandle)로 먼저 정확히 찾는다 (1단위, 방송 여부 무관).
+// 표시 이름과 핸들이 다를 수 있어서 @가 붙으면 여기를 먼저 본다. 못 찾으면 채팅 스캔으로 계속.
+export async function resolveTargetChannelId(
+  blob: BlobStore, url: URL, liveChatId: string, target: string,
+): Promise<{ channelId: string; displayName?: string }> {
+  const t = target.trim();
+  if (/^UC[a-zA-Z0-9_-]{20,}$/.test(t)) return { channelId: t };
+  const accessToken = await getYoutubeAccessToken(blob, url);
+  if (t.startsWith("@") && t.length > 1) {
+    const handle = t.slice(1);
+    const cRes = await fetch(
+      "https://www.googleapis.com/youtube/v3/channels?" + new URLSearchParams({ part: "id,snippet", forHandle: handle }),
+      { headers: { authorization: `Bearer ${accessToken}` }, signal: timeout() },
+    );
+    countYouTube(1); // channels.list 는 1단위
+    if (cRes.status === 401) {
+      await getYoutubeAccessToken(blob, url, true);
+      throw new Error("YouTube 토큰을 갱신했습니다. 다시 시도해주세요.");
+    }
+    if (cRes.ok) {
+      const cData = await cRes.json() as { items?: { id?: string; snippet?: { title?: string } }[] };
+      const found = (cData.items ?? []).find((it) => typeof it.id === "string" && it.id);
+      if (found?.id) {
+        return {
+          channelId: found.id,
+          displayName: typeof found.snippet?.title === "string" ? found.snippet.title : undefined,
+        };
+      }
+    }
+    // 핸들로 못 찾으면 아래 채팅 스캔으로 계속 (에러는 마지막에 한 번만)
+  }
+  // 채팅 작성자 중 표시 이름이 "정확히" 같은 사람만 찾는다. (대소문자·앞의 @ 무시)
+  // 1.2.3 까지는 정확히 같은 사람이 없으면 이름에 입력값이 "들어 있는" 사람이 1명일 때 그 사람을 골랐다.
+  // 짧은 입력이나 오타면 무관한 시청자가 영구 차단될 수 있어서, 이제는 후보만 알려 주고 차단하지 않는다.
+  // 같은 표시 이름을 쓰는 채널이 둘 이상이면 고르지 않는다. (채널 ID 로 다시 하도록)
+  const want = t.replace(/^@/, "").toLowerCase();
+  const exact = new Map<string, string>(); // channelId → 표시 이름
+  const similar = new Map<string, string>();
+  let page = "";
+  for (let i = 0; i < 5; i++) {
+    const u = new URL("https://www.googleapis.com/youtube/v3/liveChat/messages");
+    u.searchParams.set("liveChatId", liveChatId);
+    u.searchParams.set("part", "snippet,authorDetails");
+    u.searchParams.set("maxResults", "500");
+    if (page) u.searchParams.set("pageToken", page);
+    const res = await fetch(u, { headers: { authorization: `Bearer ${accessToken}` }, signal: timeout() });
+    countYouTube(5); // list 는 호출당 5단위
+    if (!res.ok) throw new Error(`YouTube 채팅 조회 ${res.status}`);
+    const data = await res.json() as {
+      nextPageToken?: string;
+      items?: { authorDetails?: { channelId?: string; displayName?: string } }[];
+    };
+    for (const it of data.items ?? []) {
+      const name = it.authorDetails?.displayName || "";
+      const cid = it.authorDetails?.channelId || "";
+      if (!cid) continue;
+      const plain = name.replace(/^@/, "").toLowerCase();
+      if (plain === want) exact.set(cid, name);
+      else if (want && plain.includes(want) && similar.size < 5) similar.set(cid, name);
+    }
+    // 이 페이지까지 정확히 같은 사람을 찾았으면 더 읽지 않는다.
+    if (exact.size) break;
+    page = data.nextPageToken || "";
+    if (!page) break;
+  }
+  if (exact.size === 1) {
+    const [[channelId, displayName]] = [...exact];
+    return { channelId, displayName };
+  }
+  const list = (m: Map<string, string>) => [...m].map(([cid, name]) => `${name}(${cid})`).join(", ");
+  if (exact.size > 1) {
+    throw new Error(`"${target}" 이름을 쓰는 사람이 ${exact.size}명이에요: ${list(exact)}. 채널ID(UC...)로 다시 해 주세요.`);
+  }
+  throw new Error(
+    `채팅에서 "${target}" 와 정확히 같은 이름을 찾지 못했어요.` +
+      (similar.size ? ` 비슷한 이름: ${list(similar)}. 정확한 이름·@핸들·채널ID(UC...)로 다시 해 주세요.` : " 정확한 @핸들 또는 채널ID(UC...)로 시도해주세요."),
+  );
+}
+
+export type BanKind = "timeout" | "permanent";
+
+// 채금 실행. timeout = 일시 (banDurationSeconds, 기본 300초), permanent = 영구.
+export async function banUser(
+  blob: BlobStore, url: URL, target: string, kind: BanKind = "timeout", seconds = 300, reason = "",
+): Promise<{ ok: true; channelId: string; displayName?: string; banId: string; videoId: string }> {
+  const { videoId, liveChatId } = await getLiveChatId(blob, url);
+  const { channelId, displayName } = await resolveTargetChannelId(blob, url, liveChatId, target);
+  const accessToken = await getYoutubeAccessToken(blob, url);
+  const body: Record<string, unknown> = {
+    snippet: {
+      liveChatId,
+      type: kind === "permanent" ? "permanent" : "temporary",
+      bannedUserDetails: { channelId },
+      ...(kind === "permanent" ? {} : { banDurationSeconds: Math.min(Math.max(seconds || 300, 1), 86400) }),
+    },
+  };
+  const res = await fetch("https://www.googleapis.com/youtube/v3/liveChat/bans?part=snippet", {
+    method: "POST",
+    headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+    body: JSON.stringify(body),
+    signal: timeout(),
+  });
+  countYouTube(50); // bans.insert 는 약 50단위
+  const text = await res.text();
+  if (res.status === 401) {
+    await getYoutubeAccessToken(blob, url, true);
+    throw new Error("YouTube 토큰을 갱신했습니다. 다시 시도해주세요.");
+  }
+  if (!res.ok) {
+    if (res.status === 403) throw new Error(`권한 없음 (403): 스패너 계정이 이 방송 모더레이터인지 확인해주세요. ${text.slice(0, 200)}`);
+    if (res.status === 404) throw new Error(`대상을 찾지 못함 (404): 이미 나갔거나 잘못된 ID. ${text.slice(0, 200)}`);
+    throw new Error(`YouTube 채금 실패 ${res.status}: ${text.slice(0, 300)}${reason ? ` (${reason})` : ""}`);
+  }
+  let banId = "";
+  try { banId = (JSON.parse(text) as { id?: unknown }).id as string || ""; } catch { /* 무시 */ }
+  if (banId) {
+    await blob.setJSON(YT_BAN_PREFIX + videoId + "_" + channelId, {
+      banId, kind, seconds, at: new Date().toISOString(), displayName: displayName || "",
+    }).catch(() => {});
+  }
+  return { ok: true, channelId, displayName, banId, videoId };
+}
+
+// 채금 해제 (banId 필요 — banUser 때 저장한 값 사용)
+export async function unbanUser(blob: BlobStore, url: URL, targetChannelIdOrBanId: string): Promise<{ ok: true }> {
+  const accessToken = await getYoutubeAccessToken(blob, url);
+  let banId = targetChannelIdOrBanId.trim();
+  if (/^UC/i.test(banId)) {
+    // 채널ID로 저장된 banId 찾기
+    let found = "";
+    for (const { key } of await listBlobKeys(blob, YT_BAN_PREFIX)) {
+      if (!key.endsWith("_" + banId)) continue;
+      const rec = await blob.getJSON(key).catch(() => null) as { banId?: unknown; at?: unknown } | null;
+      if (typeof rec?.banId === "string" && rec.banId) {
+        const at = Date.parse(String(rec.at || ""));
+        if (!Number.isFinite(at) || Date.now() - at > YT_BAN_TTL_MS) continue;
+        found = rec.banId;
+        break;
+      }
+    }
+    if (!found) throw new Error("저장된 채금 기록을 찾지 못했어요. 영구 채금은 YouTube 스튜디오에서 해제해주세요.");
+    banId = found;
+  }
+  const res = await fetch("https://www.googleapis.com/youtube/v3/liveChat/bans?" + new URLSearchParams({ id: banId }), {
+    method: "DELETE",
+    headers: { authorization: `Bearer ${accessToken}` },
+    signal: timeout(),
+  });
+  countYouTube(50);
+  if (!res.ok && res.status !== 204) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`YouTube 채금 해제 실패 ${res.status}: ${text.slice(0, 300)}`);
+  }
+  return { ok: true };
+}
+
+// 특정 메시지 1개 삭제 (숨김). messageId = liveChatMessages.list authorDetails 아님, message id 필요.
+export async function deleteChatMessage(blob: BlobStore, url: URL, messageId: string): Promise<{ ok: true }> {
+  const accessToken = await getYoutubeAccessToken(blob, url);
+  const res = await fetch("https://www.googleapis.com/youtube/v3/liveChat/messages?" + new URLSearchParams({ id: messageId.trim() }), {
+    method: "DELETE",
+    headers: { authorization: `Bearer ${accessToken}` },
+    signal: timeout(),
+  });
+  countYouTube(50);
+  if (!res.ok && res.status !== 204) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`YouTube 메시지 삭제 실패 ${res.status}: ${text.slice(0, 300)}`);
+  }
+  return { ok: true };
+}
+
+// ── 관리자 API ────────────────────────────────────────────────
+// POST /admin/youtube-ban { target, kind: "timeout"|"permanent", seconds? }
+// POST /admin/youtube-unban { target }
+export async function handleYoutubeBan(req: Request, url: URL, blob: BlobStore): Promise<Response> {
+  const adminUser = await getAuthenticatedAdminUser(req);
+  if (!adminUser) return unauthorizedResponse();
+  if (!sameOrigin(req, url)) return forbiddenResponse();
+  let body: { target?: unknown; kind?: unknown; seconds?: unknown } = {};
+  try { body = await req.json() as typeof body; } catch { return jsonResponse({ ok: false, error: "JSON body 필요" }, 400); }
+  const target = String(body.target || "").trim();
+  if (!target) return jsonResponse({ ok: false, error: "target (닉네임 또는 채널ID) 필요" }, 400);
+  const kind: BanKind = body.kind === "permanent" ? "permanent" : "timeout";
+  const seconds = Math.min(Math.max(Number(body.seconds) || 300, 1), 86400);
+  try {
+    const r = await banUser(blob, url, target, kind, seconds, `by ${adminUser}`);
+    await notifyEvent(blob, "admin", kind === "permanent" ? "YouTube 영구 채금" : "YouTube 타임아웃", {
+      facts: [actorFact("admin", adminUser)],
+      lines: [`${r.displayName || target} (${r.channelId})`, kind === "permanent" ? "영구" : `${seconds}초`],
+    });
+    return jsonResponse({ ok: true, channelId: r.channelId, displayName: r.displayName, banId: r.banId, videoId: r.videoId });
+  } catch (err) {
+    return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
+  }
+}
+
+export async function handleYoutubeUnban(req: Request, url: URL, blob: BlobStore): Promise<Response> {
+  const adminUser = await getAuthenticatedAdminUser(req);
+  if (!adminUser) return unauthorizedResponse();
+  if (!sameOrigin(req, url)) return forbiddenResponse();
+  let body: { target?: unknown } = {};
+  try { body = await req.json() as typeof body; } catch { return jsonResponse({ ok: false, error: "JSON body 필요" }, 400); }
+  const target = String(body.target || "").trim();
+  if (!target) return jsonResponse({ ok: false, error: "target (채널ID 또는 banId) 필요" }, 400);
+  try {
+    await unbanUser(blob, url, target);
+    await notifyEvent(blob, "admin", "YouTube 채금 해제", {
+      facts: [actorFact("admin", adminUser)], lines: [target],
+    });
+    return jsonResponse({ ok: true });
+  } catch (err) {
+    return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
+  }
+}
+
+// 숨김(/ban): 해당 작성자의 최근 메시지를 삭제한다 (최대 HIDE_DELETE_MAX개). 밴은 하지 않는다.
+//_MESSAGES.list 1회당 5단위, 메시지 삭제 1개당 약 50단위.
+const HIDE_DELETE_MAX = 10;
+export async function hideUser(
+  blob: BlobStore, url: URL, target: string,
+): Promise<{ channelId: string; displayName?: string; deleted: number }> {
+  const { liveChatId } = await getLiveChatId(blob, url);
+  const { channelId, displayName } = await resolveTargetChannelId(blob, url, liveChatId, target);
+  const accessToken = await getYoutubeAccessToken(blob, url);
+  const ids: string[] = [];
+  let page = "";
+  for (let i = 0; i < 5 && ids.length < HIDE_DELETE_MAX; i++) {
+    const u = new URL("https://www.googleapis.com/youtube/v3/liveChat/messages");
+    u.searchParams.set("liveChatId", liveChatId);
+    u.searchParams.set("part", "snippet,authorDetails");
+    u.searchParams.set("maxResults", "500");
+    if (page) u.searchParams.set("pageToken", page);
+    const res = await fetch(u, { headers: { authorization: `Bearer ${accessToken}` }, signal: timeout() });
+    countYouTube(5);
+    if (res.status === 401) {
+      await getYoutubeAccessToken(blob, url, true);
+      throw new Error("YouTube 토큰을 갱신했습니다. 다시 시도해주세요.");
+    }
+    if (!res.ok) throw new Error(`YouTube 채팅 조회 ${res.status}`);
+    const data = await res.json() as {
+      nextPageToken?: string;
+      items?: { id?: string; authorDetails?: { channelId?: string } }[];
+    };
+    for (const it of data.items ?? []) {
+      if (it.authorDetails?.channelId === channelId && typeof it.id === "string" && it.id) {
+        ids.push(it.id);
+        if (ids.length >= HIDE_DELETE_MAX) break;
+      }
+    }
+    page = data.nextPageToken || "";
+    if (!page) break;
+  }
+  let deleted = 0;
+  for (const id of ids) {
+    const res = await fetch("https://www.googleapis.com/youtube/v3/liveChat/messages?" + new URLSearchParams({ id }), {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${accessToken}` },
+      signal: timeout(),
+    });
+    countYouTube(50);
+    if (res.ok || res.status === 204) deleted++;
+  }
+  return { channelId, displayName, deleted };
+}
+
+// ── 텔레그램 /tempchat /unban 파싱 ─────────────────────────────
+//   /tempchat 닉네임 [초]   → 타임아웃 (기본 300초)
+//   /tempchat 영구 닉네임   → 영구 채금
+//   /tempchat UC... [초]    → 채널ID 직접 (권장, 오차단 없음)
+//   /ban 닉네임             → 차단 (메시지 숨김 + 영구 차단)
+//   /unban UC... | banId    → 해제
+export function parseTimeoutArgs(args: string): { target: string; kind: BanKind; seconds: number } | { error: string } {
+  const parts = args.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return { error: "사용법: /tempchat 닉네임 [초] · /tempchat 영구 닉네임 · /tempchat UC... [초]" };
+  let kind: BanKind = "timeout";
+  let rest = parts;
+  if (parts[0] === "영구" || parts[0].toLowerCase() === "permanent") {
+    kind = "permanent";
+    rest = parts.slice(1);
+    if (!rest.length) return { error: "사용법: /tempchat 영구 닉네임" };
+  }
+  const target = rest[0];
+  const seconds = rest[1] ? Number(rest[1]) : 300;
+  if (rest[1] && (!Number.isFinite(seconds) || seconds < 1)) return { error: "초는 1 이상 숫자로 적어주세요. 예) /tempchat 홍길동 600" };
+  return { target, kind, seconds: Math.min(seconds || 300, 86400) };
+}

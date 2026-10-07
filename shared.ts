@@ -1,0 +1,105 @@
+// 2026.10.04 Ver. 1.3.0
+// shared.ts — 서버 파일 모두가 같이 쓰는 상수와 입력 검사. (화면 코드 없음)
+// core.ts 가 화면 파일(ui.ts)을 불러오지 않도록 ui.ts 에서 떼어 냈다.
+// ui.ts 는 예전 import 가 깨지지 않게 여기 것을 그대로 다시 내보낸다.
+// 이 파일은 다른 서버 파일을 import 하지 않는다.
+
+export const EMOJI_MAP: Record<string, string> = {
+  "금연": "🚭",
+  "흡연": "🚬",
+  "먹어": "🍚",
+  "먹지마": "🚫",
+  "짠": "🍻",
+  "오늘의 재미": "🤣",
+  "무서움 지수": "👻",
+  "문어": "🐙",
+  "꽃게": "🦀",
+  "소라": "🐚",
+};
+
+// 기본 채널. PRIMARY_CHANNEL 환경 변수로 바꿀 수 있다. (없으면 기존 값)
+// 저장된 장부·주소의 채널 이름과 맞아야 하므로, 바꾸면 기존 데이터와는 다른 채널이 된다.
+// 기본값은 여기 한 곳에만 둔다. (ui.ts · announce.ts · excel.ts 가 모두 이 값을 쓴다)
+export const PRIMARY_CHANNEL =
+  (Deno.env.get("PRIMARY_CHANNEL") || "").trim() || "암본이수혁aguking";
+
+// 스택(메인) · 엑셀 서버 주소. Nightbot 타이머 메시지가 어느 봇을 부르는지 가릴 때 쓴다. (timers.ts)
+export const STACK_ORIGIN = originOf(Deno.env.get("STACK_URL"), "https://aguking-stack.val.run");
+export const EXCEL_ORIGIN = "https://aguking-excel.val.run";
+
+// Object.prototype 에 있는 이름 (constructor · toString · __proto__ …).
+// 일반 객체에서 이 이름으로 꺼내면 저장한 적 없는 함수·객체가 나온다.
+// 1.2.3 까지는 채널 이름이 "constructor" 이면 채널 key 검사가 그 함수를 key 로 착각해서 통과했다.
+// 그래서 채널·항목 이름으로 쓰지 못하게 막고, 사용자 값으로 객체를 꺼낼 때는 ownValue() 를 쓴다.
+const RESERVED_NAMES: ReadonlySet<string> = new Set([
+  ...Object.getOwnPropertyNames(Object.prototype),
+  "prototype",
+]);
+
+export function isReservedName(name: string): boolean {
+  return RESERVED_NAMES.has(name);
+}
+
+// 객체에 "직접" 들어 있는 값만 꺼낸다. (프로토타입에서 물려받은 함수·객체는 undefined)
+export function ownValue<T>(
+  obj: Record<string, T> | null | undefined,
+  key: string,
+): T | undefined {
+  return obj && Object.hasOwn(obj, key) ? obj[key] : undefined;
+}
+
+// 기본 이모지가 있는 항목인지 ("toString" 같은 이름에 속지 않게 hasOwn 으로)
+export function hasEmoji(item: string): boolean {
+  return Object.hasOwn(EMOJI_MAP, item);
+}
+
+export function label(item: string): string {
+  const emoji = ownValue(EMOJI_MAP, item);
+  return emoji ? `${emoji} ${item}` : item;
+}
+
+const MAX_CHANNEL_LENGTH = 100;
+const MAX_ITEM_LENGTH = 100;
+
+export function toNfc(value: string): string {
+  try {
+    return String(value ?? "").normalize("NFC");
+  } catch {
+    return String(value ?? "");
+  }
+}
+
+export function normalizeChannel(channel: string): string {
+  const trimmed = toNfc(String(channel ?? "").trim());
+  return trimmed === "암본이수혁 aguking" ? PRIMARY_CHANNEL : trimmed;
+}
+
+export function isSafeChannelName(channel: string): boolean {
+  return (
+    typeof channel === "string" &&
+    channel.length > 0 &&
+    channel.length <= MAX_CHANNEL_LENGTH &&
+    // deno-lint-ignore no-control-regex
+    !/[\x00-\x1F\x7F]/.test(channel) &&
+    !isReservedName(channel)
+  );
+}
+
+export function isSafeItemName(item: string): boolean {
+  return (
+    typeof item === "string" &&
+    item.length > 0 &&
+    item.length <= MAX_ITEM_LENGTH &&
+    // deno-lint-ignore no-control-regex
+    !/[\x00-\x1F\x7F]/.test(item) &&
+    !isReservedName(item)
+  );
+}
+
+function originOf(raw: string | undefined, fallback: string): string {
+  try {
+    return new URL((raw || "").trim() || fallback).origin;
+  } catch {
+    return fallback;
+  }
+}

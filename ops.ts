@@ -1,0 +1,921 @@
+// 2026.10.04 Ver. 1.3.0
+// ops.ts — 운영 도구: 백업·복원, 상태 점검, 선택 대기 후원 처리.
+// main.ts 가 80,000자 제한을 넘지 않도록 분리했다. 공통 도구는 core.ts 에서 바로 가져온다.
+//
+//   GET  /admin/backup                → 백업 파일(JSON) 내려받기
+//   POST /admin/restore               → 백업 파일로 되돌리기 (덮어쓰기)
+//   GET  /admin/ops-status            → 상태 점검 (06시 초기화·크론·후원 수신·엑셀 자동 타이머)
+//   GET  /admin/donation-choices?ch=  → 선택 대기 후원 목록 + 처리가 멈춘 후원(held)
+//   POST /admin/donation-choices { channel, id, item | null } → 고른 항목으로 적립하거나 지우기
+//   POST /admin/donation-choices { channel, held }           → 멈춘 후원을 확인 완료로 표시
+//   resolveTelegramButton()           → 텔레그램 알림 버튼으로 위 두 가지를 처리 (notify.ts 웹훅이 부른다)
+//   telegramStatusBody()              → 텔레그램 /status 답장 내용 (notify.ts 웹훅이 부른다)
+//   관리 화면에서 처리하면 텔레그램 알림의 버튼도 지우고 답장으로 알린다. (notify.ts resolveNotice)
+//
+// 백업 범위 (중요)
+//   Val Town blob 저장소는 val(프로젝트)마다 따로가 아니라 계정 전체가 함께 쓴다.
+//   그래서 "전체 키"를 백업·복원하면 같은 계정의 다른 프로젝트 데이터까지 담기고,
+//   복원할 때 그 데이터를 지워버린다. 이 프로젝트가 쓰는 키만 BACKUP_KEYS / BACKUP_PREFIXES 로 다룬다.
+//   새 blob 키를 추가하면 백업에 넣을지 여기서 정해야 한다.
+import {
+  creditHeldDonation,
+  listHeldDonations,
+  listPendingDonations,
+  resolveHeldDonation,
+  resolvePendingDonation,
+} from "./donation.ts";
+import {
+  AUTH_FAIL_KEY,
+  AUTO_RESET_KEY,
+  type BlobStore,
+  CHANNEL_KEYS_KEY,
+  forbiddenResponse,
+  getAuthenticatedAdminUser,
+  getValidatedChannel,
+  isLockMark,
+  jsonResponse,
+  legacyAdminAccounts,
+  secretProblems,
+  lastResetBoundary,
+  listBlobKeys,
+  readAuthFailures,
+  readAutoResetChannels,
+  readChannelKeys,
+  readJsonBody,
+  sameOrigin,
+  unauthorizedResponse,
+  withBlobGuard,
+} from "./core.ts";
+import { LEGACY_STACK_GUARD_PREFIX, MAINTENANCE_KEY } from "./stack.ts";
+import {
+  actorFact,
+  channelTag,
+  choiceKeyboard,
+  choiceRows,
+  clearProblem,
+  heldKeyboard,
+  heldRows,
+  notifyEvent,
+  notifyTelegram,
+  reportProblem,
+  reportResolved,
+  resolveNotice,
+  sendAlert,
+  type TgAction,
+  type TgBody,
+  type TgOutcome,
+  telegramReady,
+  won,
+} from "./notify.ts";
+import { label } from "./shared.ts";
+import { apiUsage, dailyRunLimit, readRuns } from "./usage.ts";
+
+// ── 상태 기록 ─────────────────────────────────────────────────
+// 문제가 생겨도 조용히 멈추는 작업들의 "마지막 정상 작동 시각"을 남긴다.
+
+const OPS_RUN_DUE_KEY = "ops_last_run_due";
+const OPS_DAILY_RESET_KEY = "ops_daily_reset"; // { 채널: { at, ok, message } }
+const OPS_DONATION_KEY = "ops_last_donation";
+
+export async function recordRunDue(blob: BlobStore): Promise<void> {
+  await blob.setJSON(OPS_RUN_DUE_KEY, { at: new Date().toISOString() });
+}
+
+export async function recordDailyReset(
+  blob: BlobStore,
+  channel: string,
+  ok: boolean,
+  message: string,
+): Promise<void> {
+  const raw = await blob.getJSON(OPS_DAILY_RESET_KEY).catch(() => null);
+  const map = raw && typeof raw === "object" && !Array.isArray(raw)
+    ? raw as Record<string, unknown>
+    : {};
+  map[channel] = { at: new Date().toISOString(), ok, message: message.slice(0, 200) };
+  await blob.setJSON(OPS_DAILY_RESET_KEY, map);
+}
+
+export async function recordDonation(
+  blob: BlobStore,
+  status: number,
+  body: Record<string, unknown> | null,
+): Promise<void> {
+  await blob.setJSON(OPS_DONATION_KEY, {
+    at: new Date().toISOString(),
+    status,
+    ok: status < 400 && body?.ok !== false,
+    message: String(body?.message ?? body?.error ?? "").slice(0, 200),
+  });
+}
+
+async function opsStatus(blob: BlobStore) {
+  const now = Date.now();
+  const age = (iso: unknown) => {
+    const t = Date.parse(String(iso ?? ""));
+    return Number.isFinite(t) ? Math.round((now - t) / 1000) : null;
+  };
+  const get = (k: string) => blob.getJSON(k).catch(() => null);
+  const [runDue, resets, donation, autoReset, timerCfg, timerState] = await Promise.all([
+    get(OPS_RUN_DUE_KEY) as Promise<{ at?: string } | null>,
+    get(OPS_DAILY_RESET_KEY) as Promise<Record<string, { at?: string; ok?: boolean; message?: string }> | null>,
+    get(OPS_DONATION_KEY) as Promise<Record<string, unknown> | null>,
+    readAutoResetChannels(blob),
+    get("excel_timer_auto") as Promise<{ timerId?: string; channel?: string } | null>,
+    get("excel_timer_state") as Promise<Record<string, unknown> | null>,
+  ]);
+
+  const runDueAge = age(runDue?.at);
+  const boundary = lastResetBoundary(now);
+  const graceOver = now - boundary > 10 * 60_000; // 06:10 이후에도 기록이 없으면 문제
+  const daily = autoReset.map((channel) => {
+    const r = resets?.[channel];
+    const t = Date.parse(String(r?.at ?? ""));
+    const doneToday = Number.isFinite(t) && t >= boundary - 5 * 60_000;
+    return {
+      channel,
+      at: r?.at ?? null,
+      // 아직 한 번도 기록이 없으면(기능을 올린 직후) 문제로 보지 않는다.
+      ok: !r || (doneToday ? r.ok !== false : !graceOver),
+      waiting: !doneToday && !graceOver,
+      noRecord: !r,
+      message: r?.message ?? "",
+    };
+  });
+
+  return {
+    now: new Date(now).toISOString(),
+    runDue: {
+      at: runDue?.at ?? null,
+      ageSec: runDueAge,
+      // Cloudflare 크론은 1분마다 온다. 5분 넘게 소식이 없으면 멈춘 것으로 본다.
+      ok: runDueAge !== null && runDueAge < 300,
+    },
+    dailyReset: daily,
+    donation: donation ? { ...donation, ageSec: age(donation.at) } : null,
+    excelTimer: timerCfg?.timerId
+      ? { channel: timerCfg.channel, state: timerState }
+      : null,
+    runs: { count: await readRuns(blob), limit: dailyRunLimit() },
+  };
+}
+
+// ── 텔레그램 상태 알림 ─────────────────────────────────────────
+// 1분 크론(run-due), 방송 화면·Nightbot 요청, 06시 크론이 부른다. 3분에 한 번만 실제로 확인한다.
+// 크론이 멈추면 크론으로는 알 수 없으니, 방송 중에 계속 오는 방송 화면 요청으로도 확인한다.
+// Val Town 이 워커를 새로 띄울 때마다 바로 점검하지 않도록, 마지막 점검 시각을 저장소에도 남겨 함께 본다.
+let lastHealthAt = 0;
+const HEALTH_AT_KEY = "ops_health_checked_at";
+export async function checkHealth(blob: BlobStore): Promise<void> {
+  const every = Number(Deno.env.get("HEALTH_CHECK_MS")) || 3 * 60_000; // 시험할 때만 줄여 쓴다
+  if (!telegramReady() || Date.now() - lastHealthAt < every) return;
+  lastHealthAt = Date.now();
+  const shared = await blob.getJSON(HEALTH_AT_KEY).catch(() => null) as { at?: number } | null;
+  if (shared?.at && Date.now() - shared.at < every) {
+    lastHealthAt = shared.at; // 다른 워커가 방금 점검했다
+    return;
+  }
+  await blob.setJSON(HEALTH_AT_KEY, { at: Date.now() }).catch(() => {});
+  try {
+    const s = await opsStatus(blob);
+    if (s.runDue.at) {
+      if (s.runDue.ok) await reportResolved(blob, "cron");
+      else {
+        await reportProblem(blob, "cron", "Cloudflare 크론 중단", {
+          facts: [`마지막 실행 ${Math.round((s.runDue.ageSec ?? 0) / 60)}분 전`],
+          lines: ["예약 공지와 엑셀 자동 타이머가 멈춰 있어요."],
+          hint: "Cloudflare Worker가 켜져 있는지 확인해 주세요.",
+        });
+      }
+    }
+    for (const r of s.dailyReset) {
+      const key = "daily_reset:" + r.channel;
+      if (!r.ok) {
+        await reportProblem(blob, key, dailyResetTitle(r.channel), {
+          ...(r.message ? { quote: r.message } : { lines: ["오늘 06시 초기화 기록이 없어요."] }),
+          hint: "관리 화면 설정 탭의 상태 점검을 확인해 주세요.",
+        });
+      } else if (!r.waiting && !r.noRecord) {
+        await reportResolved(blob, key);
+      }
+    }
+    await checkAuthFailures(blob);
+    await checkSecurityConfig(blob);
+    await notifyExpiredChoices(blob);
+    await notifyStuckDonations(blob);
+    await checkQuotas(blob);
+  } catch (err) {
+    console.error("상태 알림 확인 오류:", String(err));
+  }
+}
+
+// 06시 초기화 알림 제목. 기본 채널이면 채널 이름을 적지 않는다. (cron.ts 도 같은 제목을 쓴다)
+export function dailyResetTitle(channel: string): string {
+  const tag = channelTag(channel);
+  return `06시 초기화 실패${tag ? ` · ${tag}` : ""}`;
+}
+
+// 관리자 로그인 실패가 15분 안에 여러 번이면 알린다. (core.ts 가 센다. 막지는 않는다)
+// 실패가 줄어 기준 아래로 내려가면 "해결됐어요"로 바뀐다.
+const AUTH_FAIL_ALERT_COUNT = 10;
+async function checkAuthFailures(blob: BlobStore): Promise<void> {
+  const f = readAuthFailures(await blob.getJSON(AUTH_FAIL_KEY).catch(() => null));
+  if (f.count >= AUTH_FAIL_ALERT_COUNT) {
+    await reportProblem(blob, "admin_login", "관리자 로그인 실패 급증", {
+      facts: ["최근 15분", `${f.count}회`],
+      hint: "본인이 아니라면 ADMIN_ACCOUNTS 비밀번호를 바꿔 주세요.",
+    }, { level: "warning" });
+  } else {
+    await reportResolved(blob, "admin_login");
+  }
+}
+
+// 보안 설정 점검 (1.3.0). 각 키가 따로 있는지, 관리자 비밀번호가 pbkdf2 형식인지.
+//   - 필수 키가 없으면 그 기능이 인증 실패로 멈춘다. (예전처럼 STACK_API_SECRET 으로 대신하지 않는다)
+//   - 공용 키와 값이 같으면 나눠 둔 의미가 없다. (하나가 새면 다 열린다)
+//   - pbkdf2 가 아닌 관리자 계정은 로그인할 수 없다.
+async function checkSecurityConfig(blob: BlobStore): Promise<void> {
+  const { missing, reused } = secretProblems();
+  if (missing.length) {
+    await reportProblem(blob, "secrets_missing", "환경 변수 없음", {
+      facts: missing,
+      lines: ["1.3.0 부터 키가 없으면 공용 STACK_API_SECRET 으로 대신하지 않아서, 그 기능이 멈춰요."],
+      hint: "Val Town 환경 변수에 각자 다른 값으로 넣어 주세요. (README 환경 변수)",
+    });
+  } else {
+    await reportResolved(blob, "secrets_missing");
+  }
+  if (reused.length) {
+    await reportProblem(blob, "secrets_reused", "키가 공용 키와 같음", {
+      facts: reused,
+      lines: ["STACK_API_SECRET 과 같은 값이라, 하나가 새면 06시 초기화·후원·공지가 모두 열려요."],
+      hint: "각 키를 서로 다른 값으로 바꾸고, 그 키를 쓰는 곳(중계기·CF 워커·Nightbot)도 함께 바꿔 주세요.",
+    }, { level: "warning" });
+  } else {
+    await reportResolved(blob, "secrets_reused");
+  }
+  const legacy = legacyAdminAccounts();
+  if (legacy.length) {
+    await reportProblem(blob, "admin_legacy_password", "관리자 비밀번호 형식이 예전 것", {
+      facts: legacy,
+      lines: ["sha256$ · 평문 비밀번호는 1.3.0 부터 로그인되지 않아요."],
+      hint: "README \"관리자 비밀번호\"대로 pbkdf2$ 값을 만들어 ADMIN_ACCOUNTS 를 바꿔 주세요.",
+    }, { level: "warning" });
+  } else {
+    await reportResolved(blob, "admin_legacy_password");
+  }
+}
+
+// 하루 한도(Val Town · Cloudflare Workers · YouTube): 70% · 90% 를 넘으면 한 번씩 알리고, 다음 날 줄어들면 해결로 바꾼다.
+// 당장 고칠 수 없는 문제라 다시 알리지 않는다. (remind:false)
+// 90% 가 되면 70% 알림은 조용히 정리한다. (해결 알림이 두 번 오지 않게)
+// (Val Town 키 이름 runs_70 · runs_90 은 예전 버전과 이어지도록 그대로 둔다)
+const QUOTAS = {
+  valtown: {
+    key: "runs",
+    title: "Val Town 실행 한도",
+    short: "Val Town",
+    unit: "회",
+    effect: "넘으면 방송 화면·명령어·후원 적립이 멈춰요.",
+    fix: "새로고침 간격을 늘리고, 방송이 끝나면 방송 프로그램을 꺼 주세요.",
+  },
+  cloudflare: {
+    key: "cf",
+    title: "Cloudflare 요청 한도",
+    short: "Cloudflare",
+    unit: "회",
+    effect: "넘으면 1분 크론(예약 공지·엑셀 자동 타이머)이 멈춰요.",
+    fix: "Cloudflare 대시보드에서 요청이 많은 Worker를 확인해 주세요.",
+  },
+  youtube: {
+    key: "yt",
+    title: "YouTube API 할당량",
+    short: "YouTube",
+    unit: "단위",
+    effect: "넘으면 방송 시간 알림이 멈춰요.",
+    fix: "같은 API 키를 다른 곳에서도 쓰는지 확인해 주세요.",
+  },
+} as const;
+async function checkQuotas(blob: BlobStore): Promise<void> {
+  const usage = await apiUsage(blob);
+  for (const name of Object.keys(QUOTAS) as (keyof typeof QUOTAS)[]) {
+    const q = QUOTAS[name], u = usage[name];
+    if (u.enabled === false || !u.limit) continue;
+    const pct = Math.floor((u.used / u.limit) * 100);
+    const detail: TgBody = {
+      facts: [
+        `${u.used.toLocaleString("ko-KR")} / ${u.limit.toLocaleString("ko-KR")}${q.unit}`,
+        u.source === "api" ? "" : "추정",
+        `${u.reset} 초기화`,
+      ],
+      lines: [q.effect],
+      hint: q.fix,
+    };
+    if (pct >= 90) {
+      await reportProblem(blob, `${q.key}_90`, `${q.title} 90%`, detail, { remind: false });
+      await clearProblem(blob, `${q.key}_70`);
+    } else if (pct >= 70) {
+      await reportProblem(blob, `${q.key}_70`, `${q.title} 70%`, detail, { level: "warning", remind: false });
+    }
+    if (pct < 90) await reportResolved(blob, `${q.key}_90`);
+    if (pct < 70) await reportResolved(blob, `${q.key}_70`);
+  }
+}
+
+// 선택 대기 후원이 10분이 지나도 안 골라졌으면 한 번 알린다. (관리자가 처리해야 해서)
+// 방금(2시간 안) 지난 것만 알린다. 처음 올렸을 때 오래된 것까지 한꺼번에 오지 않게.
+const CHOICE_NOTIFIED_KEY = "telegram_choice_expired"; // { 선택 id: 알린 시각 }
+const CHOICE_TTL_MS = 10 * 60_000; // donation.ts 의 채팅 선택 대기 시간과 같게
+const CHOICE_NOTIFY_WINDOW_MS = 2 * 3_600_000;
+export async function notifyExpiredChoices(blob: BlobStore): Promise<void> {
+  const keys = await listBlobKeys(blob, "donation_choice_");
+  if (!keys.length) return;
+  await withBlobGuard(blob, "telegram_choice_guard", async () => {
+    const now = Date.now();
+    const notified = (await blob.getJSON(CHOICE_NOTIFIED_KEY).catch(() => null) ||
+      {}) as Record<string, string>;
+    let changed = false;
+    for (const { key } of keys) {
+      const channel = key.slice("donation_choice_".length);
+      for (const p of await listPendingDonations(blob, channel)) {
+        const age = now - Date.parse(p.at);
+        if (p.active || notified[p.id] || age > CHOICE_TTL_MS + CHOICE_NOTIFY_WINDOW_MS) continue;
+        // 첫 알림(선택 대기)에 답장으로, 이번에는 소리를 내서 보낸다. 버튼은 첫 알림과 같이 쓴다.
+        await notifyTelegram(
+          blob,
+          `선택 필요 · ${won(p.amount)}`,
+          {
+            facts: [p.donor ? `${p.donor}님` : "", channelTag(channel)],
+            lines: [p.options.map((o) => `${o.label} ${o.count}`).join("  또는  ")],
+            hint: "후원자가 10분 동안 고르지 않았어요. 아래에서 골라 주세요.",
+          },
+          choiceKeyboard(channel, p.id, p.options),
+          { thread: true },
+        );
+        notified[p.id] = new Date(now).toISOString();
+        changed = true;
+      }
+    }
+    // 8일 지난 기록은 지운다. (선택 대기 후원은 7일 동안 남아 있다)
+    for (const [id, at] of Object.entries(notified)) {
+      if (now - Date.parse(at) > 8 * 86_400_000) {
+        delete notified[id];
+        changed = true;
+      }
+    }
+    if (changed) await blob.setJSON(CHOICE_NOTIFIED_KEY, notified);
+  });
+}
+
+// 처리 도중 서버가 내려가 오류 기록 없이 멈춘 후원을 한 번 알린다.
+// (적립 중 오류가 난 것은 main.ts 가 그 자리에서 "후원 적립이 실패했어요"로 이미 알렸다)
+// 관리 화면에서 확인 완료를 누르면 목록에서 빠지고, 알린 기록도 함께 지운다.
+const HELD_NOTIFIED_KEY = "telegram_held_notified"; // { "채널/id": 알린 시각 }
+const PENDING_KEY_RE = /^donation_pending_(.+)_[0-9a-f]{32}$/;
+export async function notifyStuckDonations(blob: BlobStore): Promise<void> {
+  const keys = await listBlobKeys(blob, "donation_pending_");
+  const channels = new Set<string>();
+  for (const { key } of keys) {
+    const m = key.match(PENDING_KEY_RE);
+    if (m) channels.add(m[1]);
+  }
+  const notified = (await blob.getJSON(HELD_NOTIFIED_KEY).catch(() => null) ||
+    {}) as Record<string, string>;
+  if (!channels.size && !Object.keys(notified).length) return;
+  await withBlobGuard(blob, "telegram_held_guard", async () => {
+    const seen = (await blob.getJSON(HELD_NOTIFIED_KEY).catch(() => null) ||
+      {}) as Record<string, string>;
+    const current = new Set<string>();
+    let changed = false;
+    for (const channel of channels) {
+      for (const h of await listHeldDonations(blob, channel)) {
+        const id = channel + "/" + h.id;
+        current.add(id);
+        if (!h.stuck || seen[id]) continue;
+        await sendAlert(
+          blob,
+          `처리가 멈춘 후원 · ${won(h.amount)}`,
+          {
+            facts: [h.donor ? `${h.donor}님` : "", channelTag(channel)],
+            lines: [h.changesText ? `반영됨: ${h.changesText}` : "반영된 것 없음"],
+            hint: "기록 탭에서 확인해 빠진 만큼 더한 뒤 확인 완료를 눌러 주세요.",
+          },
+          heldKeyboard(channel, h.id),
+        );
+        seen[id] = new Date().toISOString();
+        changed = true;
+      }
+    }
+    // 확인 완료로 풀린 후원의 알린 기록은 지운다.
+    for (const id of Object.keys(seen)) {
+      if (!current.has(id)) {
+        delete seen[id];
+        changed = true;
+      }
+    }
+    if (changed) await blob.setJSON(HELD_NOTIFIED_KEY, seen);
+  });
+}
+
+// ── 텔레그램 알림 버튼 ─────────────────────────────────────────
+// notify.ts 웹훅이 부른다. 관리 화면 "선택 대기 후원"과 같은 함수로 처리한다.
+//   선택이 필요한 후원 (choice): i0·i1… 그 항목으로 적립 / skip 적립 없이 지우기 / hold 보류
+//   멈춘·실패한 후원   (held)  : ok 확인 완료 / credit 남은 몫 적립 + 확인 완료 / hold 보류
+// 보류는 아무것도 바꾸지 않는다. 선택 대기 후원은 10분 뒤 "선택 안 된 후원" 재알림도 보내지 않는다. (이미 봤으므로)
+// 이미 처리된 후원이면 그렇다고 알리고 버튼을 지운다.
+async function markChoiceNotified(blob: BlobStore, id: string): Promise<void> {
+  await withBlobGuard(blob, "telegram_choice_guard", async () => {
+    const notified = (await blob.getJSON(CHOICE_NOTIFIED_KEY).catch(() => null) ||
+      {}) as Record<string, string>;
+    if (notified[id]) return;
+    notified[id] = new Date().toISOString();
+    await blob.setJSON(CHOICE_NOTIFIED_KEY, notified);
+  });
+}
+
+const ALREADY: TgOutcome = { toast: "이미 처리된 후원이에요.", line: "— 이미 처리된 후원" };
+
+export async function resolveTelegramButton(
+  blob: BlobStore,
+  action: TgAction,
+  verb: string,
+  who: string,
+): Promise<TgOutcome | null> {
+  if (action.kind !== "choice" && action.kind !== "held") return null;
+  const channel = getValidatedChannel(action.channel);
+  if (!channel) return { toast: "채널을 확인할 수 없어요.", line: "— 채널을 확인할 수 없음" };
+
+  if (action.kind === "choice") {
+    if (verb === "hold") {
+      const exists = (await listPendingDonations(blob, channel)).some((p) => p.id === action.id);
+      if (!exists) return ALREADY;
+      await markChoiceNotified(blob, action.id);
+      return {
+        toast: "보류했어요. 나중에 여기서 고르거나 관리 화면에서 처리할 수 있어요.",
+        line: "⏸ 보류",
+        keep: choiceRows(action.opts, false),
+      };
+    }
+    const n = verb === "skip" ? -1 : /^i\d$/.test(verb) ? Number(verb.slice(1)) : NaN;
+    const opt = n >= 0 ? action.opts[n] : undefined;
+    if (Number.isNaN(n) || (n >= 0 && !opt)) return null;
+    // resolvePendingDonation 이 스스로 스택 잠금을 잡고, 이미 처리된 것이면 ok:false 로 돌려준다.
+    const r = await resolvePendingDonation(blob, channel, action.id, opt ? opt.item : null);
+    if (!r.ok) return { ...ALREADY, toast: r.message };
+    return opt
+      ? { toast: `${opt.text} 적립했어요.`, line: `✓ ${opt.text} 적립` }
+      : { toast: "적립하지 않고 정리했어요.", line: "✕ 적립 안 함" };
+  }
+
+  // held
+  if (verb === "hold") {
+    const exists = (await listHeldDonations(blob, channel)).some((h) => h.id === action.id);
+    if (!exists) return ALREADY;
+    return {
+      toast: '보류했어요. 확인이 끝나면 "확인 완료"나 "적립"을 눌러 주세요.',
+      line: "⏸ 보류",
+      keep: heldRows(false, !!action.credit),
+    };
+  }
+  if (verb === "credit") {
+    const r = await creditHeldDonation(blob, channel, action.id, `텔레그램${who ? " " + who : ""}`);
+    if (r.ok && r.piece) {
+      const text = `${label(r.piece.item)} +${r.piece.count}`;
+      return { toast: `${text} 적립했어요.`, line: `✓ ${text} 적립 · 확인 완료` };
+    }
+    // 이미 처리됐으면 버튼을 지우고, 적립하지 못했으면 [확인 완료] [보류] 만 남긴다.
+    const exists = (await listHeldDonations(blob, channel)).some((h) => h.id === action.id);
+    return exists
+      ? { toast: r.message, line: "— 적립하지 못함", keep: heldRows(true, false) }
+      : { ...ALREADY, toast: r.message };
+  }
+  if (verb !== "ok") return null;
+  const r = await resolveHeldDonation(blob, channel, action.id, `텔레그램${who ? " " + who : ""}`);
+  return r.ok
+    ? { toast: "확인 완료로 표시했어요. 같은 후원이 다시 와도 적립하지 않아요.", line: "✓ 확인 완료" }
+    : { ...ALREADY, toast: r.message };
+}
+
+// ── 텔레그램 /status ──────────────────────────────────────────
+// 알림을 받는 대화에서 /status 를 보내면 notify.ts 가 부른다. 진행 중인 문제 목록은 notify.ts 가 붙인다.
+function agoText(sec: number | null): string {
+  if (sec === null) return "";
+  const min = Math.round(sec / 60);
+  return min < 1 ? "방금" : min < 60 ? `${min}분 전` : `${Math.floor(min / 60)}시간 전`;
+}
+
+export async function telegramStatusBody(blob: BlobStore): Promise<TgBody> {
+  const s = await opsStatus(blob);
+  const lines: string[] = [];
+  lines.push(
+    !s.runDue.at
+      ? "크론 기록 없음"
+      : `${s.runDue.ok ? "크론 정상" : "크론 멈춤"} · ${agoText(s.runDue.ageSec)}`,
+  );
+  const failed = s.dailyReset.filter((r) => !r.ok).map((r) => channelTag(r.channel) || "기본 채널");
+  if (s.dailyReset.length) {
+    lines.push(failed.length ? `06시 초기화 실패 · ${failed.join(", ")}` : "06시 초기화 정상");
+  }
+
+  // 선택 대기 · 멈춘 후원 (채널마다)
+  const channels = new Set<string>();
+  for (const { key } of await listBlobKeys(blob, "donation_choice_")) {
+    channels.add(key.slice("donation_choice_".length));
+  }
+  for (const { key } of await listBlobKeys(blob, "donation_pending_")) {
+    const m = key.match(PENDING_KEY_RE);
+    if (m) channels.add(m[1]);
+  }
+  let pending = 0, held = 0;
+  for (const channel of channels) {
+    pending += (await listPendingDonations(blob, channel)).length;
+    held += (await listHeldDonations(blob, channel)).length;
+  }
+  lines.push(`선택 대기 ${pending}건 · 멈춘 후원 ${held}건`);
+
+  // 하루 한도
+  try {
+    const usage = await apiUsage(blob);
+    const parts = (Object.keys(QUOTAS) as (keyof typeof QUOTAS)[])
+      .filter((n) => usage[n].enabled !== false && usage[n].limit)
+      .map((n) => `${QUOTAS[n].short} ${Math.floor((usage[n].used / usage[n].limit) * 100)}%`);
+    if (parts.length) lines.push(`한도 ${parts.join(" · ")}`);
+  } catch (err) {
+    console.error("한도 읽기 실패:", String(err));
+  }
+  return { lines };
+}
+
+// ── 백업 · 복원 ───────────────────────────────────────────────
+
+const BACKUP_VERSION = 1;
+
+// 이 프로젝트가 쓰는 blob 키. (정확히 같은 이름)
+const BACKUP_KEYS = new Set([
+  CHANNEL_KEYS_KEY, // 채널 전용 key
+  AUTO_RESET_KEY, // 매일 06시 초기화 채널
+  MAINTENANCE_KEY, // 점검 모드
+  "nightbot_announcement_logs",
+  "nightbot_announcement_presets",
+  "nightbot_announcement_schedules",
+  "stream_reminder_state",
+  "excel_timer_auto",
+  "excel_timer_state",
+  "monitor_tokens", // 방송 화면 짧은 주소
+  "telegram_settings", // 텔레그램 알림 받는 사람
+  "telegram_events", // 텔레그램 알려 주는 알림 종류 (방송·관리 변경) 켜짐/꺼짐
+]);
+// 참고: ops_runs(하루 실행 수)·telegram_alerts(알린 문제)는 그날그날의 상태라 백업하지 않는다.
+// 이 프로젝트가 쓰는 blob 키 (앞부분이 같은 것). 채널 이름이 뒤에 붙는다.
+const BACKUP_PREFIXES = [
+  "stack_", // 스택 장부
+  "history_", // 기록
+  "donation_ids_", // 처리한 후원 UID
+  "donation_choice_", // 선택 대기 후원
+  "monitor_look_", // 방송 화면 모양
+];
+// 빠지는 것: Nightbot 로그인 토큰(다시 연결하면 됨), 잠금·중복 방지용 임시값, 상태 기록(ops_)
+// 스택 잠금 키는 lock_stack_<채널> 이라 위 앞부분과 겹치지 않는다.
+// 예전 버전의 잠금 키 stack_guard_<채널> 은 stack_ 과 겹치므로, 값이 잠금 모양일 때만 뺀다.
+// (이름으로 빼면 "guard_" 로 시작하는 진짜 채널의 스택까지 빠진다)
+function isLegacyLockEntry(key: string, value: unknown): boolean {
+  return key.startsWith(LEGACY_STACK_GUARD_PREFIX) && isLockMark(value);
+}
+
+const EXCEL_TABLES = ["excel_items", "excel_logs", "excel_emojis", "excel_settings"];
+const MAX_RESTORE_BYTES = 20 * 1024 * 1024;
+const MAX_KEY_LENGTH = 200;
+
+function isBackupKey(key: string): boolean {
+  if (key.length > MAX_KEY_LENGTH) return false;
+  return BACKUP_KEYS.has(key) || BACKUP_PREFIXES.some((p) => key.startsWith(p));
+}
+
+type Sqlite = {
+  execute: (q: string | { sql: string; args?: unknown[] }) => Promise<{
+    columns?: string[];
+    rows?: unknown[][];
+  }>;
+  batch?: (
+    qs: { sql: string; args?: unknown[] }[],
+    mode?: string,
+  ) => Promise<unknown>;
+};
+
+// 엑셀 코드는 백업·복원할 때만 불러온다. (스택 서버 평소 요청을 가볍게)
+async function ensureExcelTables(): Promise<void> {
+  const mod = await import("./excel.ts");
+  await mod.ensureExcelTables();
+}
+
+async function getSqlite(): Promise<Sqlite> {
+  const mod = await import("https://esm.town/v/std/sqlite/main.ts");
+  return mod.sqlite as unknown as Sqlite;
+}
+
+async function listBackupKeys(blob: BlobStore): Promise<string[]> {
+  const keys = new Set<string>();
+  for (const key of BACKUP_KEYS) keys.add(key);
+  for (const prefix of BACKUP_PREFIXES) {
+    for (const { key } of await listBlobKeys(blob, prefix)) keys.add(key);
+  }
+  return [...keys].filter(isBackupKey);
+}
+
+async function buildBackup(blob: BlobStore) {
+  const data: Record<string, unknown> = {};
+  for (const key of await listBackupKeys(blob)) {
+    const value = await blob.getJSON(key).catch(() => undefined);
+    if (value === undefined || value === null) continue;
+    if (isLegacyLockEntry(key, value)) continue;
+    data[key] = value;
+  }
+
+  const excel: Record<string, { columns: string[]; rows: unknown[][] }> = {};
+  try {
+    await ensureExcelTables();
+    const sqlite = await getSqlite();
+    for (const table of EXCEL_TABLES) {
+      const r = await sqlite.execute(`SELECT * FROM ${table}`);
+      excel[table] = { columns: r.columns ?? [], rows: r.rows ?? [] };
+    }
+  } catch (err) {
+    console.error("엑셀 백업 실패:", String(err));
+    await sendAlert(blob, "백업에 엑셀 장부 누락", {
+      quote: String(err),
+      hint: "백업을 다시 받아 보고, 계속되면 Val Town 로그를 확인해 주세요.",
+    }, undefined, { level: "warning" });
+  }
+
+  return {
+    type: "aguking-stack-backup",
+    version: BACKUP_VERSION,
+    createdAt: new Date().toISOString(),
+    // 백업 파일에는 채널 전용 key(Nightbot 명령 주소의 key)와 텔레그램 받는 곳이 들어 있다. (1.3.0 안내)
+    notice: "이 파일에는 채널 전용 key 와 텔레그램 받는 곳이 들어 있어요. 비밀번호처럼 보관하고 남에게 보내지 마세요.",
+    blob: data,
+    excel,
+  };
+}
+
+// 복원해도 "지금 값"을 지키는 키 (1.3.0)
+//   channel_keys      : 지금 key 가 있는 채널은 지금 key 를 그대로 둔다. (유출돼서 다시 만든 key 가
+//                       옛 백업으로 되살아나지 않게) 지금 key 가 없는 채널만 백업의 key 를 넣는다.
+//   telegram_settings : 지금 받는 곳이 있으면 그대로 둔다. (백업 파일을 바꿔치기해 알림을 다른 대화로
+//                       돌리지 못하게) 없을 때만 백업 값을 넣는다. 바꾸려면 설정 탭 "연결 확인"으로.
+// 두 키 모두 백업에 없다고 지우지 않는다.
+const KEEP_CURRENT_KEYS = new Set([CHANNEL_KEYS_KEY, "telegram_settings"]);
+
+async function restoreKeepCurrent(
+  blob: BlobStore,
+  key: string,
+  value: unknown,
+): Promise<{ written: boolean; kept: number }> {
+  if (key === CHANNEL_KEYS_KEY) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return { written: false, kept: 0 };
+    const current = await readChannelKeys(blob);
+    const next: Record<string, string> = Object.create(null);
+    for (const [ch, k] of Object.entries(value as Record<string, unknown>)) {
+      if (getValidatedChannel(ch) === ch && typeof k === "string" && k.length >= 8) next[ch] = k;
+    }
+    let kept = 0;
+    for (const [ch, k] of Object.entries(current)) {
+      if (Object.hasOwn(next, ch) && next[ch] !== k) kept++;
+      next[ch] = k;
+    }
+    await blob.setJSON(key, next);
+    return { written: true, kept };
+  }
+  // telegram_settings
+  const current = await blob.getJSON(key).catch(() => null) as { chatId?: unknown } | null;
+  if (current?.chatId) {
+    const v = value as { chatId?: unknown } | null;
+    return { written: false, kept: v?.chatId && String(v.chatId) !== String(current.chatId) ? 1 : 0 };
+  }
+  const v = value as { chatId?: unknown; name?: unknown } | null;
+  if (!v || typeof v !== "object" || !/^-?\d{1,20}$/.test(String(v.chatId ?? ""))) {
+    return { written: false, kept: 0 };
+  }
+  await blob.setJSON(key, { chatId: String(v.chatId), name: String(v.name ?? "").slice(0, 100) });
+  return { written: true, kept: 0 };
+}
+
+async function restoreBackup(blob: BlobStore, backup: Record<string, unknown>) {
+  if (backup.type !== "aguking-stack-backup" || backup.version !== BACKUP_VERSION) {
+    throw new Error("이 서버에서 만든 백업 파일이 아닙니다.");
+  }
+  const data = backup.blob && typeof backup.blob === "object"
+    ? backup.blob as Record<string, unknown>
+    : {};
+  const excel = backup.excel && typeof backup.excel === "object"
+    ? backup.excel as Record<string, { columns?: unknown; rows?: unknown }>
+    : {};
+  // blob을 건드리기 전에 백업 내용을 먼저 검증한다. 중간에 실패하면 부분 복원이 되므로,
+  // 표 모양이 이상하면 시작하기 전에 실패한다.
+  // (rows가 배열이 아니면 아래에서 빈 배열로 읽어 표를 비워 버릴 수 있어서)
+  for (const table of EXCEL_TABLES.filter((t) => excel[t])) {
+    const columns = Array.isArray(excel[table].columns)
+      ? (excel[table].columns as unknown[]).map(String)
+      : [];
+    const rows = excel[table].rows;
+    if (!columns.length || columns.some((c) => !/^[a-z_]+$/.test(c))) {
+      throw new Error(`백업 파일의 ${table} 표 모양이 올바르지 않습니다.`);
+    }
+    if (!Array.isArray(rows) || rows.some((r) => !Array.isArray(r))) {
+      throw new Error(`백업 파일의 ${table} 기록이 올바르지 않습니다.`);
+    }
+  }
+  // 이 프로젝트의 키만 쓰고 지운다. 백업 파일에 다른 키가 들어 있어도 무시한다.
+  let keys = 0;
+  let ignored = 0;
+  let keptCurrent = 0;
+  for (const [key, value] of Object.entries(data)) {
+    if (
+      !isBackupKey(key) || value === null || value === undefined ||
+      isLegacyLockEntry(key, value)
+    ) {
+      ignored++;
+      continue;
+    }
+    if (KEEP_CURRENT_KEYS.has(key)) {
+      const r = await restoreKeepCurrent(blob, key, value);
+      keptCurrent += r.kept;
+      if (r.written) keys++;
+      continue;
+    }
+    await blob.setJSON(key, value);
+    keys++;
+  }
+  // 백업 당시에 없던 값(예: 비어 있던 스택)은 지워서 백업 시점과 똑같이 맞춘다. (지금 값을 지키는 키는 빼고)
+  let removed = 0;
+  for (const key of await listBackupKeys(blob)) {
+    if (KEEP_CURRENT_KEYS.has(key)) continue;
+    if (!Object.hasOwn(data, key)) {
+      await blob.delete(key).catch(() => {});
+      removed++;
+    }
+  }
+
+  const counts: Record<string, number> = {};
+  const tables = EXCEL_TABLES.filter((t) => excel[t]);
+  if (tables.length) {
+    await ensureExcelTables();
+    const sqlite = await getSqlite();
+    for (const table of tables) {
+      const columns = Array.isArray(excel[table].columns)
+        ? (excel[table].columns as unknown[]).map(String)
+        : [];
+      const rows = Array.isArray(excel[table].rows) ? excel[table].rows as unknown[][] : [];
+      if (!columns.length || columns.some((c) => !/^[a-z_]+$/.test(c))) continue;
+
+      // 표를 비우고 백업 내용으로 다시 채운다. (여러 줄씩 묶어 넣어 빠르게)
+      const stmts: { sql: string; args: unknown[] }[] = [
+        { sql: `DELETE FROM ${table}`, args: [] },
+      ];
+      const per = Math.max(1, Math.floor(500 / columns.length));
+      for (let i = 0; i < rows.length; i += per) {
+        const chunk = rows.slice(i, i + per);
+        stmts.push({
+          sql: `INSERT INTO ${table} (${columns.join(", ")}) VALUES ` +
+            chunk.map(() => `(${columns.map(() => "?").join(", ")})`).join(", "),
+          args: chunk.flatMap((row) => columns.map((_, j) => row?.[j] ?? null)),
+        });
+      }
+      if (sqlite.batch) {
+        await sqlite.batch(stmts, "write");
+      } else {
+        for (const st of stmts) await sqlite.execute(st);
+      }
+      counts[table] = rows.length;
+    }
+  }
+  return { keys, removed, ignored, keptCurrent, excel: counts };
+}
+
+// ── 요청 처리 ─────────────────────────────────────────────────
+
+// ISO 시각 → 한국시간 "MM.DD HH:MM"
+function kstStamp(iso: string): string {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return iso.slice(0, 16);
+  const k = new Date(t + 9 * 3_600_000).toISOString();
+  return `${k.slice(5, 7)}.${k.slice(8, 10)} ${k.slice(11, 16)}`;
+}
+
+export async function handleOps(
+  req: Request,
+  url: URL,
+  blob: BlobStore,
+): Promise<Response | null> {
+  const path = url.pathname;
+  if (
+    path !== "/admin/backup" && path !== "/admin/restore" &&
+    path !== "/admin/ops-status" && path !== "/admin/donation-choices"
+  ) return null;
+
+  const admin = await getAuthenticatedAdminUser(req);
+  if (!admin) return unauthorizedResponse();
+
+  try {
+    if (path === "/admin/ops-status") {
+      return jsonResponse({ ok: true, ...(await opsStatus(blob)) });
+    }
+
+    if (path === "/admin/backup") {
+      const backup = await buildBackup(blob);
+      const stamp = backup.createdAt.slice(0, 16).replace(/[-:T]/g, "");
+      return new Response(JSON.stringify(backup), {
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "content-disposition": `attachment; filename="stack-backup-${stamp}.json"`,
+          "cache-control": "no-store",
+        },
+      });
+    }
+
+    if (path === "/admin/restore") {
+      if (req.method !== "POST" || !sameOrigin(req, url)) return forbiddenResponse();
+      const size = Number(req.headers.get("content-length") || 0);
+      if (size > MAX_RESTORE_BYTES) {
+        return jsonResponse({ ok: false, error: "백업 파일이 너무 큽니다. (20MB 까지)" }, 400);
+      }
+      const text = await req.text();
+      if (text.length > MAX_RESTORE_BYTES) {
+        return jsonResponse({ ok: false, error: "백업 파일이 너무 큽니다. (20MB 까지)" }, 400);
+      }
+      let backup: Record<string, unknown>;
+      try {
+        backup = JSON.parse(text);
+      } catch {
+        return jsonResponse({ ok: false, error: "백업 파일을 읽을 수 없습니다." }, 400);
+      }
+      const result = await restoreBackup(blob, backup);
+      console.log(`백업 복원 (${admin}):`, JSON.stringify(result));
+      // 관리 변경 알림. 복원 뒤의 설정(telegram_events)을 따른다.
+      const made = typeof backup.createdAt === "string" ? backup.createdAt : "";
+      const tables = Object.entries(result.excel).map(([t, n]) => `${t} ${n}줄`);
+      await notifyEvent(blob, "admin", "백업 복원", {
+        facts: [actorFact("admin", admin)],
+        lines: [
+          made ? `백업 시각: ${kstStamp(made)}` : "",
+          `저장값 ${result.keys}개 복원 · ${result.removed}개 지움` + (tables.length ? ` · 엑셀 ${tables.join(", ")}` : ""),
+          result.keptCurrent
+            ? `채널 key·텔레그램 받는 곳 ${result.keptCurrent}개는 백업 값 대신 지금 값을 그대로 뒀어요.`
+            : "",
+        ],
+        hint: "모르는 복원이면 바로 확인해 주세요. 복원 전 상태는 그때 받아 둔 백업 파일로만 되돌릴 수 있어요.",
+      });
+      return jsonResponse({ ok: true, ...result });
+    }
+
+    // /admin/donation-choices
+    if (req.method === "POST") {
+      if (!sameOrigin(req, url)) return forbiddenResponse();
+      const body = await readJsonBody(req);
+      const channel = getValidatedChannel(body?.channel);
+      // 처리가 멈춘 후원을 확인 완료로 표시 (스택은 바꾸지 않음)
+      if (typeof body?.held === "string") {
+        if (!channel) {
+          return jsonResponse({ ok: false, error: "채널을 확인해주세요." }, 400);
+        }
+        const r = await resolveHeldDonation(blob, channel, body.held, admin);
+        if (r.ok) {
+          await resolveNotice(blob, { kind: "held", channel, id: body.held }, "관리 화면에서 확인 완료", [admin]);
+        }
+        return jsonResponse(
+          r.ok ? { ok: true, message: r.message } : { ok: false, error: r.message },
+          r.ok ? 200 : 400,
+        );
+      }
+      const id = String(body?.id ?? "");
+      const item = body?.item ? String(body.item) : null;
+      if (!channel || !id) {
+        return jsonResponse({ ok: false, error: "채널과 후원을 확인해주세요." }, 400);
+      }
+      // resolvePendingDonation 이 스스로 스택 잠금을 잡는다.
+      const r = await resolvePendingDonation(blob, channel, id, item);
+      if (r.ok) {
+        await resolveNotice(blob, { kind: "choice", channel, id }, "관리 화면에서 처리", [
+          r.piece ? `${label(r.piece.item)} +${r.piece.count} 적립` : "적립 안 함",
+          admin,
+        ]);
+      }
+      return jsonResponse(
+        r.ok ? { ok: true, message: r.message } : { ok: false, error: r.message },
+        r.ok ? 200 : 400,
+      );
+    }
+    const channel = getValidatedChannel(url.searchParams.get("ch"));
+    if (!channel) return jsonResponse({ ok: false, error: "채널명이 올바르지 않습니다." }, 400);
+    const [pending, held] = await Promise.all([
+      listPendingDonations(blob, channel),
+      listHeldDonations(blob, channel),
+    ]);
+    return jsonResponse({ ok: true, channel, pending, held });
+  } catch (err) {
+    // 502 는 val.run 앞단이 오류 페이지로 바꾸므로 200 + ok:false 로 보낸다.
+    return jsonResponse({
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    }, 200);
+  }
+}
