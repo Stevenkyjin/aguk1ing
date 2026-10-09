@@ -6,7 +6,7 @@
 //            관리 화면 스위치·채팅 !스택 온/오프와 같은 설정을 바꾼다. (bot_control.ts changeMaintenance)
 //            "모든 채널 점검"은 관리 화면에서만. 텔레그램으로 바꾼 것은 그 자리 답장이 알림을 대신한다.
 //   채팅   : /say 문구 → Nightbot 공지 (관리 화면 "공지 보내기"와 같음, 전송 로그에 "텔레그램 이름")
-//   유튜브 : /ban 닉네임(차단+숨김) · /tempchat 닉네임 [초](채금) · /tempchat 영구 닉네임 · /unban UC... (youtube_mod.ts)
+//   유튜브 : /ban 닉네임(숨김) · /tempchat 닉네임 [초](채팅 시간제한) · /tempchat 영구 닉네임 · /unban UC... (youtube_mod.ts)
 //   /help · /status · /alerts 는 notify.ts 가 직접 처리한다.
 // 채널을 안 붙이면 기본 채널(PRIMARY_CHANNEL). 엑셀은 메인 val 에서 필요할 때만 불러온다. (ops.ts 백업과 같은 방식)
 import {
