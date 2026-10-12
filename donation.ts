@@ -1,4 +1,4 @@
-// 2026.10.04 Ver. 1.3.0
+// 2026.10.11 Ver. 1.4.2
 // donation.ts — 투네이션 후원 적립 API (/api/donation).
 // main.ts 가 80,000자 제한을 넘지 않도록 분리한 파일이다.
 // 스택 엔진은 stack.ts, 공통 도구는 core.ts 에서 바로 가져온다.
@@ -14,6 +14,14 @@
 //   적립이 중간에 실패하면 pending 에 원래 적립할 몫(plan)과 실패 전까지 실제로 반영된 변동(changes)을 남긴다.
 //   남은 몫 = plan - changes. 텔레그램 [적립] 버튼(creditHeldDonation)이 남은 몫만 적립하고 확인 완료로 표시한다.
 //   반영 여부를 확실히 모르면(uncertain · 오류 기록 없이 멈춘 후원) 적립 버튼을 달지 않는다. (두 번 적립 방지)
+//
+// 룰렛 후원 (1.4.0, 1.4.1 대상 룰렛만, 1.4.2 짠 룰렛 2개)
+//   중계기가 body.roulette (문자열 또는 배열)로 룰렛 결과를 보낸다.
+//   대상 룰렛 = ROULETTE_RESULTS 에 등록된 결과가 하나라도 나온 룰렛. (지금은 10,000원·2,000원 짠 룰렛)
+//   ROULETTE_LIVE=on  : 대상 룰렛은 금액 규칙을 건너뛰고 룰렛 결과로만 적립한다. (이중 적립 방지)
+//                       대상이 아닌 룰렛은 예전처럼 금액 규칙으로 처리한다.
+//   ROULETTE_LIVE 없음 : 모든 룰렛을 예전처럼 금액 규칙으로 처리한다. 룰렛 결과는 텔레그램으로 알리기만 한다.
+//   어느 쪽이든 룰렛 후원은 결과·처리 내용을 텔레그램으로 소리 없이 알린다.
 import { label, toNfc } from "./shared.ts";
 import {
   type BlobStore,
@@ -87,6 +95,54 @@ const DONATION_OPPOSITE: Record<string, string> = {
   "먹어": "먹지마",
   "먹지마": "먹어",
 };
+
+// ── 룰렛 (1.4.2) ──
+// 대상 룰렛 결과 → 적립. 키는 투네이션 룰렛 항목 이름 그대로 (공백은 하나로 줄여서 비교).
+// 여기 등록된 결과가 하나라도 나온 룰렛만 "대상 룰렛"으로 본다. 나머지 룰렛은 예전처럼 금액 규칙.
+// 대상: 10,000원 룰렛 · 2,000원 룰렛. 결과는 모두 "짠" 스택으로 간다.
+// 같은 이름(3잔·짠)은 두 룰렛에서 수량이 같아서 한 줄로 충분하다.
+// 적립하지 않는 결과(꽝 등)가 생기면 count: 0 으로 넣는다. (안 넣으면 그 결과일 때 금액 규칙으로 넘어간다)
+const ROULETTE_RESULTS: Record<string, { item: string; count: number }> = {
+  // 10,000원 룰렛
+  "10잔": { item: "짠", count: 10 },
+  "5잔": { item: "짠", count: 5 },
+  "20잔": { item: "짠", count: 20 },
+  "술100짠": { item: "짠", count: 100 },
+  // 10,000원 · 2,000원 룰렛 공통
+  "3잔": { item: "짠", count: 3 },
+  "짠": { item: "짠", count: 1 },
+  // 2,000원 룰렛
+  "2잔": { item: "짠", count: 2 },
+};
+// 룰렛으로 쌓이는 항목 (적립 실패 때 [적립] 버튼의 남은 몫 계산에 쓴다)
+const ROULETTE_ITEMS = new Set(
+  Object.values(ROULETTE_RESULTS).map((r) => r.item).filter(Boolean),
+);
+
+// ROULETTE_LIVE=on 일 때만 룰렛 결과로 적립한다. 꺼져 있으면 예전처럼 금액 규칙 + 텔레그램 안내만.
+const rouletteLive = () =>
+  (Deno.env.get("ROULETTE_LIVE") || "").trim().toLowerCase() === "on";
+
+const normRoulette = (r: string) => toNfc(r).replace(/\s+/g, " ").trim();
+
+// 등록된 결과가 하나라도 있으면 대상 룰렛.
+export function isTargetRoulette(results: string[]): boolean {
+  return results.some((r) => Object.hasOwn(ROULETTE_RESULTS, normRoulette(r)));
+}
+
+// 룰렛 결과 여러 개(연속 룰렛)는 항목별로 합친다. 적립할 게 없으면 후보 없음.
+export function rouletteCandidates(results: string[]): DonationSplit[] {
+  const sum = new Map<string, number>();
+  for (const r of results) {
+    const key = normRoulette(r);
+    if (!Object.hasOwn(ROULETTE_RESULTS, key)) continue;
+    const { item, count } = ROULETTE_RESULTS[key];
+    if (!item || !(count > 0)) continue;
+    sum.set(item, roundAmount((sum.get(item) ?? 0) + count));
+  }
+  const split = [...sum].map(([item, count]) => ({ item, count }));
+  return split.length ? [split] : [];
+}
 
 const MAX_DONATION_IDS = 300;
 
@@ -484,6 +540,7 @@ async function applyDonationSteps(
 
 // 남은 몫 = 원래 적립할 몫 - 실제로 반영된 것. 확실히 알 수 있을 때만 돌려준다.
 // (한 단가의 배수만 적립하므로 plan 은 항목 하나. 상쇄로 깎은 반대 항목도 이 후원의 몫으로 센다)
+// 룰렛 항목(짠 등)도 남은 몫을 계산한다. (1.4.2)
 function heldRemainder(
   p: DonationPending,
 ): { item: string; count: number } | null {
@@ -491,7 +548,11 @@ function heldRemainder(
     !p.error || p.uncertain || !Array.isArray(p.plan) || p.plan.length !== 1
   ) return null;
   const { item, count } = p.plan[0] ?? {};
-  if (!DONATION_UNITS.some((u) => u.item === item) || !(Number(count) > 0)) {
+  if (
+    !(DONATION_UNITS.some((u) => u.item === item) ||
+      ROULETTE_ITEMS.has(item)) ||
+    !(Number(count) > 0)
+  ) {
     return null;
   }
   const opposite = DONATION_OPPOSITE[item];
@@ -528,11 +589,18 @@ function formatChangeParts(changes: DonationChange[]): string[] {
   );
 }
 
-function formatDonationReply(donor: string, changes: DonationChange[]): string {
+// roulette 이면 "🎰 홍길동님 룰렛 · …" (1.4.0)
+function formatDonationReply(
+  donor: string,
+  changes: DonationChange[],
+  roulette = false,
+): string {
   const parts = formatChangeParts(changes);
   if (!parts.length) return "";
   const name = chatDonorName(donor);
-  const head = name ? `💸 ${name}님 후원` : "💸 후원";
+  const icon = roulette ? "🎰" : "💸";
+  const what = roulette ? "룰렛" : "후원";
+  const head = name ? `${icon} ${name}님 ${what}` : `${icon} ${what}`;
   return `${head} · ${parts.join(", ")}`.slice(0, NIGHTBOT_MESSAGE_MAX);
 }
 
@@ -1015,6 +1083,7 @@ async function processDonation(
   donationId: string,
   donor: string,
   donorMessage: string,
+  roulette: string[],
 ): Promise<DonationOutcome> {
   const duplicate = async (reason: string): Promise<DonationOutcome> => ({
     status: 200,
@@ -1160,7 +1229,7 @@ async function processDonation(
   const busyRetry = async (): Promise<DonationOutcome> => {
     if (pendingKey) await blob.delete(pendingKey).catch(() => {});
     const cur = await getJSONOr<DonationClaim | null>(blob, fpKey, null).catch(
-      () => null
+      () => null,
     );
     if (cur?.token === token) await blob.delete(fpKey).catch(() => {});
     return {
@@ -1193,9 +1262,14 @@ async function processDonation(
     }
   };
 
-  // 공배수 금액은 기존 단가(흡연·금연) 우선, 그다음 후원 메시지로 고른다. (donationCandidates 참고)
+  // 대상 룰렛 후원 + ROULETTE_LIVE=on 이면 룰렛 결과로만 적립한다. (금액 규칙은 건너뜀, 1.4.1)
+  // 대상이 아닌 룰렛과 일반 후원은 금액 규칙: 공배수 금액은 기존 단가(흡연·금연) 우선, 그다음 후원 메시지로 고른다.
   // 적립 제외 금액(DONATION_EXCLUDED_AMOUNTS)은 후보가 없어서 아래에서 적립하지 않는다.
-  const candidates = donationCandidates(amount, donorMessage);
+  const rouletteMode = roulette.length > 0 && rouletteLive() &&
+    isTargetRoulette(roulette);
+  const candidates = rouletteMode
+    ? rouletteCandidates(roulette)
+    : donationCandidates(amount, donorMessage);
 
   if (!candidates.length) {
     await markSeen();
@@ -1207,10 +1281,15 @@ async function processDonation(
         ok: true,
         matched: false,
         ...(excluded ? { excluded: true } : {}),
+        ...(rouletteMode ? { roulette } : {}),
         channel,
         amount,
         stack: await readStack(blob, channel),
-        message: excluded
+        message: rouletteMode
+          ? `룰렛 결과(${
+            roulette.join(", ")
+          })에 적립할 항목이 없어 적립하지 않았습니다.`
+          : excluded
           ? `${amount}원은 적립 제외 금액이라 적립하지 않았습니다.`
           : `${amount}원은 ${DONATION_UNITS_TEXT} 중 어느 단가의 배수도 아니라 적립하지 않았습니다.`,
       },
@@ -1218,6 +1297,7 @@ async function processDonation(
   }
 
   // 해석이 여러 가지면 자동 적립하지 않고 선택 대기로 둔다.
+  // (룰렛 모드는 후보가 0개 또는 1개라 여기에 오지 않는다)
   if (candidates.length > 1) {
     let choiceId = "";
     try {
@@ -1414,9 +1494,10 @@ async function processDonation(
       changes,
       stack: await readStack(blob, channel),
       message: formatDonationChanges(changes),
+      ...(rouletteMode ? { roulette } : {}),
       ...(suspect ? { suspectDuplicate: true } : {}),
     },
-    reply: formatDonationReply(donor, changes),
+    reply: formatDonationReply(donor, changes, rouletteMode),
     after,
   };
 }
@@ -1595,10 +1676,29 @@ export async function handleDonationApi(
     .trim()
     .slice(0, 200);
 
+  // 룰렛 결과 (중계기가 보냄, 1.4.0). 문자열 또는 문자열 배열. 없으면 일반 후원.
+  const rouletteRaw: unknown[] = Array.isArray(body.roulette)
+    ? body.roulette
+    : body.roulette != null
+    ? [body.roulette]
+    : [];
+  const roulette = rouletteRaw
+    .map((v) => toNfc(String(v ?? "")).replace(/\s+/g, " ").trim().slice(0, 50))
+    .filter(Boolean)
+    .slice(0, 20);
+
   const outcome = await withChannelLock(
     channel,
     () =>
-      processDonation(blob, channel, amount, donationId, donor, donorMessage),
+      processDonation(
+        blob,
+        channel,
+        amount,
+        donationId,
+        donor,
+        donorMessage,
+        roulette,
+      ),
   );
 
   // 오늘 받은 후원 집계 (텔레그램 /today). 중복으로 걸러진 것은 세지 않는다.
@@ -1625,6 +1725,28 @@ export async function handleDonationApi(
     : undefined;
   // 텔레그램 알림도 락 밖에서, 채팅 답장 뒤에 보낸다. (알림은 던지지 않는다)
   if (outcome.after) await outcome.after();
+
+  // 룰렛 후원은 결과와 처리 내용을 소리 없이 알린다. (구조 확인 · 오적립 감시용, 1.4.1)
+  if (roulette.length && !outcome.body.duplicated) {
+    await notifyTelegram(
+      blob,
+      `룰렛 후원 · ${won(amount)}`,
+      {
+        facts: [donor ? `${donor}님` : "", channelTag(channel)],
+        lines: [
+          `결과: ${roulette.join(", ")}`,
+          `처리: ${String(outcome.body.message ?? outcome.body.error ?? "")}`,
+        ],
+        hint: !rouletteLive()
+          ? "ROULETTE_LIVE 꺼짐 · 예전처럼 금액 규칙으로 처리했어요."
+          : isTargetRoulette(roulette)
+          ? "대상 룰렛 · 룰렛 결과로 처리했어요."
+          : "대상이 아닌 룰렛 · 금액 규칙으로 처리했어요.",
+      },
+      undefined,
+      { silent: true },
+    ).catch(() => {});
+  }
 
   try {
     await cleanupDonationKeys(blob, channel);

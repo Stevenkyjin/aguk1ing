@@ -1,4 +1,4 @@
-// 2026.10.04 Ver. 1.3.0
+// 2026.10.11 Ver. 1.3.1
 // tg_commands.ts — 텔레그램 봇 명령 (알림을 받는 대화에서만. 판별·답장은 notify.ts, 여기는 내용만 만든다)
 //   보기   : /today 오늘 요약 · /stack [채널] · /excel [채널] · /stream
 //   후원   : /pending  처리 기다리는 후원(선택 대기 · 멈춘/실패한 후원)을 버튼과 함께 다시 보낸다 (소리 없이)
@@ -6,9 +6,13 @@
 //            관리 화면 스위치·채팅 !스택 온/오프와 같은 설정을 바꾼다. (bot_control.ts changeMaintenance)
 //            "모든 채널 점검"은 관리 화면에서만. 텔레그램으로 바꾼 것은 그 자리 답장이 알림을 대신한다.
 //   채팅   : /say 문구 → Nightbot 공지 (관리 화면 "공지 보내기"와 같음, 전송 로그에 "텔레그램 이름")
-//   유튜브 : /ban 닉네임(숨김) · /tempchat 닉네임 [초](채팅 시간제한) · /tempchat 영구 닉네임 · /unban UC... (youtube_mod.ts)
+//   유튜브 : /ban 닉네임(숨김) · /tempchat 닉네임 [초](채팅 시간제한) · /tempchat 영구 닉네임
+//            /unban 이름 | UC... | banId (해제) · /unban 만 쓰면 봇에 저장된 채금 목록 (youtube_mod.ts)
 //   /help · /status · /alerts 는 notify.ts 가 직접 처리한다.
 // 채널을 안 붙이면 기본 채널(PRIMARY_CHANNEL). 엑셀은 메인 val 에서 필요할 때만 불러온다. (ops.ts 백업과 같은 방식)
+//
+// 1.3.1: /ban 이 채금 기록에 표시 이름도 남긴다 (전에는 채널ID로 불러서 이름이 비어 /unban 이름 으로 못 찾았다).
+//   /unban 을 대상 없이 쓰면 저장된 채금 목록을 보여 주고, 해제 답장에 "이미 풀렸어요" 같은 안내를 붙인다.
 import {
   type BlobStore,
   getMaintenanceState,
@@ -19,10 +23,20 @@ import {
 } from "./core.ts";
 import { label, PRIMARY_CHANNEL } from "./shared.ts";
 import { formatStackForChat, readStack, roundAmount } from "./stack.ts";
-import { listHeldDonations, listPendingDonations, readDonationToday } from "./donation.ts";
+import {
+  listHeldDonations,
+  listPendingDonations,
+  readDonationToday,
+} from "./donation.ts";
 import { sendChatAnnouncement, streamStatus } from "./announce.ts";
 import { changeMaintenance, SCOPE_NAMES, timersLine } from "./bot_control.ts";
-import { banUser, hideUser, parseTimeoutArgs, unbanUser } from "./youtube_mod.ts";
+import {
+  banUser,
+  hideUser,
+  listSavedBans,
+  parseTimeoutArgs,
+  unbanUser,
+} from "./youtube_mod.ts";
 import {
   actorFact,
   channelTag,
@@ -36,13 +50,18 @@ import {
 
 const PENDING_KEY_RE = /^donation_pending_(.+)_[0-9a-f]{32}$/;
 const PENDING_RESEND_MAX = 10;
+const BAN_LIST_MAX = 15;
 
 function pickChannel(args: string): string | null {
   return getValidatedChannel(args.trim() || PRIMARY_CHANNEL);
 }
 
 function badChannel(args: string): TgReply {
-  return { level: "warning", title: "채널 이름이 올바르지 않아요", body: { lines: [args] } };
+  return {
+    level: "warning",
+    title: "채널 이름이 올바르지 않아요",
+    body: { lines: [args] },
+  };
 }
 
 // 오늘(06시 기준) 날짜 "09.30"
@@ -50,7 +69,25 @@ function dayLabel(day: string): string {
   return `${day.slice(5, 7)}.${day.slice(8, 10)}`;
 }
 
-async function excelText(channel: string, which: "list" | "today"): Promise<string> {
+// 한국 시간 "10.11 21:30"
+function kstLabel(ms: number): string {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Seoul",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]),
+  );
+  return `${p.month}.${p.day} ${p.hour}:${p.minute}`;
+}
+
+async function excelText(
+  channel: string,
+  which: "list" | "today",
+): Promise<string> {
   const { excelChatText } = await import("./excel.ts");
   return await excelChatText(channel, which);
 }
@@ -61,27 +98,47 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
       case "stack": {
         const ch = pickChannel(args);
         if (!ch) return badChannel(args);
-        const [stack, st] = await Promise.all([readStack(blob, ch), getMaintenanceState(blob)]);
+        const [stack, st] = await Promise.all([
+          readStack(blob, ch),
+          getMaintenanceState(blob),
+        ]);
         const down = st.full || st.all || st.channels.includes(ch);
         return {
           title: "현재 스택",
           suffix: channelTag(ch),
-          body: { lines: [formatStackForChat(stack), down ? "🚧 스택봇 점검모드 ON (채팅 !스택 은 점검 안내만 답해요)" : ""] },
+          body: {
+            lines: [
+              formatStackForChat(stack),
+              down
+                ? "🚧 스택봇 점검모드 ON (채팅 !스택 은 점검 안내만 답해요)"
+                : "",
+            ],
+          },
         };
       }
       case "excel": {
         const ch = pickChannel(args);
         if (!ch) return badChannel(args);
-        const [text, st] = await Promise.all([excelText(ch, "list"), getMaintenanceState(blob)]);
+        const [text, st] = await Promise.all([
+          excelText(ch, "list"),
+          getMaintenanceState(blob),
+        ]);
         return {
           title: "엑셀",
           suffix: channelTag(ch),
-          body: { lines: [text, isExcelOff(st, ch) ? "🚧 엑셀봇 점검모드 ON" : ""] },
+          body: {
+            lines: [text, isExcelOff(st, ch) ? "🚧 엑셀봇 점검모드 ON" : ""],
+          },
         };
       }
       case "stream": {
         const s = await streamStatus(blob);
-        return { level: "live", title: s.title, suffix: s.suffix, body: { lines: s.lines } };
+        return {
+          level: "live",
+          title: s.title,
+          suffix: s.suffix,
+          body: { lines: s.lines },
+        };
       }
       case "today":
         return await todayReply(blob, args);
@@ -98,30 +155,71 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
         return await toggleReply(blob, url, name, args, who);
       case "say": {
         if (!args) {
-          return { title: "공지 보내기", body: { lines: ["/say 뒤에 보낼 문구를 적어 주세요. 예) /say 오늘 방송은 10시에 시작해요"] } };
+          return {
+            title: "공지 보내기",
+            body: {
+              lines: [
+                "/say 뒤에 보낼 문구를 적어 주세요. 예) /say 오늘 방송은 10시에 시작해요",
+              ],
+            },
+          };
         }
-        const r = await sendChatAnnouncement(blob, url, PRIMARY_CHANNEL, args, actorFact("telegram", who));
+        const r = await sendChatAnnouncement(
+          blob,
+          url,
+          PRIMARY_CHANNEL,
+          args,
+          actorFact("telegram", who),
+        );
         return r.ok
-          ? { level: "log", title: "채팅에 공지 보냄", body: { facts: [actorFact("telegram", who)], lines: [r.text] } }
-          : { level: "warning", title: "공지를 보내지 못했어요", body: { quote: r.error } };
+          ? {
+            level: "log",
+            title: "채팅에 공지 보냄",
+            body: { facts: [actorFact("telegram", who)], lines: [r.text] },
+          }
+          : {
+            level: "warning",
+            title: "공지를 보내지 못했어요",
+            body: { quote: r.error },
+          };
       }
       case "ban": {
         const target = args.trim();
         if (!target) {
-          return { title: "차단 사용법", body: { lines: ["/ban 뒤에 닉네임(@핸들)을 적어 주세요. 예) /ban 홍길동 · /ban @AA"] } };
+          return {
+            title: "차단 사용법",
+            body: {
+              lines: [
+                "/ban 뒤에 닉네임(@핸들)을 적어 주세요. 예) /ban 홍길동 · /ban @AA",
+              ],
+            },
+          };
         }
         try {
           // 숨김 = 밴. 메시지 삭제(숨김) 먼저, 그 다음 영구 차단. 닉네임을 못 찾으면 여기서 끝나서 밴은 안 나간다.
           const h = await hideUser(blob, url, target);
           const name = `${h.displayName || target} (${h.channelId})`;
           try {
-            await banUser(blob, url, h.channelId, "permanent", 0, `by telegram ${who}`);
+            // 채널ID로 부르되, 나중에 /unban 이름 으로 찾을 수 있게 표시 이름도 기록에 남긴다
+            await banUser(
+              blob,
+              url,
+              h.channelId,
+              "permanent",
+              0,
+              `by telegram ${who}`,
+              h.displayName || target,
+            );
             return {
               level: "log",
               title: "YouTube 차단됨",
               body: {
                 facts: [actorFact("telegram", who)],
-                lines: [name, "영구 차단" + (h.deleted ? ` + 메시지 ${h.deleted}개 숨김` : "")],
+                lines: [
+                  name,
+                  "영구 차단" +
+                  (h.deleted ? ` + 메시지 ${h.deleted}개 숨김` : ""),
+                ],
               },
             };
           } catch (banErr) {
@@ -129,13 +227,21 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
               level: "warning",
               title: "차단은 못했어요",
               body: {
-                lines: [name + (h.deleted ? ` · 메시지 ${h.deleted}개는 숨김됨` : "")],
-                quote: banErr instanceof Error ? banErr.message : String(banErr),
+                lines: [
+                  name + (h.deleted ? ` · 메시지 ${h.deleted}개는 숨김됨` : ""),
+                ],
+                quote: banErr instanceof Error
+                  ? banErr.message
+                  : String(banErr),
               },
             };
           }
         } catch (err) {
-          return { level: "warning", title: "차단하지 못했어요", body: { quote: err instanceof Error ? err.message : String(err) } };
+          return {
+            level: "warning",
+            title: "차단하지 못했어요",
+            body: { quote: err instanceof Error ? err.message : String(err) },
+          };
         }
       }
       case "tempchat": {
@@ -144,33 +250,92 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
           return { title: "채금 사용법", body: { lines: [parsed.error] } };
         }
         try {
-          const b = await banUser(blob, url, parsed.target, parsed.kind, parsed.seconds, `by telegram ${who}`);
+          const b = await banUser(
+            blob,
+            url,
+            parsed.target,
+            parsed.kind,
+            parsed.seconds,
+            `by telegram ${who}`,
+          );
           return {
             level: "log",
-            title: parsed.kind === "permanent" ? "YouTube 영구 채금됨" : "YouTube 채금됨",
+            title: parsed.kind === "permanent"
+              ? "YouTube 영구 채금됨"
+              : "YouTube 채금됨",
             body: {
               facts: [actorFact("telegram", who)],
-              lines: [`${b.displayName || parsed.target} (${b.channelId})`, parsed.kind === "permanent" ? "영구" : `${parsed.seconds}초`],
+              lines: [
+                `${b.displayName || parsed.target} (${b.channelId})`,
+                parsed.kind === "permanent" ? "영구" : `${parsed.seconds}초`,
+              ],
             },
           };
         } catch (err) {
-          return { level: "warning", title: "채금하지 못했어요", body: { quote: err instanceof Error ? err.message : String(err) } };
+          return {
+            level: "warning",
+            title: "채금하지 못했어요",
+            body: { quote: err instanceof Error ? err.message : String(err) },
+          };
         }
       }
       case "unban": {
         const target = args.trim();
-        if (!target) {
-          return { title: "채금 해제 사용법", body: { lines: ["/unban UC... 또는 banId. 예) /unban UCabcdefghijk1234567890"] } };
-        }
+        if (!target) return await banListReply(blob);
         try {
-          await unbanUser(blob, url, target);
-          return { level: "log", title: "YouTube 채금 해제됨", body: { facts: [actorFact("telegram", who)], lines: [target] } };
+          const r = await unbanUser(blob, url, target);
+          return {
+            level: "log",
+            title: r.note
+              ? "YouTube 채금 해제 (이미 풀림)"
+              : "YouTube 채금 해제됨",
+            body: {
+              facts: [actorFact("telegram", who)],
+              lines: [target, r.note || ""],
+            },
+          };
         } catch (err) {
-          return { level: "warning", title: "해제하지 못했어요", body: { quote: err instanceof Error ? err.message : String(err) } };
+          return {
+            level: "warning",
+            title: "해제하지 못했어요",
+            body: { quote: err instanceof Error ? err.message : String(err) },
+          };
         }
       }
     }
     return null;
+  };
+}
+
+// /unban (대상 없이) — 봇에 저장된 채금 목록. 이름이 비어 있으면 채널ID로 해제하면 된다.
+async function banListReply(blob: BlobStore): Promise<TgReply> {
+  const bans = (await listSavedBans(blob)).filter((b) => !b.expired);
+  const usage = "해제: /unban 이름 · /unban UC... (이름이 없으면 채널ID로)";
+  if (!bans.length) {
+    return {
+      title: "저장된 채금 기록이 없어요",
+      body: {
+        lines: [usage],
+        hint:
+          "봇 밖에서 걸었거나 7일이 지난 채금은 YouTube 스튜디오 → 설정 → 커뮤니티 → 숨겨진 사용자에서 해제해 주세요.",
+      },
+    };
+  }
+  const shown = bans.slice(0, BAN_LIST_MAX);
+  return {
+    title: "저장된 채금",
+    suffix: `${bans.length}건 · 최근 7일`,
+    body: {
+      lines: [
+        ...shown.map((b) =>
+          `${b.displayName || "(이름 없음)"} · ${b.channelId} · ${
+            b.kind === "permanent" ? "영구" : `${b.seconds}초`
+          } · ${kstLabel(b.at)}`
+        ),
+        bans.length > shown.length ? `…외 ${bans.length - shown.length}건` : "",
+        usage,
+      ],
+    },
   };
 }
 
@@ -181,7 +346,11 @@ async function todayReply(blob: BlobStore, args: string): Promise<TgReply> {
   const [t, stack, excel, stream, st] = await Promise.all([
     readDonationToday(blob, ch),
     readStack(blob, ch),
-    excelText(ch, "today").catch((err) => `엑셀을 읽지 못했어요: ${err instanceof Error ? err.message : String(err)}`),
+    excelText(ch, "today").catch((err) =>
+      `엑셀을 읽지 못했어요: ${
+        err instanceof Error ? err.message : String(err)
+      }`
+    ),
     streamStatus(blob),
     getMaintenanceState(blob),
   ]);
@@ -193,17 +362,26 @@ async function todayReply(blob: BlobStore, args: string): Promise<TgReply> {
   ].filter(Boolean);
   return {
     title: "오늘 요약",
-    suffix: [dayLabel(t.day) + " 06시부터", channelTag(ch)].filter(Boolean).join(" · "),
+    suffix: [dayLabel(t.day) + " 06시부터", channelTag(ch)].filter(Boolean)
+      .join(" · "),
     body: {
       lines: [
         `💸 후원 ${t.count}건 · ${won(t.won)}` +
-        (t.count ? ` (바로 적립 ${t.matched} · 선택 대기 ${t.pending} · 단가 아님 ${t.ignored})` : ""),
+        (t.count
+          ? ` (바로 적립 ${t.matched} · 선택 대기 ${t.pending} · 단가 아님 ${t.ignored})`
+          : ""),
         items.length
-          ? `➕ 적립: ${items.map(([item, n]) => `${label(item)} +${roundAmount(n)}`).join(" · ")}`
+          ? `➕ 적립: ${
+            items.map(([item, n]) => `${label(item)} +${roundAmount(n)}`).join(
+              " · ",
+            )
+          }`
           : "➕ 후원으로 적립한 것 없음",
         `📦 ${formatStackForChat(stack).replace(/^📢\s*/, "")}`,
         `📊 엑셀 ${excel.replace(/^📅\s*/, "")}`,
-        `🎥 ${stream.title}${stream.suffix ? ` · ${stream.suffix}` : ""}${!stream.live && stream.lines[0] ? ` · ${stream.lines[0]}` : ""}`,
+        `🎥 ${stream.title}${stream.suffix ? ` · ${stream.suffix}` : ""}${
+          !stream.live && stream.lines[0] ? ` · ${stream.lines[0]}` : ""
+        }`,
         down.length ? `🚧 ${down.join(" · ")} ON` : "",
       ],
     },
@@ -230,8 +408,12 @@ async function resendPending(blob: BlobStore): Promise<TgReply> {
         `선택 대기 · ${won(p.amount)}`,
         {
           facts: [p.donor ? `${p.donor}님` : "", channelTag(channel)],
-          lines: [p.options.map((o) => `${o.label} ${o.count}`).join("  또는  ")],
-          hint: p.active ? "후원자가 채팅으로 고를 수 있는 10분 안이에요. 여기서 골라도 돼요." : "아래에서 골라 주세요.",
+          lines: [
+            p.options.map((o) => `${o.label} ${o.count}`).join("  또는  "),
+          ],
+          hint: p.active
+            ? "후원자가 채팅으로 고를 수 있는 10분 안이에요. 여기서 골라도 돼요."
+            : "아래에서 골라 주세요.",
         },
         choiceKeyboard(channel, p.id, p.options),
         { silent: true },
@@ -246,9 +428,13 @@ async function resendPending(blob: BlobStore): Promise<TgReply> {
         `${h.stuck ? "처리가 멈춘 후원" : "후원 적립 실패"} · ${won(h.amount)}`,
         {
           facts: [h.donor ? `${h.donor}님` : "", channelTag(channel)],
-          lines: [h.changesText ? `반영됨: ${h.changesText}` : "반영된 것 없음"],
+          lines: [
+            h.changesText ? `반영됨: ${h.changesText}` : "반영된 것 없음",
+          ],
           quote: h.stuck ? "" : h.error,
-          hint: h.credit ? "[적립]은 남은 몫만 더해요." : "기록 탭에서 확인해 빠진 만큼 더한 뒤 확인 완료를 눌러 주세요.",
+          hint: h.credit
+            ? "[적립]은 남은 몫만 더해요."
+            : "기록 탭에서 확인해 빠진 만큼 더한 뒤 확인 완료를 눌러 주세요.",
         },
         heldKeyboard(channel, h.id, !!h.credit),
         { level: "warning", silent: true },
@@ -256,7 +442,9 @@ async function resendPending(blob: BlobStore): Promise<TgReply> {
       sent++;
     }
   }
-  if (!choices && !held) return { level: "resolved", title: "처리할 후원이 없어요" };
+  if (!choices && !held) {
+    return { level: "resolved", title: "처리할 후원이 없어요" };
+  }
   const more = choices + held - sent;
   return {
     title: "처리 기다리는 후원",
@@ -264,7 +452,9 @@ async function resendPending(blob: BlobStore): Promise<TgReply> {
     body: {
       lines: [
         `위에 ${sent}건을 버튼과 함께 다시 보냈어요.`,
-        more > 0 ? `나머지 ${more}건은 관리 화면 스택 탭 "선택 대기 후원"에서 처리해 주세요.` : "",
+        more > 0
+          ? `나머지 ${more}건은 관리 화면 스택 탭 "선택 대기 후원"에서 처리해 주세요.`
+          : "",
       ],
     },
   };
@@ -284,12 +474,24 @@ async function maintReply(blob: BlobStore, args: string): Promise<TgReply> {
     suffix: channelTag(ch),
     body: {
       lines: [
-        `모든 기능 점검: ${onOff(st.full)} → ${st.full ? "끄기 /resume" : "켜기 /pause"}`,
-        `모든 채널 점검: ${onOff(st.all)}${st.all ? " (관리 화면에서 끌 수 있어요)" : ""}`,
-        `스택봇 점검모드: ${onOff(stackOn)} → ${stackOn ? "끄기 /stackon" : "켜기 /stackoff"}`,
-        `엑셀봇 점검모드: ${onOff(excelOn)} → ${excelOn ? "끄기 /excelon" : "켜기 /exceloff"}`,
-        others(st.channels).length ? `스택봇 점검 중인 다른 채널: ${others(st.channels).join(", ")}` : "",
-        others(st.excel).length ? `엑셀봇 점검 중인 다른 채널: ${others(st.excel).join(", ")}` : "",
+        `모든 기능 점검: ${onOff(st.full)} → ${
+          st.full ? "끄기 /resume" : "켜기 /pause"
+        }`,
+        `모든 채널 점검: ${onOff(st.all)}${
+          st.all ? " (관리 화면에서 끌 수 있어요)" : ""
+        }`,
+        `스택봇 점검모드: ${onOff(stackOn)} → ${
+          stackOn ? "끄기 /stackon" : "켜기 /stackoff"
+        }`,
+        `엑셀봇 점검모드: ${onOff(excelOn)} → ${
+          excelOn ? "끄기 /excelon" : "켜기 /exceloff"
+        }`,
+        others(st.channels).length
+          ? `스택봇 점검 중인 다른 채널: ${others(st.channels).join(", ")}`
+          : "",
+        others(st.excel).length
+          ? `엑셀봇 점검 중인 다른 채널: ${others(st.excel).join(", ")}`
+          : "",
         "후원 적립은 점검 중에도 계속돼요.",
       ],
     },
@@ -297,34 +499,67 @@ async function maintReply(blob: BlobStore, args: string): Promise<TgReply> {
 }
 
 // /stackoff · /stackon · /exceloff · /excelon [채널] · /pause · /resume
-async function toggleReply(blob: BlobStore, url: URL, name: string, args: string, who: string): Promise<TgReply> {
-  const scope: MaintenanceScope = name.startsWith("stack") ? "channel" : name.startsWith("excel") ? "excel" : "full";
+async function toggleReply(
+  blob: BlobStore,
+  url: URL,
+  name: string,
+  args: string,
+  who: string,
+): Promise<TgReply> {
+  const scope: MaintenanceScope = name.startsWith("stack")
+    ? "channel"
+    : name.startsWith("excel")
+    ? "excel"
+    : "full";
   const on = name.endsWith("off") || name === "pause"; // 점검모드 ON = 봇 멈춤
   const ch = scope === "full" ? null : pickChannel(args);
   if (scope !== "full" && !ch) return badChannel(args);
   const st = await getMaintenanceState(blob);
-  const title = scope === "full" ? `${SCOPE_NAMES.full} ${on ? "ON" : "OFF"}` : `${SCOPE_NAMES[scope]} 점검모드 ${on ? "ON" : "OFF"}`;
+  const title = scope === "full"
+    ? `${SCOPE_NAMES.full} ${on ? "ON" : "OFF"}`
+    : `${SCOPE_NAMES[scope]} 점검모드 ${on ? "ON" : "OFF"}`;
 
   // 위에서 막고 있으면 채널 스위치를 꺼도 봇이 움직이지 않는다.
   if (!on && scope !== "full" && (st.full || (scope === "channel" && st.all))) {
     return {
       level: "warning",
       title: `${st.full ? "모든 기능" : "모든 채널"} 점검이 ON이에요`,
-      body: { lines: [st.full ? "먼저 /resume 로 모든 기능 점검을 꺼 주세요." : "모든 채널 점검은 관리 화면에서 꺼 주세요."] },
+      body: {
+        lines: [
+          st.full
+            ? "먼저 /resume 로 모든 기능 점검을 꺼 주세요."
+            : "모든 채널 점검은 관리 화면에서 꺼 주세요.",
+        ],
+      },
     };
   }
-  const now = scope === "full" ? st.full : (scope === "excel" ? st.excel : st.channels).includes(ch!);
+  const now = scope === "full"
+    ? st.full
+    : (scope === "excel" ? st.excel : st.channels).includes(ch!);
   if (now === on) {
     return { title: `이미 ${title}`, suffix: ch ? channelTag(ch) : "" };
   }
-  const r = await changeMaintenance(blob, url, scope, on, ch, actorFact("telegram", who), 8000, false);
+  const r = await changeMaintenance(
+    blob,
+    url,
+    scope,
+    on,
+    ch,
+    actorFact("telegram", who),
+    8000,
+    false,
+  );
   const desc = scope === "full"
     ? (on
       ? "스택·엑셀 명령과 타이머, 후원 채팅 답장, 예약 공지, 리방 안내를 멈췄어요. 후원 적립은 계속돼요."
       : "모든 기능이 다시 움직여요. (따로 끈 채널·봇은 그대로예요)")
     : scope === "excel"
-    ? (on ? "!엑셀 은 점검 안내만 답하고, 엑셀 타이머는 꺼져요." : "!엑셀 이 다시 답해요.")
-    : (on ? "!스택 은 점검 안내만 답하고, 후원 채팅 답장과 스택 타이머가 멈춰요." : "!스택 과 후원 채팅 답장이 다시 나가요.");
+    ? (on
+      ? "!엑셀 은 점검 안내만 답하고, 엑셀 타이머는 꺼져요."
+      : "!엑셀 이 다시 답해요.")
+    : (on
+      ? "!스택 은 점검 안내만 답하고, 후원 채팅 답장과 스택 타이머가 멈춰요."
+      : "!스택 과 후원 채팅 답장이 다시 나가요.");
   return {
     level: "log",
     title,
