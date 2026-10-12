@@ -1,4 +1,4 @@
-// 2026.10.04 Ver. 1.3.0
+// 2026.10.12 Ver. 1.5.0
 // admin_parts.ts — 관리자 전용 탭·패널 HTML/JS 조각.
 // 탭: 스택 / 기록 / 공지 / 봇(Nightbot) / 설정. 폰은 아래 탭 바, PC 는 왼쪽 메뉴.
 // 색·부품·확인 시트(uiSheet, uiConfirm)는 ./theme.ts 에 있다. 모든 파일은 같은 버전끼리 배포할 것.
@@ -8,19 +8,35 @@ import { PRIMARY_CHANNEL } from "./ui.ts";
 export const EXCEL_ADMIN_URL = "https://aguking-excel.val.run/admin";
 
 // 탭 목록. 각 패널은 data-tab 속성으로 어느 탭에 보일지 정한다.
-export const ADMIN_TABS_HTML = `<nav class="tabbar" role="tablist" aria-label="관리 메뉴">
+export const ADMIN_TABS_HTML =
+  `<nav class="tabbar" role="tablist" aria-label="관리 메뉴">
   <div class="rail-brand">aguking</div>
-  <button class="tab" type="button" role="tab" data-tab-btn="stack">${icon("list-numbers")}<span>스택</span></button>
-  <button class="tab" type="button" role="tab" data-tab-btn="history">${icon("history")}<span>기록</span></button>
-  <button class="tab" type="button" role="tab" data-tab-btn="announce">${icon("speakerphone")}<span>공지</span></button>
-  <button class="tab" type="button" role="tab" data-tab-btn="nightbot">${icon("robot")}<span>봇</span></button>
-  <button class="tab" type="button" role="tab" data-tab-btn="api">${icon("chart-bar")}<span>API</span></button>
-  <button class="tab" type="button" role="tab" data-tab-btn="settings">${icon("settings")}<span>설정</span></button>
+  <button class="tab" type="button" role="tab" data-tab-btn="stack">${
+    icon("list-numbers")
+  }<span>스택</span></button>
+  <button class="tab" type="button" role="tab" data-tab-btn="history">${
+    icon("history")
+  }<span>기록</span></button>
+  <button class="tab" type="button" role="tab" data-tab-btn="announce">${
+    icon("speakerphone")
+  }<span>공지</span></button>
+  <button class="tab" type="button" role="tab" data-tab-btn="nightbot">${
+    icon("robot")
+  }<span>봇</span></button>
+  <button class="tab" type="button" role="tab" data-tab-btn="api">${
+    icon("chart-bar")
+  }<span>API</span></button>
+  <button class="tab" type="button" role="tab" data-tab-btn="settings">${
+    icon("settings")
+  }<span>설정</span></button>
   <div class="rail-sep"></div>
-  <a class="tab rail-only" id="railExcel" href="${EXCEL_ADMIN_URL}">${icon("table")}<span>게스트 엑셀</span></a>
-  <a class="tab rail-only" id="railMonitor" href="/monitor">${icon("device-tv")}<span>방송 화면</span></a>
+  <a class="tab rail-only" id="railExcel" href="${EXCEL_ADMIN_URL}">${
+    icon("table")
+  }<span>게스트 엑셀</span></a>
+  <a class="tab rail-only" id="railMonitor" href="/monitor">${
+    icon("device-tv")
+  }<span>방송 화면</span></a>
 </nav>`;
-
 
 export const ADMIN_SIDE_JS = `
 const ADMIN_TABS = ["stack", "history", "announce", "nightbot", "api", "settings"];
@@ -151,7 +167,10 @@ function buildChannelCommands() {
     // 예전 타이머 주소(q=오늘)로 와도 excel.ts 가 타이머면 "!엑셀"과 같게 답하므로 다시 적용하지 않아도 된다.
     { label: "엑셀 타이머", kind: "timer", name: "엑셀 타이머", needsKey: true,
       interval: "*/30 * * * *", enabled: false, auto: true,
-      text: "$(urlfetch " + EXCEL_ORIGIN + "/?ch=" + enc + "&q=&key=" + key + ")" }
+      text: "$(urlfetch " + EXCEL_ORIGIN + "/?ch=" + enc + "&q=&key=" + key + ")" },
+    // !호출 진 → 텔레그램 알림 (call.ts, 1.5.0). 서버에도 같은 대상 5분 쿨타임이 있다.
+    { label: "!호출 명령어", kind: "command", name: "!호출", needsKey: true, coolDown: 10,
+      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=호출%20$(querystring)&key=" + key + ")" }
   ];
 }
 function renderChannelCommands() {
@@ -202,8 +221,9 @@ async function upsertChannelItem(c, lists) {
       name: c.name,
       message: c.text,
       // 이미 있는 명령어는 권한·쿨다운을 그대로 두고 내용(주소와 key)만 바꾼다.
+      // 새로 만들 때는 항목에 적힌 쿨다운(없으면 5초)을 쓴다.
       userLevel: found && found.userLevel ? found.userLevel : "everyone",
-      coolDown: found ? Math.max(5, found.coolDown) : 5
+      coolDown: found ? Math.max(5, found.coolDown) : (c.coolDown || 5)
     });
     return c.name + (found ? " 명령어를 고쳤어요" : " 명령어를 만들었어요");
   }
@@ -255,7 +275,7 @@ async function applyChannelCommand(c, btn) {
     loadNightbotTimers();
   }
 }
-// 전용 key 를 만들거나 다시 만든 직후: 명령어·타이머 4개를 한 번에 Nightbot 에 등록한다.
+// 전용 key 를 만들거나 다시 만든 직후: 명령어·타이머 5개(!호출 포함)를 한 번에 Nightbot 에 등록한다.
 async function applyAllChannelItems() {
   const lists = {};
   const done = [], failed = [];
@@ -355,7 +375,7 @@ chKeyRegenBtn.onclick = async () => {
   if (nightbotConnected) {
     const account = nightbotAccountName || "연결된 계정";
     box.innerHTML = '<label class="set-row"><span>Nightbot에도 바로 적용' +
-      "<small>" + escText(account) + " 계정의 !스택·!엑셀 명령어와 스택·엑셀 타이머를 새 key로 등록해요. " +
+      "<small>" + escText(account) + " 계정의 !스택·!엑셀·!호출 명령어와 스택·엑셀 타이머를 새 key로 등록해요. " +
       "다른 채널용 key라면 끄세요.</small></span>" +
       '<input class="switch" type="checkbox"></label>';
     applySwitch = box.querySelector("input");

@@ -1,4 +1,4 @@
-// 2026.10.04 Ver. 1.3.0
+// 2026.10.12 Ver. 1.5.0
 // main.ts — HTTP 진입점. 주소별로 알맞은 처리 함수에 넘긴다.
 //
 // 파일 구성 — 모든 파일은 같은 버전끼리 함께 배포할 것.
@@ -11,6 +11,7 @@
 //   admin_parts.ts    : 관리자 전용 탭·패널 조각
 //   announce.ts       : 공지 전송·프리셋·예약·전송 로그·방송 시간 알림
 //   donation.ts       : 투네이션 후원 적립 API (/api/donation)
+//   call.ts           : 채팅 !호출 → 텔레그램으로 사람 부르기 (1.5.0)
 //   nightbot_oauth.ts : Nightbot OAuth 연결과 access token 관리
 //   youtube_mod.ts    : YouTube OAuth + 생방송 채금/숨김 (liveChatBans)
 //   timers.ts         : Nightbot 타이머·명령어 관리, 엑셀 자동 타이머
@@ -34,7 +35,11 @@ import {
   toNfc,
 } from "./ui.ts";
 import { renderAdminHtml } from "./admin_ui.ts";
-import { handleMonitorPos, withMonitorDrag, withMonitorPos } from "./monitor_drag.ts";
+import {
+  handleMonitorPos,
+  withMonitorDrag,
+  withMonitorPos,
+} from "./monitor_drag.ts";
 import {
   AUTO_RESET_KEY,
   BASIC_AUTH_CHALLENGE,
@@ -57,8 +62,8 @@ import {
   listBlobKeys,
   LockBusyError,
   newChannelKey,
-  NO_FRAME_HEADERS,
   nightbotUserName,
+  NO_FRAME_HEADERS,
   randomIndex,
   readAutoResetChannels,
   readChannelKeys,
@@ -82,15 +87,15 @@ import {
   type HistoryEntry,
   isStackAction,
   LEGACY_STACK_GUARD_PREFIX,
-  normalizeItem,
   MAINTENANCE_MESSAGE,
+  type MaintenanceScope,
   NIGHTBOT_MESSAGE_MAX,
+  normalizeItem,
   parsePositiveAmount,
   readHistory,
   readStack,
   roundAmount,
   sendNightbotChat,
-  type MaintenanceScope,
   withStackGuard,
 } from "./stack.ts";
 import {
@@ -128,6 +133,7 @@ import {
   handleYoutubeUnban,
 } from "./youtube_mod.ts";
 import { changeMaintenance, maintenanceBody } from "./bot_control.ts";
+import { handleCall } from "./call.ts";
 import { telegramCommands } from "./tg_commands.ts";
 import {
   handleNightbotCommands,
@@ -161,12 +167,16 @@ function adminLoginPage(loggedOut: boolean): Response {
 @media(prefers-color-scheme:dark){body{background:#161619;color:#f2f1ef}}
 div{text-align:center;padding:24px}a{display:inline-block;margin-top:14px;padding:10px 18px;border-radius:999px;background:#1c1917;color:#faf9f5;text-decoration:none;font-weight:700}
 @media(prefers-color-scheme:dark){a{background:#ff7a45;color:#201007}}</style></head>
-<body><div><p>${loggedOut ? "로그아웃했습니다." : "관리자만 볼 수 있는 화면입니다."}</p>
+<body><div><p>${
+    loggedOut ? "로그아웃했습니다." : "관리자만 볼 수 있는 화면입니다."
+  }</p>
 <a href="/admin?login=1">🔐 관리자 로그인</a></div></body></html>`;
   return htmlResponse(
     html,
     loggedOut ? 200 : 401,
-    loggedOut ? NO_FRAME_HEADERS : { ...NO_FRAME_HEADERS, "WWW-Authenticate": BASIC_AUTH_CHALLENGE },
+    loggedOut
+      ? NO_FRAME_HEADERS
+      : { ...NO_FRAME_HEADERS, "WWW-Authenticate": BASIC_AUTH_CHALLENGE },
   );
 }
 
@@ -256,10 +266,16 @@ function fixGluedAmount(
     : { item: base, amount, valid: true, lastToken: m[2] };
 }
 
-
 // 스택을 바꾸는 명령(추가/차감/빼기/삭제/초기화)은 방장·모더레이터·Nightbot 레귤러만 쓸 수 있다.
 // 그 외 등급이 치면 채팅에 아무것도 보내지 않는다. (빈 응답 = Nightbot 무응답)
-const STACK_EDIT_COMMANDS = new Set(["추가", "차감", "빼기", "삭제", "초기화", "기록초기화"]);
+const STACK_EDIT_COMMANDS = new Set([
+  "추가",
+  "차감",
+  "빼기",
+  "삭제",
+  "초기화",
+  "기록초기화",
+]);
 
 // 매일 06:00 크론(cron.ts)이 보내는 초기화 요청 표시
 const DAILY_RESET_TRIGGER = "daily-reset";
@@ -282,12 +298,17 @@ function newMonitorToken(): string {
   ).join("");
 }
 
-async function readMonitorTokens(blob: BlobStore): Promise<Record<string, string>> {
+async function readMonitorTokens(
+  blob: BlobStore,
+): Promise<Record<string, string>> {
   const raw = await blob.getJSON(MONITOR_TOKENS_KEY);
   return raw && typeof raw === "object" ? raw as Record<string, string> : {};
 }
 
-async function channelOfMonitorToken(blob: BlobStore, token: string): Promise<string | null> {
+async function channelOfMonitorToken(
+  blob: BlobStore,
+  token: string,
+): Promise<string | null> {
   if (!TOKEN_RE.test(token)) return null;
   const tokens = await readMonitorTokens(blob);
   const hit = Object.entries(tokens).find(([, t]) => t === token);
@@ -295,7 +316,11 @@ async function channelOfMonitorToken(blob: BlobStore, token: string): Promise<st
 }
 
 // 채널의 토큰을 돌려준다. 없거나 regen 이면 새로 만든다. (두 관리자가 동시에 눌러도 덮어쓰지 않게 잠금)
-function monitorTokenFor(blob: BlobStore, channel: string, regen: boolean): Promise<string> {
+function monitorTokenFor(
+  blob: BlobStore,
+  channel: string,
+  regen: boolean,
+): Promise<string> {
   return withBlobGuard(blob, SETTINGS_GUARD_KEY, async () => {
     const tokens = await readMonitorTokens(blob);
     if (tokens[channel] && !regen) return tokens[channel];
@@ -309,24 +334,52 @@ function monitorTokenFor(blob: BlobStore, channel: string, regen: boolean): Prom
 // POST /admin/monitor-token { channel } → 새 토큰 (예전 주소는 바로 안 보이게 됨)
 // 로그인하지 않았으면 로그인 창을 띄우지 않고 needLogin 으로 알린다. (설정 화면이 열리자마자 부르므로)
 // &login=1 이면 브라우저 로그인 창을 띄운다. (설정 화면의 "로그인하고 짧은 주소 보기" 버튼)
-async function handleMonitorToken(req: Request, url: URL, blob: BlobStore): Promise<Response> {
+async function handleMonitorToken(
+  req: Request,
+  url: URL,
+  blob: BlobStore,
+): Promise<Response> {
   if (!(await getAuthenticatedAdminUser(req))) {
     if (url.searchParams.get("login") === "1") return unauthorizedResponse();
-    return jsonResponse({ ok: false, needLogin: true, error: "관리자 로그인이 필요합니다." });
+    return jsonResponse({
+      ok: false,
+      needLogin: true,
+      error: "관리자 로그인이 필요합니다.",
+    });
   }
   if (req.method === "GET") {
     const channel = getValidatedChannel(url.searchParams.get("ch"));
-    if (!channel) return jsonResponse({ ok: false, error: "유효하지 않은 채널명입니다." }, 400);
-    return jsonResponse({ ok: true, channel, token: await monitorTokenFor(blob, channel, false) });
+    if (!channel) {
+      return jsonResponse(
+        { ok: false, error: "유효하지 않은 채널명입니다." },
+        400,
+      );
+    }
+    return jsonResponse({
+      ok: true,
+      channel,
+      token: await monitorTokenFor(blob, channel, false),
+    });
   }
   if (req.method !== "POST") {
-    return jsonResponse({ ok: false, error: "Method Not Allowed" }, 405, { Allow: "GET, POST" });
+    return jsonResponse({ ok: false, error: "Method Not Allowed" }, 405, {
+      Allow: "GET, POST",
+    });
   }
   if (!sameOrigin(req, url)) return forbiddenResponse();
   const body = await readJsonBody(req);
   const channel = getValidatedChannel(body?.channel);
-  if (!channel) return jsonResponse({ ok: false, error: "유효하지 않은 채널명입니다." }, 400);
-  return jsonResponse({ ok: true, channel, token: await monitorTokenFor(blob, channel, true) });
+  if (!channel) {
+    return jsonResponse(
+      { ok: false, error: "유효하지 않은 채널명입니다." },
+      400,
+    );
+  }
+  return jsonResponse({
+    ok: true,
+    channel,
+    token: await monitorTokenFor(blob, channel, true),
+  });
 }
 
 // 방송 화면 모양 (채널별 저장, 방송 화면 주소는 그대로)
@@ -344,23 +397,37 @@ async function handleMonitorLook(
 ): Promise<Response> {
   if (url.pathname === "/api/monitor-look") {
     if (req.method !== "GET") {
-      return jsonResponse({ ok: false, error: "Method Not Allowed" }, 405, { Allow: "GET" });
+      return jsonResponse({ ok: false, error: "Method Not Allowed" }, 405, {
+        Allow: "GET",
+      });
     }
     const channel = getValidatedChannel(url.searchParams.get("ch"));
     if (!channel) {
-      return jsonResponse({ ok: false, error: "유효하지 않은 채널명입니다." }, 400);
+      return jsonResponse(
+        { ok: false, error: "유효하지 않은 채널명입니다." },
+        400,
+      );
     }
-    return jsonResponse({ ok: true, channel, look: await readMonitorLook(blob, channel) });
+    return jsonResponse({
+      ok: true,
+      channel,
+      look: await readMonitorLook(blob, channel),
+    });
   }
   if (req.method !== "POST") {
-    return jsonResponse({ ok: false, error: "Method Not Allowed" }, 405, { Allow: "POST" });
+    return jsonResponse({ ok: false, error: "Method Not Allowed" }, 405, {
+      Allow: "POST",
+    });
   }
   if (!(await getAuthenticatedAdminUser(req))) return unauthorizedResponse();
   if (!sameOrigin(req, url)) return forbiddenResponse();
   const body = await readJsonBody(req);
   const channel = getValidatedChannel(body?.channel);
   if (!channel) {
-    return jsonResponse({ ok: false, error: "유효하지 않은 채널명입니다." }, 400);
+    return jsonResponse(
+      { ok: false, error: "유효하지 않은 채널명입니다." },
+      400,
+    );
   }
   const look = sanitizeMonitorLook(body?.look);
   await blob.setJSON(MONITOR_LOOK_KEY_PREFIX + channel, {
@@ -385,8 +452,14 @@ async function handleStackJsonApi(
       : getValidatedChannel(url.searchParams.get("ch"));
     if (!channel) {
       return token !== null
-        ? jsonResponse({ ok: false, error: "방송 화면 주소가 바뀌었습니다." }, 404)
-        : jsonResponse({ ok: false, error: "유효하지 않은 채널명입니다." }, 400);
+        ? jsonResponse(
+          { ok: false, error: "방송 화면 주소가 바뀌었습니다." },
+          404,
+        )
+        : jsonResponse(
+          { ok: false, error: "유효하지 않은 채널명입니다." },
+          400,
+        );
     }
     // blob 읽기 한 번은 그 자체로 온전하므로 잠금 없이 읽는다.
     // 방송 화면은 &look=1 로 숫자와 모양을 한 번에 받아 간다. (요청 수를 줄이고 모양도 빨리 바뀌게)
@@ -423,9 +496,10 @@ async function handleStackJsonApi(
 
   // 서버 간 호출이 ?key= 로 오면 Warning으로 헤더 전환을 알린다 (차단하지 않음).
   // Nightbot 경로(handleNightbotRequest)는 urlfetch라 ?key= 가 정상이므로 경고하지 않는다.
-  const queryKeyWarn: Record<string, string> = apiKey && usedQueryKey(req, ["x-stack-key"])
-    ? { Warning: '299 - "query ?key= is deprecated, use x-stack-key header"' }
-    : {};
+  const queryKeyWarn: Record<string, string> =
+    apiKey && usedQueryKey(req, ["x-stack-key"])
+      ? { Warning: '299 - "query ?key= is deprecated, use x-stack-key header"' }
+      : {};
 
   const body = await readJsonBody(req);
   if (!body) {
@@ -453,12 +527,16 @@ async function handleStackJsonApi(
       facts: [actorFact("admin", adminUser), channelTag(channel)],
       lines: ["스택 기록(History)을 모두 지웠어요. 되돌릴 수 없어요."],
     });
-    return jsonResponse({
-      ok: true,
-      action,
-      channel,
-      message: "기록 (History) 을 초기화했습니다.",
-    }, 200, queryKeyWarn);
+    return jsonResponse(
+      {
+        ok: true,
+        action,
+        channel,
+        message: "기록 (History) 을 초기화했습니다.",
+      },
+      200,
+      queryKeyWarn,
+    );
   }
 
   if (!isStackAction(action)) {
@@ -488,14 +566,18 @@ async function handleStackJsonApi(
         now - Date.parse(e.time) < DAILY_RESET_DEDUPE_MS
       );
       if (alreadyDone) {
-        return jsonResponse({
-          ok: true,
-          action,
-          channel,
-          skipped: true,
-          stack: await readStack(blob, channel),
-          message: "최근 1시간 안에 매일 초기화를 이미 실행해서 건너뜁니다.",
-        }, 200, queryKeyWarn);
+        return jsonResponse(
+          {
+            ok: true,
+            action,
+            channel,
+            skipped: true,
+            stack: await readStack(blob, channel),
+            message: "최근 1시간 안에 매일 초기화를 이미 실행해서 건너뜁니다.",
+          },
+          200,
+          queryKeyWarn,
+        );
       }
     }
 
@@ -592,7 +674,10 @@ async function handleAdminSendStack(
   const body = await readJsonBody(req);
   const channel = getValidatedChannel(body?.channel);
   if (!channel) {
-    return jsonResponse({ ok: false, error: "유효하지 않은 채널명입니다." }, 400);
+    return jsonResponse(
+      { ok: false, error: "유효하지 않은 채널명입니다." },
+      400,
+    );
   }
 
   const stack = await readStack(blob, channel);
@@ -641,12 +726,12 @@ async function handleAdminSendStack(
     ...(omitted ? { omitted } : {}),
     actor: adminUser,
     ...(logWarning
-      ? { logWarning: `전송은 성공했지만 기록 저장에 실패했습니다: ${logWarning}` }
+      ? {
+        logWarning: `전송은 성공했지만 기록 저장에 실패했습니다: ${logWarning}`,
+      }
       : {}),
   });
 }
-
-
 
 // 점검 모드 바꾸기(changeMaintenance)는 bot_control.ts 로 옮겼다. (텔레그램 명령도 같이 쓴다)
 
@@ -668,6 +753,25 @@ async function handleNightbotRequest(
     requestedQuery && !checkNightbotApiKey(req) &&
     !(await checkChannelKey(req, channel, blob))
   ) return forbiddenResponse();
+
+  // !호출 진 : 텔레그램으로 사람 부르기 (call.ts, 1.5.0)
+  // Nightbot 명령어 !호출 이 q=호출%20$(querystring) 으로 부른다.
+  // 스택봇 점검과 상관없이 동작한다. 모든 기능 점검 중에만 멈춘다. 타이머 요청은 무시한다.
+  if (/^호출(\s|$)/.test(requestedQuery)) {
+    if (isNightbotTimer(req)) return textResponse("");
+    if ((await getMaintenanceState(blob)).full) {
+      return textResponse(MAINTENANCE_MESSAGE);
+    }
+    return textResponse(
+      await handleCall(
+        blob,
+        channel,
+        nightbotUserName(req),
+        requestedQuery.replace(/^호출\s*/, ""),
+      ),
+    );
+  }
+
   // !스택 오프 / !스택 온 : 이 채널 스택봇 점검모드 ON / OFF (관리 화면 "이 채널 스택봇 점검"과 같음)
   // 점검 중에도 켤 수 있어야 하므로 점검 확인보다 먼저 처리한다. 방장·모더레이터·레귤러만. (시청자는 무응답)
   const toggle = botToggleWord(requestedQuery);
@@ -677,16 +781,34 @@ async function handleNightbotRequest(
     if (st.full || st.all) {
       return textResponse(
         toggle
-          ? `🚧 ${st.full ? "모든 기능" : "모든 채널"} 점검이 ON이라 관리 화면에서만 OFF 할 수 있어요.`
+          ? `🚧 ${
+            st.full ? "모든 기능" : "모든 채널"
+          } 점검이 ON이라 관리 화면에서만 OFF 할 수 있어요.`
           : `🚧 ${st.full ? "모든 기능" : "모든 채널"} 점검이 이미 ON이에요.`,
       );
     }
     const off = !toggle;
     if (st.channels.includes(channel) === off) {
-      return textResponse(off ? "🚧 스택봇 점검모드가 이미 ON이에요." : "✅ 스택봇 점검모드가 이미 OFF예요.");
+      return textResponse(
+        off
+          ? "🚧 스택봇 점검모드가 이미 ON이에요."
+          : "✅ 스택봇 점검모드가 이미 OFF예요.",
+      );
     }
-    await changeMaintenance(blob, url, "channel", off, channel, actorFact("chat", nightbotUserName(req)), 3000);
-    return textResponse(off ? "🚧 스택봇 점검모드 ON (!스택 온 으로 해제)" : "✅ 스택봇 점검모드 OFF");
+    await changeMaintenance(
+      blob,
+      url,
+      "channel",
+      off,
+      channel,
+      actorFact("chat", nightbotUserName(req)),
+      3000,
+    );
+    return textResponse(
+      off
+        ? "🚧 스택봇 점검모드 ON (!스택 온 으로 해제)"
+        : "✅ 스택봇 점검모드 OFF",
+    );
   }
 
   // 점검 중: 명령어(!스택 …)는 점검 안내로 답하고, 스택 타이머는 아무 말도 하지 않는다.
@@ -708,7 +830,6 @@ async function handleNightbotRequest(
     return textResponse(formatStackForChat(await readStack(blob, channel)));
   }
   {
-
     const parts = requestedQuery.split(/\s+/);
     const command = parts[0];
 
@@ -738,48 +859,51 @@ async function handleNightbotRequest(
     // 수량 해석("먹어3")에 쓰는 현재 스택 읽기부터 적립까지 한 덩어리로 처리한다.
     if (command === "추가" || command === "차감" || command === "빼기") {
       return await withStackGuard(blob, channel, async () => {
-      const action = command === "추가" ? "추가" : "차감";
-      const stack = await readStack(blob, channel);
-      const parsed = fixGluedAmount(splitItemAndAmount(parts.slice(1)), stack);
-      if (!parsed.item) {
-        return textResponse(
-          command === "추가"
-            ? "사용법 : !스택 추가 [항목] [숫자 (생략가능, 소수 가능)]"
-            : "사용법 : !스택 차감 (빼기) [항목] [숫자 (생략가능, 소수 가능)]",
+        const action = command === "추가" ? "추가" : "차감";
+        const stack = await readStack(blob, channel);
+        const parsed = fixGluedAmount(
+          splitItemAndAmount(parts.slice(1)),
+          stack,
         );
-      }
-      if (!parsed.valid) {
-        return textResponse(
-          `수량은 0보다 큰 숫자로 입력해주세요. (예: !스택 ${command} ${parsed.item} 2)`,
-        );
-      }
-      if (action === "추가" && endsWithBareNumber(parsed.item)) {
-        return textResponse(
-          `항목 이름(\"${parsed.item}\") 끝에 숫자가 포함되어 있어 추가하지 않았습니다.`,
-        );
-      }
+        if (!parsed.item) {
+          return textResponse(
+            command === "추가"
+              ? "사용법 : !스택 추가 [항목] [숫자 (생략가능, 소수 가능)]"
+              : "사용법 : !스택 차감 (빼기) [항목] [숫자 (생략가능, 소수 가능)]",
+          );
+        }
+        if (!parsed.valid) {
+          return textResponse(
+            `수량은 0보다 큰 숫자로 입력해주세요. (예: !스택 ${command} ${parsed.item} 2)`,
+          );
+        }
+        if (action === "추가" && endsWithBareNumber(parsed.item)) {
+          return textResponse(
+            `항목 이름(\"${parsed.item}\") 끝에 숫자가 포함되어 있어 추가하지 않았습니다.`,
+          );
+        }
 
-      // 흡연/금연, 먹어/먹지마는 후원과 같은 상쇄 규칙으로 추가한다.
-      if (action === "추가") {
-        const offsetReply = await addWithOffset(
+        // 흡연/금연, 먹어/먹지마는 후원과 같은 상쇄 규칙으로 추가한다.
+        if (action === "추가") {
+          const offsetReply = await addWithOffset(
+            blob,
+            channel,
+            parsed.item,
+            parsed.amount,
+            historyMeta,
+          );
+          if (offsetReply !== null) return textResponse(offsetReply);
+        }
+
+        const result = await applyStackAction(
           blob,
           channel,
+          action,
           parsed.item,
           parsed.amount,
           historyMeta,
         );
-        if (offsetReply !== null) return textResponse(offsetReply);
-      }
-
-      const result = await applyStackAction(
-        blob,
-        channel,
-        action,
-        parsed.item,
-        parsed.amount,
-        historyMeta,
-      );
-      return textResponse(result.message, 200);
+        return textResponse(result.message, 200);
       });
     }
 
@@ -834,19 +958,29 @@ export default async function (req: Request): Promise<Response> {
     // 아무것도 바뀌지 않았으므로 다시 하면 된다. Nightbot 명령은 채팅 안내, 그 밖에는 503.
     // (503 이면 후원 중계기·06시 크론이 다시 보낸다)
     if (err instanceof LockBusyError) {
-      const isNightbot = (url.pathname === "/" || !url.pathname.startsWith("/admin")) &&
+      const isNightbot =
+        (url.pathname === "/" || !url.pathname.startsWith("/admin")) &&
         url.searchParams.has("ch") && !url.pathname.startsWith("/api/");
       if (isNightbot) {
-        return textResponse(isNightbotTimer(req) ? "" : "⏳ 다른 처리와 겹쳤어요. 잠시 뒤 다시 해 주세요.");
+        return textResponse(
+          isNightbotTimer(req)
+            ? ""
+            : "⏳ 다른 처리와 겹쳤어요. 잠시 뒤 다시 해 주세요.",
+        );
       }
-      return jsonResponse({ ok: false, retry: true, error: err.message }, 503, { "retry-after": "5" });
+      return jsonResponse({ ok: false, retry: true, error: err.message }, 503, {
+        "retry-after": "5",
+      });
     }
     throw err;
   }
 }
 
-async function route(req: Request, url: URL, blob: BlobStore): Promise<Response> {
-
+async function route(
+  req: Request,
+  url: URL,
+  blob: BlobStore,
+): Promise<Response> {
   // /admin 은 로그인한 관리자만 볼 수 있다. (기록 조회 포함)
   if (url.pathname === "/admin") {
     // Nightbot OAuth 의 기본 Redirect URI 도 /admin 이다.
@@ -898,7 +1032,11 @@ async function route(req: Request, url: URL, blob: BlobStore): Promise<Response>
         : null;
       // 배지 끌어 옮기기 스크립트와 저장된 자리를 같이 넣는다. (monitor_drag.ts)
       return htmlResponse(
-        await withMonitorDrag(renderMonitorHtml(true, look, items), blob, channel),
+        await withMonitorDrag(
+          renderMonitorHtml(true, look, items),
+          blob,
+          channel,
+        ),
       );
     }
     // 방송 화면 설정 화면은 관리자 저장 버튼이 있어서 iframe 에 넣지 못하게 한다. (방송 화면 자체는 그대로)
@@ -926,7 +1064,12 @@ async function route(req: Request, url: URL, blob: BlobStore): Promise<Response>
       : null;
     // 배지 끌어 옮기기 스크립트와 저장된 자리를 같이 넣는다. 채널 이름 대신 토큰만 넣는다. (monitor_drag.ts)
     return htmlResponse(
-      await withMonitorDrag(renderMonitorHtml(true, look, items, token), blob, channel, token),
+      await withMonitorDrag(
+        renderMonitorHtml(true, look, items, token),
+        blob,
+        channel,
+        token,
+      ),
     );
   }
   if (url.pathname === "/admin/api-usage") {
@@ -938,7 +1081,8 @@ async function route(req: Request, url: URL, blob: BlobStore): Promise<Response>
   // 텔레그램 알림 버튼 · /status. 텔레그램 서버가 부르고, 봇 토큰에서 만든 비밀값 헤더로 확인한다. (관리자 로그인 없음)
   if (url.pathname === TELEGRAM_WEBHOOK_PATH) {
     return handleTelegramWebhook(req, blob, {
-      resolve: (action, verb, who) => resolveTelegramButton(blob, action, verb, who),
+      resolve: (action, verb, who) =>
+        resolveTelegramButton(blob, action, verb, who),
       status: () => telegramStatusBody(blob),
       command: telegramCommands(blob, url), // /today · /stack · /pending · /stackoff · /say … (tg_commands.ts)
     });
@@ -946,7 +1090,10 @@ async function route(req: Request, url: URL, blob: BlobStore): Promise<Response>
   if (url.pathname === "/admin/monitor-token") {
     return handleMonitorToken(req, url, blob);
   }
-  if (url.pathname === "/api/monitor-look" || url.pathname === "/admin/monitor-look") {
+  if (
+    url.pathname === "/api/monitor-look" ||
+    url.pathname === "/admin/monitor-look"
+  ) {
     return handleMonitorLook(req, url, blob);
   }
   // 방송 화면에서 끌어 옮긴 배지 자리 저장 (monitor_drag.ts)
@@ -975,7 +1122,12 @@ async function route(req: Request, url: URL, blob: BlobStore): Promise<Response>
     // 방송 화면이 계속 부르는 곳이라, 크론이 멈춰도 여기서 상태를 확인한다. (3분에 한 번, 기다리지 않음)
     if (req.method === "GET") checkHealth(blob).catch(() => {});
     // 방송 화면(&look=1) 응답에는 끌어 옮긴 배지 자리(pos)도 실어 보낸다. (monitor_drag.ts)
-    return withMonitorPos(req, url, blob, await handleStackJsonApi(req, url, blob));
+    return withMonitorPos(
+      req,
+      url,
+      blob,
+      await handleStackJsonApi(req, url, blob),
+    );
   }
   if (url.pathname === "/api/donation") {
     const res = await handleDonationApi(req, url, blob);
@@ -1069,7 +1221,8 @@ async function route(req: Request, url: URL, blob: BlobStore): Promise<Response>
         .catch((err) =>
           reportProblem(blob, "bot_timers", "점검 타이머 끄기·켜기 오류", {
             quote: String(err),
-            hint: "관리 화면 봇 탭에서 Nightbot 연결을 확인해 주세요. 1분마다 다시 시도해요.",
+            hint:
+              "관리 화면 봇 탭에서 Nightbot 연결을 확인해 주세요. 1분마다 다시 시도해요.",
           }, { level: "warning" })
         );
       // 상태 점검이 실패해도 이미 끝난 예약 공지 결과를 500 으로 바꾸지 않는다.
@@ -1092,7 +1245,9 @@ async function route(req: Request, url: URL, blob: BlobStore): Promise<Response>
         for (const { key } of await listBlobKeys(blob, prefix)) {
           // 예전 버전이 남긴 잠금 키(stack_guard_<채널>)는 채널이 아니다. 잠금 모양이면 치운다.
           // (이름만 보고 빼면 "guard_" 로 시작하는 진짜 채널이 목록에서 사라진다)
-          if (prefix === "stack_" && key.startsWith(LEGACY_STACK_GUARD_PREFIX)) {
+          if (
+            prefix === "stack_" && key.startsWith(LEGACY_STACK_GUARD_PREFIX)
+          ) {
             const value = await blob.getJSON(key).catch(() => null);
             if (isLockMark(value)) {
               await blob.delete(key).catch(() => {});
@@ -1114,13 +1269,18 @@ async function route(req: Request, url: URL, blob: BlobStore): Promise<Response>
     autoReset.forEach(add);
     maint.channels.forEach(add);
     const channels = [...names].sort((a, b) =>
-      a === PRIMARY_CHANNEL ? -1 : b === PRIMARY_CHANNEL ? 1 : a.localeCompare(b, "ko")
+      a === PRIMARY_CHANNEL
+        ? -1
+        : b === PRIMARY_CHANNEL
+        ? 1
+        : a.localeCompare(b, "ko")
     ).map((name) => ({
       name,
       primary: name === PRIMARY_CHANNEL,
       key: !!keys[name],
       autoReset: autoReset.includes(name),
-      maintenance: maint.full || maint.all || maint.channels.includes(name) || maint.excel.includes(name),
+      maintenance: maint.full || maint.all || maint.channels.includes(name) ||
+        maint.excel.includes(name),
     }));
     return jsonResponse({ ok: true, channels });
   }
@@ -1136,7 +1296,10 @@ async function route(req: Request, url: URL, blob: BlobStore): Promise<Response>
       const body = await readJsonBody(req);
       ch = getValidatedChannel(body?.channel);
       if (!ch) {
-        return jsonResponse({ ok: false, error: "채널명이 올바르지 않습니다." }, 400);
+        return jsonResponse(
+          { ok: false, error: "채널명이 올바르지 않습니다." },
+          400,
+        );
       }
       const target = ch;
       const action = body?.action;
@@ -1145,40 +1308,52 @@ async function route(req: Request, url: URL, blob: BlobStore): Promise<Response>
         action !== "regen-key" && action !== "delete-key" &&
         !(action === "auto-reset" && typeof on === "boolean")
       ) {
-        return jsonResponse({ ok: false, error: "알 수 없는 요청입니다." }, 400);
+        return jsonResponse(
+          { ok: false, error: "알 수 없는 요청입니다." },
+          400,
+        );
       }
       // 읽고-바꾸고-쓰는 사이에 다른 관리자의 변경을 덮어쓰지 않게 잠금 안에서 처리한다.
       // 반환값 = 텔레그램 "관리 변경" 알림 제목 (바뀐 것이 없으면 빈 값)
-      const changed = await withBlobGuard(blob, SETTINGS_GUARD_KEY, async () => {
-        if (action === "regen-key" || action === "delete-key") {
-          const keys = await readChannelKeys(blob);
-          const had = !!keys[target];
-          if (action === "regen-key") keys[target] = newChannelKey();
-          else delete keys[target];
-          await blob.setJSON(CHANNEL_KEYS_KEY, keys);
-          return action === "regen-key"
-            ? (had ? "채널 key 다시 만듦" : "채널 key 만듦")
-            : (had ? "채널 key 삭제" : "");
-        }
-        const list = new Set(await readAutoResetChannels(blob));
-        const was = list.has(target);
-        if (on) list.add(target);
-        else list.delete(target);
-        await blob.setJSON(AUTO_RESET_KEY, [...list]);
-        return was === on ? "" : `06시 자동 초기화 ${on ? "켬" : "끔"}`;
-      });
+      const changed = await withBlobGuard(
+        blob,
+        SETTINGS_GUARD_KEY,
+        async () => {
+          if (action === "regen-key" || action === "delete-key") {
+            const keys = await readChannelKeys(blob);
+            const had = !!keys[target];
+            if (action === "regen-key") keys[target] = newChannelKey();
+            else delete keys[target];
+            await blob.setJSON(CHANNEL_KEYS_KEY, keys);
+            return action === "regen-key"
+              ? (had ? "채널 key 다시 만듦" : "채널 key 만듦")
+              : (had ? "채널 key 삭제" : "");
+          }
+          const list = new Set(await readAutoResetChannels(blob));
+          const was = list.has(target);
+          if (on) list.add(target);
+          else list.delete(target);
+          await blob.setJSON(AUTO_RESET_KEY, [...list]);
+          return was === on ? "" : `06시 자동 초기화 ${on ? "켬" : "끔"}`;
+        },
+      );
       if (changed) {
         await notifyEvent(blob, "admin", changed, {
           facts: [actorFact("admin", settingsAdmin), `채널 ${target}`],
           lines: action === "regen-key"
-            ? ["예전 key 는 바로 막혀요. Nightbot 명령어·타이머가 새 key 로 바뀌었는지 확인해 주세요."]
+            ? [
+              "예전 key 는 바로 막혀요. Nightbot 명령어·타이머가 새 key 로 바뀌었는지 확인해 주세요.",
+            ]
             : [],
         });
       }
     } else {
       ch = getValidatedChannel(url.searchParams.get("ch"));
       if (!ch) {
-        return jsonResponse({ ok: false, error: "채널명이 올바르지 않습니다." }, 400);
+        return jsonResponse(
+          { ok: false, error: "채널명이 올바르지 않습니다." },
+          400,
+        );
       }
     }
     const [keys, autoReset] = await Promise.all([
@@ -1216,9 +1391,11 @@ async function route(req: Request, url: URL, blob: BlobStore): Promise<Response>
         400,
       );
     }
-    const scope: MaintenanceScope = body.scope === "full" || body.scope === "channel" || body.scope === "excel"
-      ? body.scope
-      : "all";
+    const scope: MaintenanceScope =
+      body.scope === "full" || body.scope === "channel" ||
+        body.scope === "excel"
+        ? body.scope
+        : "all";
     let target: string | null = null;
     if (scope === "channel" || scope === "excel") {
       target = getValidatedChannel(body.channel);
@@ -1229,9 +1406,20 @@ async function route(req: Request, url: URL, blob: BlobStore): Promise<Response>
         );
       }
     }
-    const r = await changeMaintenance(blob, url, scope, body.on, target, actorFact("admin", maintAdmin));
+    const r = await changeMaintenance(
+      blob,
+      url,
+      scope,
+      body.on,
+      target,
+      actorFact("admin", maintAdmin),
+    );
     const shown = target ?? getValidatedChannel(body.channel);
-    return jsonResponse({ ...maintenanceBody(r.state, shown), timers: r.timers, timerError: r.timerError });
+    return jsonResponse({
+      ...maintenanceBody(r.state, shown),
+      timers: r.timers,
+      timerError: r.timerError,
+    });
   }
 
   // 시간 기준 운영에서는 YouTube 연동을 쓰지 않는다.
