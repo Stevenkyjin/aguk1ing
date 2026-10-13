@@ -1,8 +1,10 @@
-// 2026.10.12 Ver. 1.5.0
+// 2026.10.13 Ver. 1.5.5
 // call.ts — 채팅 "!호출 <이름>" → 텔레그램 알림으로 사람 부르기.
 // main.ts handleNightbotRequest 가 부른다. 부른 사람은 Nightbot-User 헤더의 이름.
 // 같은 대상은 CALL_COOLDOWN_MS 동안 한 번만 알린다. (도배 방지)
-// call_cooldown_* 키는 임시값이라 백업하지 않는다. (ops.ts 백업은 등록한 키만 담으므로 따로 할 일 없음)
+// 사용법 안내도 채널마다 USAGE_COOLDOWN_MS 동안 한 번만 보낸다.
+// 쿨다운 중 남은 시간 안내도 대상마다 WAIT_NOTICE_COOLDOWN_MS 동안 한 번만 보낸다.
+// call_cooldown_* / call_usage_* / call_wait_* 키는 임시값이라 백업하지 않는다. (ops.ts 백업은 등록한 키만 담으므로 따로 할 일 없음)
 import { toNfc } from "./shared.ts";
 import { type BlobStore, getJSONOr } from "./core.ts";
 import { channelTag, notifyTelegram } from "./notify.ts";
@@ -13,7 +15,23 @@ import { channelTag, notifyTelegram } from "./notify.ts";
 const CALL_TARGETS: Record<string, string> = {
   "진": "",
 };
-const CALL_COOLDOWN_MS = 10 * 60 * 1000; // 같은 대상 10분에 한 번
+const CALL_COOLDOWN_MS = 5 * 60 * 1000; // 같은 대상 5분에 한 번
+const USAGE_COOLDOWN_MS = 5 * 60 * 1000; // 사용법 안내는 채널당 5분에 한 번
+const WAIT_NOTICE_COOLDOWN_MS = 1 * 60 * 1000; // 남은 시간 안내는 대상당 1분에 한 번
+
+// key 에 기록된 시각으로부터 cooldownMs 가 지났으면 지금 시각을 기록하고 true.
+// 아직이면 아무것도 안 하고 false.
+async function passCooldown(
+  blob: BlobStore,
+  key: string,
+  cooldownMs: number,
+): Promise<boolean> {
+  const last = await getJSONOr<{ at?: string } | null>(blob, key, null);
+  const since = Date.now() - Date.parse(String(last?.at ?? ""));
+  if (since < cooldownMs) return false;
+  await blob.setJSON(key, { at: new Date().toISOString() });
+  return true;
+}
 
 export async function handleCall(
   blob: BlobStore,
@@ -24,15 +42,26 @@ export async function handleCall(
   const target = toNfc(String(rawTarget ?? "")).replace(/^@+/, "").trim();
   const names = Object.keys(CALL_TARGETS);
   if (!Object.hasOwn(CALL_TARGETS, target)) {
-    return `사용법 : !호출 [${names.join(" / ")}]`;
+    if (
+      !(await passCooldown(blob, `call_usage_${channel}`, USAGE_COOLDOWN_MS))
+    ) {
+      return "";
+    }
+    return `사용법 : !호출 ${names.join(" / ")}`;
   }
 
   const key = `call_cooldown_${channel}_${target}`;
   const last = await getJSONOr<{ at?: string } | null>(blob, key, null);
   const since = Date.now() - Date.parse(String(last?.at ?? ""));
   if (since < CALL_COOLDOWN_MS) {
+    const waitKey = `call_wait_${channel}_${target}`;
+    if (!(await passCooldown(blob, waitKey, WAIT_NOTICE_COOLDOWN_MS))) {
+      return "";
+    }
     const left = Math.ceil((CALL_COOLDOWN_MS - since) / 60000);
-    return `🙅 호출은 10분에 한 번! ${left}분 남았어요.`;
+    return `🙅 호출은 ${
+      CALL_COOLDOWN_MS / 60000
+    }분에 한 번! ${left}분 남았어요.`;
   }
   await blob.setJSON(key, {
     at: new Date().toISOString(),
