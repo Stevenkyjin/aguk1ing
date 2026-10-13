@@ -1,4 +1,4 @@
-// 2026.10.11 Ver. 1.4.2
+// 2026.10.12 Ver. 1.4.4
 // donation.ts — 투네이션 후원 적립 API (/api/donation).
 // main.ts 가 80,000자 제한을 넘지 않도록 분리한 파일이다.
 // 스택 엔진은 stack.ts, 공통 도구는 core.ts 에서 바로 가져온다.
@@ -15,13 +15,19 @@
 //   남은 몫 = plan - changes. 텔레그램 [적립] 버튼(creditHeldDonation)이 남은 몫만 적립하고 확인 완료로 표시한다.
 //   반영 여부를 확실히 모르면(uncertain · 오류 기록 없이 멈춘 후원) 적립 버튼을 달지 않는다. (두 번 적립 방지)
 //
-// 룰렛 후원 (1.4.0, 1.4.1 대상 룰렛만, 1.4.2 짠 룰렛 2개)
-//   중계기가 body.roulette (문자열 또는 배열)로 룰렛 결과를 보낸다.
-//   대상 룰렛 = ROULETTE_RESULTS 에 등록된 결과가 하나라도 나온 룰렛. (지금은 10,000원·2,000원 짠 룰렛)
-//   ROULETTE_LIVE=on  : 대상 룰렛은 금액 규칙을 건너뛰고 룰렛 결과로만 적립한다. (이중 적립 방지)
-//                       대상이 아닌 룰렛은 예전처럼 금액 규칙으로 처리한다.
-//   ROULETTE_LIVE 없음 : 모든 룰렛을 예전처럼 금액 규칙으로 처리한다. 룰렛 결과는 텔레그램으로 알리기만 한다.
-//   어느 쪽이든 룰렛 후원은 결과·처리 내용을 텔레그램으로 소리 없이 알린다.
+// 룰렛 후원 (1.4.0, 1.4.1 대상 룰렛만, 1.4.2 짠 룰렛 2개, 1.4.3 룰렛은 룰렛 결과로만)
+//   중계기가 body.roulette 로 [룰렛 이름, 당첨 항목] 을 보낸다. (중계기 1.5.0 부터 당첨 항목 하나만)
+//   중계기가 대상 룰렛(짠풍 · 존나게큰짠풍)만 보내고, 다른 룰렛은 아예 보내지 않는다.
+//   ROULETTE_LIVE=on  : 룰렛 후원은 금액 규칙을 건너뛰고 룰렛 결과로만 적립한다. (1.4.3)
+//                       ROULETTE_RESULTS 에 없는 결과(꽝·나가리 등)는 적립하지 않는다.
+//                       (1.4.2 까지는 등록된 결과가 없으면 금액 규칙으로 넘어갔다)
+//   ROULETTE_LIVE 없음 : 모든 룰렛을 예전처럼 금액 규칙으로 처리한다.
+//   룰렛을 연속으로 돌리면 같은 결과가 몇 초 간격으로 와서, 룰렛은 "중복 의심" 알림을 보내지 않는다. (1.4.3)
+//   룰렛 결과 텔레그램 알림은 ROULETTE_NOTIFY=on 일 때만 보낸다. (1.4.3, 기본 끔 · 적립 실패 알림은 그대로)
+//
+// 후원 채팅 답장 (1.4.4)
+//   "💸 홍길동님 후원 / 🚭 금연 +1 / 🚭 금연 2(누적)" 처럼 이번에 쌓인 수와 누적을 함께 보여 준다.
+//   룰렛은 "🎰 … 룰렛", 상쇄는 "🚬 흡연 -1(상쇄) / 🚬 흡연 0(누적)". 채팅 !스택 추가 응답은 그대로.
 import { label, toNfc } from "./shared.ts";
 import {
   type BlobStore,
@@ -98,10 +104,9 @@ const DONATION_OPPOSITE: Record<string, string> = {
 
 // ── 룰렛 (1.4.2) ──
 // 대상 룰렛 결과 → 적립. 키는 투네이션 룰렛 항목 이름 그대로 (공백은 하나로 줄여서 비교).
-// 여기 등록된 결과가 하나라도 나온 룰렛만 "대상 룰렛"으로 본다. 나머지 룰렛은 예전처럼 금액 규칙.
-// 대상: 10,000원 룰렛 · 2,000원 룰렛. 결과는 모두 "짠" 스택으로 간다.
+// 대상: 10,000원 룰렛(존나게큰짠풍) · 2,000원 룰렛(짠풍). 결과는 모두 "짠" 스택으로 간다.
 // 같은 이름(3잔·짠)은 두 룰렛에서 수량이 같아서 한 줄로 충분하다.
-// 적립하지 않는 결과(꽝 등)가 생기면 count: 0 으로 넣는다. (안 넣으면 그 결과일 때 금액 규칙으로 넘어간다)
+// 여기 없는 결과(꽝·나가리 등)는 적립하지 않는다. (1.4.3 부터 금액 규칙으로 넘어가지 않음)
 const ROULETTE_RESULTS: Record<string, { item: string; count: number }> = {
   // 10,000원 룰렛
   "10잔": { item: "짠", count: 10 },
@@ -119,9 +124,13 @@ const ROULETTE_ITEMS = new Set(
   Object.values(ROULETTE_RESULTS).map((r) => r.item).filter(Boolean),
 );
 
-// ROULETTE_LIVE=on 일 때만 룰렛 결과로 적립한다. 꺼져 있으면 예전처럼 금액 규칙 + 텔레그램 안내만.
+// ROULETTE_LIVE=on 일 때만 룰렛 결과로 적립한다. 꺼져 있으면 예전처럼 금액 규칙.
 const rouletteLive = () =>
   (Deno.env.get("ROULETTE_LIVE") || "").trim().toLowerCase() === "on";
+
+// 룰렛 후원 결과 알림. ROULETTE_NOTIFY=on 일 때만 보낸다. (1.4.3, 기본 끔 · 적립 실패는 따로 알림)
+const rouletteNotifyOn = () =>
+  (Deno.env.get("ROULETTE_NOTIFY") || "").trim().toLowerCase() === "on";
 
 const normRoulette = (r: string) => toNfc(r).replace(/\s+/g, " ").trim();
 
@@ -206,6 +215,7 @@ async function readDonationIds(
 // UID 가 없으면: 다시 보낸 것과 새 후원을 가를 방법이 없어서 중복으로 막는다.
 // UID 가 다르면: 새 후원일 수 있으므로 적립하고, 사람이 확인하도록 텔레그램으로 알린다.
 //   (예전에는 UID 가 달라도 막았는데, 같은 사람이 같은 금액을 연달아 후원하면 한 건이 사라졌다)
+//   룰렛은 연속으로 돌리면 같은 결과가 몇 초 간격으로 오는 게 정상이라 알리지 않는다. (1.4.3)
 const DONATION_DEDUPE_WINDOW_MS = 5 * 1000;
 const DONATION_DEDUPE_AFTER_DONE_MS = 3 * 1000;
 const DONATION_INFLIGHT_MAX_MS = 30 * 1000;
@@ -579,6 +589,7 @@ function formatDonationChanges(changes: DonationChange[]): string {
 }
 
 // Nightbot "!스택 추가 흡연" 응답("🚬 흡연 2")과 같은 모양으로 만든다.
+// (채팅 !스택 추가 응답용. 후원 채팅 답장은 formatDonationReply 가 따로 만든다)
 function formatChangeParts(changes: DonationChange[]): string[] {
   return changes.map((c) =>
     c.action === "추가"
@@ -589,19 +600,25 @@ function formatChangeParts(changes: DonationChange[]): string[] {
   );
 }
 
-// roulette 이면 "🎰 홍길동님 룰렛 · …" (1.4.0)
+// 후원 채팅 답장 (1.4.4): "💸 홍길동님 후원 / 🚭 금연 +1 / 🚭 금연 2(누적)"
+// roulette 이면 "🎰 홍길동님 룰렛 / 🍻 짠 +2 / 🍻 짠 15(누적)"
+// 상쇄(반대 항목 차감)는 "🚬 흡연 -1(상쇄) / 🚬 흡연 0(누적)" 으로, 여러 변동은 ", " 로 잇는다.
 function formatDonationReply(
   donor: string,
   changes: DonationChange[],
   roulette = false,
 ): string {
-  const parts = formatChangeParts(changes);
+  const parts = changes.map((c) => {
+    const name = label(c.item);
+    const delta = c.action === "추가" ? `+${c.amount}` : `-${c.amount}(상쇄)`;
+    return `${name} ${delta} / ${name} ${c.total}(누적)`;
+  });
   if (!parts.length) return "";
-  const name = chatDonorName(donor);
+  const who = chatDonorName(donor);
   const icon = roulette ? "🎰" : "💸";
   const what = roulette ? "룰렛" : "후원";
-  const head = name ? `${icon} ${name}님 ${what}` : `${icon} ${what}`;
-  return `${head} · ${parts.join(", ")}`.slice(0, NIGHTBOT_MESSAGE_MAX);
+  const head = who ? `${icon} ${who}님 ${what}` : `${icon} ${what}`;
+  return `${head} / ${parts.join(", ")}`.slice(0, NIGHTBOT_MESSAGE_MAX);
 }
 
 // 공배수 금액(예: 1,428,000원)
@@ -1262,11 +1279,12 @@ async function processDonation(
     }
   };
 
-  // 대상 룰렛 후원 + ROULETTE_LIVE=on 이면 룰렛 결과로만 적립한다. (금액 규칙은 건너뜀, 1.4.1)
-  // 대상이 아닌 룰렛과 일반 후원은 금액 규칙: 공배수 금액은 기존 단가(흡연·금연) 우선, 그다음 후원 메시지로 고른다.
+  // 룰렛 후원 + ROULETTE_LIVE=on 이면 룰렛 결과로만 적립한다. (금액 규칙은 건너뜀)
+  // 1.4.3: 중계기가 대상 룰렛(짠풍·존나게큰짠풍)만 [룰렛 이름, 당첨 항목] 으로 보낸다.
+  //  등록된 결과(ROULETTE_RESULTS)만 적립하고, 꽝·나가리 등은 금액 규칙으로 넘기지 않고 적립 없음.
+  // 일반 후원은 금액 규칙: 공배수 금액은 기존 단가(흡연·금연) 우선, 그다음 후원 메시지로 고른다.
   // 적립 제외 금액(DONATION_EXCLUDED_AMOUNTS)은 후보가 없어서 아래에서 적립하지 않는다.
-  const rouletteMode = roulette.length > 0 && rouletteLive() &&
-    isTargetRoulette(roulette);
+  const rouletteMode = roulette.length > 0 && rouletteLive();
   const candidates = rouletteMode
     ? rouletteCandidates(roulette)
     : donationCandidates(amount, donorMessage);
@@ -1465,7 +1483,8 @@ async function processDonation(
   await markSeen();
   await finishClaim();
 
-  const after = suspect
+  // 룰렛을 연속으로 돌리면 같은 결과가 몇 초 간격으로 오는 게 정상이라 중복 의심 알림을 보내지 않는다. (1.4.3)
+  const after = suspect && !rouletteMode
     ? () =>
       sendAlert(
         blob,
@@ -1495,7 +1514,7 @@ async function processDonation(
       stack: await readStack(blob, channel),
       message: formatDonationChanges(changes),
       ...(rouletteMode ? { roulette } : {}),
-      ...(suspect ? { suspectDuplicate: true } : {}),
+      ...(suspect && !rouletteMode ? { suspectDuplicate: true } : {}),
     },
     reply: formatDonationReply(donor, changes, rouletteMode),
     after,
@@ -1665,7 +1684,7 @@ export async function handleDonationApi(
 
   // 점검모드(B): Nightbot 명령만 중단하고 실제 후원 적립은 계속 처리한다.
   // 후원 고유 ID. 운영 중인 toonation-listener 는 이 값을 uid 가 아니라 id 로 보낸다.
-  // (투네이션 원본 메시지의 SHA-256 앞 32자) 둘 다 받는다.
+  // (중계기 1.5.0 부터 원본 메시지 + 받은 순번의 SHA-256 앞 32자) 둘 다 받는다.
   const donationId = toNfc(String(body.uid ?? body.id ?? "").trim()).slice(
     0,
     100,
@@ -1726,8 +1745,9 @@ export async function handleDonationApi(
   // 텔레그램 알림도 락 밖에서, 채팅 답장 뒤에 보낸다. (알림은 던지지 않는다)
   if (outcome.after) await outcome.after();
 
-  // 룰렛 후원은 결과와 처리 내용을 소리 없이 알린다. (구조 확인 · 오적립 감시용, 1.4.1)
-  if (roulette.length && !outcome.body.duplicated) {
+  // 룰렛 후원 결과 알림. ROULETTE_NOTIFY=on 일 때만 소리 없이 보낸다. (1.4.3)
+  // 적립 실패는 위의 outcome.after(후원 적립 실패 알림)로 따로 온다.
+  if (roulette.length && !outcome.body.duplicated && rouletteNotifyOn()) {
     await notifyTelegram(
       blob,
       `룰렛 후원 · ${won(amount)}`,
@@ -1737,11 +1757,9 @@ export async function handleDonationApi(
           `결과: ${roulette.join(", ")}`,
           `처리: ${String(outcome.body.message ?? outcome.body.error ?? "")}`,
         ],
-        hint: !rouletteLive()
-          ? "ROULETTE_LIVE 꺼짐 · 예전처럼 금액 규칙으로 처리했어요."
-          : isTargetRoulette(roulette)
-          ? "대상 룰렛 · 룰렛 결과로 처리했어요."
-          : "대상이 아닌 룰렛 · 금액 규칙으로 처리했어요.",
+        hint: rouletteLive()
+          ? "룰렛 결과로만 처리했어요. (금액 적립 없음)"
+          : "ROULETTE_LIVE 꺼짐 · 예전처럼 금액 규칙으로 처리했어요.",
       },
       undefined,
       { silent: true },
