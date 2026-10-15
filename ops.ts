@@ -785,7 +785,8 @@ async function restoreBackup(blob: BlobStore, backup: Record<string, unknown>) {
     excel[table] = { columns, rows: rows as unknown[][] };
   }
 
-  const keysToSnapshot = new Set([...await listBackupKeys(blob), ...Object.keys(cleanData)]);
+  const existingKeys = await listBackupKeys(blob);
+  const keysToSnapshot = new Set([...existingKeys, ...Object.keys(cleanData)]);
   const blobSnapshot = new Map<string, unknown>();
   for (const key of keysToSnapshot) blobSnapshot.set(key, await blob.getJSON(key));
 
@@ -803,7 +804,8 @@ async function restoreBackup(blob: BlobStore, backup: Record<string, unknown>) {
         keys++;
       }
     }
-    for (const key of await listBackupKeys(blob)) {
+    // 스냅샷 시점에 있던 키만 제거한다. 복원 도중 새로 생긴 키는 스냅샷 없이 지우지 않는다.
+    for (const key of existingKeys) {
       if (KEEP_CURRENT_KEYS.has(key)) continue;
       if (!Object.hasOwn(cleanData, key)) {
         await blob.delete(key);
