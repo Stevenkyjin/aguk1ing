@@ -1,4 +1,4 @@
-// 2026.10.15 Ver. 1.3.1
+// 2026.10.15 Ver. 1.5.1
 // cf-worker.example.js — Cloudflare Workers 1분 크론 예제.
 // 실제 배포: https://aguking-announce-cron.qscesz0102.workers.dev/
 // Val Town 크론은 매일 06시 초기화(cron.ts) 하나뿐이라, 예약 공지·엑셀 자동 타이머·
