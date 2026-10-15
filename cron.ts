@@ -11,7 +11,6 @@
 // - 초기화에 실패하면 텔레그램으로 알리고(notify.ts), 끝나면 상태 점검(ops.ts checkHealth)도 한 번 한다.
 
 import { readAutoResetChannels } from "./core.ts";
-import { PRIMARY_CHANNEL } from "./shared.ts";
 import { reportProblem, reportResolved } from "./notify.ts";
 import { checkHealth, dailyResetTitle } from "./ops.ts";
 
