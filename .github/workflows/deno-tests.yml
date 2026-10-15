@@ -1,0 +1,26 @@
+name: Deno tests
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 체크아웃
+        uses: actions/checkout@v5
+
+      - name: Deno 설치
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: 회귀 테스트 실행
+        run: deno test --allow-env --allow-import --allow-net *_test.ts
