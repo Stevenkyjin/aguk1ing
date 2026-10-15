@@ -404,7 +404,7 @@ async function telegram(method: string, body: Record<string, unknown>, retried =
 }
 
 async function readSettings(blob: BlobStore): Promise<Settings | null> {
-  const raw = await blob.getJSON(SETTINGS_KEY).catch(() => null) as Settings | null;
+  const raw = await blob.getJSON(SETTINGS_KEY) as Settings | null;
   return raw && raw.chatId ? raw : null;
 }
 
@@ -914,7 +914,7 @@ async function telegramStatus(blob: BlobStore) {
 type LinkCode = { code: string; at: number };
 
 async function readLinkCode(blob: BlobStore): Promise<LinkCode | null> {
-  const raw = await blob.getJSON(LINK_CODE_KEY).catch(() => null) as LinkCode | null;
+  const raw = await blob.getJSON(LINK_CODE_KEY) as LinkCode | null;
   if (!raw || typeof raw.code !== "string" || !Number.isFinite(raw.at)) return null;
   return Date.now() - raw.at < LINK_CODE_TTL_MS ? raw : null;
 }
@@ -944,7 +944,7 @@ function linkDigits(text: string): string | null {
 // 웹훅이 켜져 있으면 웹훅이 받아 둔 것(LINK_HIT_KEY)을 보고, 아니면 getUpdates 로 찾는다.
 // 메시지 전체가 번호와 같을 때만 인정한다. (1.3.0)
 async function findChatWithCode(blob: BlobStore, code: string): Promise<Settings | "conflict" | null> {
-  const hit = await blob.getJSON(LINK_HIT_KEY).catch(() => null) as
+  const hit = await blob.getJSON(LINK_HIT_KEY) as
     | (Settings & { code?: string; conflict?: boolean })
     | null;
   if (hit?.code === code && hit.chatId) {
@@ -1164,7 +1164,7 @@ async function onMessage(blob: BlobStore, msg: TgMessage, hooks: TgHooks): Promi
   const link = await readLinkCode(blob);
   if (!link || !timingSafeEqualText(digits, link.code)) return;
   const mine = chatSettings(msg.chat);
-  const prev = await blob.getJSON(LINK_HIT_KEY).catch(() => null) as
+  const prev = await blob.getJSON(LINK_HIT_KEY) as
     | (Settings & { code?: string; conflict?: boolean })
     | null;
   if (prev?.code === link.code && prev.chatId && prev.chatId !== mine.chatId) {
