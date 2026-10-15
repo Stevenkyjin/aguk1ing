@@ -330,8 +330,9 @@ deno eval 'const pw=prompt("비밀번호:")??"";const it=600000;const s=crypto.g
 - 노출이 의심되면 관리자 화면 설정 탭에서 해당 채널 key를 **다시 만들기**
   → Nightbot 명령어·타이머도 새 key로 재적용.
 
-## 백업 체크리스트 (`ops.ts`)\n\n- 1.3.1: blob/SQLite 읽기 실패 시 불완전한 백업을 중단한다. 복원 전 네 엑셀 표·컬럼 구조를 전부 검증하고, 적용 중 오류가 나면 변경 전 blob/SQLite 스냅샷으로 롤백한다.
+## 백업 체크리스트 (`ops.ts`)
 
+- 1.5.1: blob/SQLite 읽기 실패 시 불완전한 백업을 중단한다. 복원 전 네 엑셀 표·컬럼 구조를 전부 검증하고, 적용 중 오류가 나면 변경 전 blob/SQLite 스냅샷으로 롤백한다.
 - 백업: `GET /admin/backup` → `stack-backup-*.json` (blob 화이트리스트 + 엑셀 4테이블).
 - 복원: `POST /admin/restore` (20MB까지, 타입·버전 검증 후 적용).
 - **새 blob 키를 추가하면 반드시 등록할 것:**
