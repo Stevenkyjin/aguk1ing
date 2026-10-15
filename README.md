@@ -384,7 +384,7 @@ deno eval 'const pw=prompt("비밀번호:")??"";const it=600000;const s=crypto.g
 |---|---|
 | `core_test.ts` | 방송일·채널 검증·key 생성·Nightbot 타이머 판별 |
 | `stack_test.ts` | 수량·채팅 문구 |
-| `donation_test.ts` | 후원자명 정리 · 단가별 적립 후보(공배수 우선 규칙, 기존 자동 금액 유지) |
+| `donation_test.ts` | 후원자명 정리 · 단가별 적립 후보·공배수 우선 규칙·제외 금액·룰렛 결과 매핑 |
 | `announce_test.ts` | 공지 문구 검증 |
 | `excel_test.ts` | 금액·명령 파싱, 메모리 DB(`test_sqlite.ts`, Deno 2.2+ `node:sqlite`)로 06시 비우기(한 번만·끄기·켠 날·되돌리기)·되돌리기 수정·현재 표 = 오늘 합계·채팅 목록 모양·합계(외 N명)·추가/차감 답·예전 타이머 주소 호환 |
 | `concurrency_test.ts` | 락 직렬화·재진입·lease skip·`usedQueryKey` |
