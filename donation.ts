@@ -1,4 +1,4 @@
-// 2026.10.15 Ver. 1.5.1
+// 2026.10.15 Ver. 1.5.2
 // donation.ts — 투네이션 후원 적립 API (/api/donation).
 // main.ts 가 80,000자 제한을 넘지 않도록 분리한 파일이다.
 // 스택 엔진은 stack.ts, 공통 도구는 core.ts 에서 바로 가져온다.
@@ -44,6 +44,7 @@ import {
   sha256Hex,
   sleep,
   usedQueryKey,
+  withBlobMark,
   withChannelLock,
 } from "./core.ts";
 import {
@@ -1706,19 +1707,41 @@ export async function handleDonationApi(
     .filter(Boolean)
     .slice(0, 20);
 
-  const outcome = await withChannelLock(
-    channel,
-    () =>
-      processDonation(
-        blob,
-        channel,
-        amount,
-        donationId,
-        donor,
-        donorMessage,
-        roulette,
-      ),
-  );
+  let outcome: DonationOutcome;
+  try {
+    outcome = await withChannelLock(
+      channel,
+      () =>
+        withBlobMark(
+          blob,
+          `donation_guard_${channel}`,
+          () =>
+            processDonation(
+              blob,
+              channel,
+              amount,
+              donationId,
+              donor,
+              donorMessage,
+              roulette,
+            ),
+          // 같은 채널의 후원 선점/중복 판정은 프로세스 간 blob 잠금 안에서 실행한다.
+          // 잠금을 얻지 못하면 적립을 강행하지 않고 중계기가 재시도하도록 한다.
+          { staleMs: 30_000, attempts: 40, settleMs: 200, strict: true },
+        ),
+    );
+  } catch (err) {
+    if (!(err instanceof LockBusyError)) throw err;
+    return jsonResponse(
+      {
+        ok: false,
+        retry: true,
+        error: "후원 중복 확인 잠금을 얻지 못했어요. 잠시 뒤 다시 보내 주세요.",
+      },
+      503,
+      { ...queryKeyWarn, "retry-after": "30" },
+    );
+  }
 
   // 오늘 받은 후원 집계 (텔레그램 /today). 중복으로 걸러진 것은 세지 않는다.
   if (
