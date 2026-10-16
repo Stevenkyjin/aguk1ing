@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.8.0] - 2026-10-16
+
+### Security & Hardening
+- **CSRF / Same-Origin Defense Enhancement (`core.ts`)**:
+  - 브라우저 메타데이터 헤더 `Sec-Fetch-Site: cross-site` 감지 시 즉시 요청 거부.
+  - 관리자 전용 커스텀 헤더(`X-Requested-With: aguking-admin`) 검증 지원으로 CSRF 보호 이중화.
+- **Distributed Brute-force Login Defense (`core.ts`)**:
+  - Val Town 다중 서버리스 인스턴스 간 로그인 실패 카운터 및 차단 IP 글로벌 동기화.
+  - 10회 이상 비밀번호 실패 시 분산 저장소(Blob `ops_auth_failures`)에 차단 목록을 영속화하여 모든 인스턴스에서 즉시 10분간 PBKDF2 계산 없이 차단.
+- **Sanitized Backup Export (`ops.ts`)**:
+  - `GET /admin/backup?safe=1` 파라미터 및 `sanitizeBackup` 함수 추가.
+  - 제3자 공유 또는 외부 보관 시 민감 정보(`channel_keys`, `telegram_settings`)를 자동으로 마스킹/제거하여 안전한 백업 파일(`stack-backup-*-safe.json`) 제공.
+- **Content Security Policy (CSP) Hardening (`core.ts`)**:
+  - `NO_FRAME_HEADERS`에 강화된 CSP(`frame-ancestors 'none'; default-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; img-src 'self' data: https:;`) 적용으로 클릭재킹 및 악성 스크립트 실행 방어.
+- **Security Regression Test Suite (`core_test.ts`)**:
+  - `sameOrigin` 헤더 검증, CSP 헤더 유효성, 분산 로그인 IP 차단 복원, `sanitizeBackup` 불변성 및 민감 정보 제거 단위 테스트 추가.
+
+---
+
 ## [1.7.0] - 2026-10-16
 
 ### Added

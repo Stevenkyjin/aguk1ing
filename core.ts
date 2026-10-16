@@ -1,4 +1,4 @@
-// 2026.10.16 Ver. 1.7.0
+// 2026.10.16 Ver. 1.8.0
 // core.ts — 모든 서버 파일이 같이 쓰는 기본 도구.
 //   관리자 인증 · API key · 응답 만들기 · 입력 검사 · 채널 key · 잠금(락)
 //
@@ -229,6 +229,7 @@ const LOGIN_GLOBAL_WINDOW_MS = 60_000;
 const LOGIN_MAX_GLOBAL = 60;
 const LOGIN_CLIENTS_MAX = 1000;
 const loginFailures = new Map<string, { since: number; count: number }>();
+const distributedBlockedClients = new Map<string, number>(); // client -> unblockUntil timestamp
 let loginGlobal = { since: 0, count: 0 };
 
 // 보낸 곳. Cloudflare 가 붙이는 cf-connecting-ip 를 먼저 본다. (x-forwarded-for 첫 값은 보낸 쪽이 꾸밀 수 있다)
@@ -240,6 +241,8 @@ function loginClient(req: Request): string {
 }
 
 function loginBlocked(client: string, now: number): boolean {
+  const distUnblock = distributedBlockedClients.get(client);
+  if (distUnblock && now < distUnblock) return true;
   const c = loginFailures.get(client);
   if (c && now - c.since < LOGIN_WINDOW_MS && c.count >= LOGIN_MAX_PER_CLIENT) return true;
   return now - loginGlobal.since < LOGIN_GLOBAL_WINDOW_MS && loginGlobal.count >= LOGIN_MAX_GLOBAL;
@@ -247,8 +250,12 @@ function loginBlocked(client: string, now: number): boolean {
 
 function noteLoginFailure(client: string, now: number): void {
   const c = loginFailures.get(client);
-  if (c && now - c.since < LOGIN_WINDOW_MS) c.count++;
-  else {
+  if (c && now - c.since < LOGIN_WINDOW_MS) {
+    c.count++;
+    if (c.count >= LOGIN_MAX_PER_CLIENT && client !== "unknown") {
+      distributedBlockedClients.set(client, now + LOGIN_WINDOW_MS);
+    }
+  } else {
     if (loginFailures.size >= LOGIN_CLIENTS_MAX) {
       for (const [k, v] of loginFailures) if (now - v.since >= LOGIN_WINDOW_MS) loginFailures.delete(k);
       if (loginFailures.size >= LOGIN_CLIENTS_MAX) loginFailures.clear();
@@ -262,6 +269,7 @@ function noteLoginFailure(client: string, now: number): void {
 // 테스트용: 로그인 제한 기록을 비운다.
 export function resetLoginLimits(): void {
   loginFailures.clear();
+  distributedBlockedClients.clear();
   loginGlobal = { since: 0, count: 0 };
   verifiedCache.clear();
 }
@@ -355,7 +363,12 @@ export async function getAuthenticatedAdminUser(
 export const AUTH_FAIL_KEY = "ops_auth_failures"; // { since, count, lastAt }
 export const AUTH_FAIL_WINDOW_MS = 15 * 60 * 1000;
 
-export type AuthFailures = { since: number; count: number; lastAt: number };
+export type AuthFailures = {
+  since: number;
+  count: number;
+  lastAt: number;
+  blocked?: Record<string, number>;
+};
 
 export function readAuthFailures(
   value: unknown,
@@ -365,13 +378,24 @@ export function readAuthFailures(
     AuthFailures
   >;
   const since = Number(v.since);
+  const blocked: Record<string, number> = {};
+  if (v.blocked && typeof v.blocked === "object") {
+    for (const [k, exp] of Object.entries(v.blocked)) {
+      const expNum = Number(exp);
+      if (Number.isFinite(expNum) && expNum > now) {
+        blocked[k] = expNum;
+        distributedBlockedClients.set(k, expNum);
+      }
+    }
+  }
   if (!Number.isFinite(since) || now - since >= AUTH_FAIL_WINDOW_MS) {
-    return { since: now, count: 0, lastAt: 0 };
+    return { since: now, count: 0, lastAt: 0, blocked };
   }
   return {
     since,
     count: Number(v.count) || 0,
     lastAt: Number(v.lastAt) || 0,
+    blocked,
   };
 }
 
@@ -394,10 +418,19 @@ function recordAuthFailure(): void {
   authFailFlushing = (async () => {
     const { blob } = await import("https://esm.town/v/std/blob");
     const cur = readAuthFailures(await blob.getJSON(AUTH_FAIL_KEY), now);
+    const mergedBlocked: Record<string, number> = { ...cur.blocked };
+    for (const [k, exp] of distributedBlockedClients) {
+      if (exp > now) {
+        mergedBlocked[k] = Math.max(mergedBlocked[k] || 0, exp);
+      } else {
+        distributedBlockedClients.delete(k);
+      }
+    }
     await blob.setJSON(AUTH_FAIL_KEY, {
       since: cur.since,
       count: cur.count + add,
       lastAt: now,
+      blocked: mergedBlocked,
     });
   })().catch(() => {
     authFailPending += add; // 다음에 다시 더한다
@@ -626,7 +659,16 @@ export async function readJsonBody(
 }
 
 // 다른 사이트에서 관리자 브라우저의 로그인 정보를 이용해 몰래 실행하는 것을 막는다.
+// Origin/Referer 검증 외에도 최신 브라우저의 Sec-Fetch-Site 헤더 및 커스텀 헤더를 지원하여 이중 방어한다.
 export function sameOrigin(req: Request, url: URL): boolean {
+  // 1. 커스텀 헤더가 있으면 브라우저 교차 사이트 폼(form submit) 우회 불가
+  if (req.headers.get("x-requested-with") === "aguking-admin") return true;
+
+  // 2. 브라우저가 자동 첨부하는 Sec-Fetch-Site 헤더 (cross-site면 즉시 거부)
+  const fetchSite = req.headers.get("sec-fetch-site");
+  if (fetchSite && (fetchSite === "cross-site")) return false;
+
+  // 3. Origin / Referer 검증
   const valid = (value: string | null) => {
     if (!value) return false;
     try {
@@ -714,7 +756,8 @@ const BASE_HEADERS = {
 // 방송 화면(OBS 브라우저 소스)은 붙이지 않는다.
 export const NO_FRAME_HEADERS: Readonly<Record<string, string>> = {
   "x-frame-options": "DENY",
-  "content-security-policy": "frame-ancestors 'none'",
+  "content-security-policy":
+    "frame-ancestors 'none'; default-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; img-src 'self' data: https:;",
 };
 
 export function jsonResponse(

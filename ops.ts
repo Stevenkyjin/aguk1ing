@@ -1,4 +1,4 @@
-// 2026.10.16 Ver. 1.7.0
+// 2026.10.16 Ver. 1.8.0
 // ops.ts — 운영 도구: 백업·복원, 상태 점검, 선택 대기 후원 처리.
 // main.ts 가 80,000자 제한을 넘지 않도록 분리했다. 공통 도구는 core.ts 에서 바로 가져온다.
 //
@@ -842,6 +842,17 @@ function kstStamp(iso: string): string {
   return `${k.slice(5, 7)}.${k.slice(8, 10)} ${k.slice(11, 16)}`;
 }
 
+// 백업 파일 공유/보관 시 민감 정보(채널별 Nightbot 키, 텔레그램 설정 등)를 마스킹/제거한다.
+export function sanitizeBackup<T extends { blob?: unknown }>(backup: T): T {
+  if (backup.blob && typeof backup.blob === "object") {
+    const b = { ...(backup.blob as Record<string, unknown>) };
+    delete b[CHANNEL_KEYS_KEY];
+    delete b["telegram_settings"];
+    return { ...backup, blob: b };
+  }
+  return backup;
+}
+
 export async function handleOps(
   req: Request,
   url: URL,
@@ -862,12 +873,19 @@ export async function handleOps(
     }
 
     if (path === "/admin/backup") {
-      const backup = await buildBackup(blob);
+      let backup = await buildBackup(blob);
+      const isSafeMode = url.searchParams.get("safe") === "1";
+      if (isSafeMode) {
+        backup = sanitizeBackup(backup);
+      }
       const stamp = backup.createdAt.slice(0, 16).replace(/[-:T]/g, "");
-      return new Response(JSON.stringify(backup), {
+      const filename = isSafeMode
+        ? `stack-backup-${stamp}-safe.json`
+        : `stack-backup-${stamp}.json`;
+      return new Response(JSON.stringify(backup, null, 2), {
         headers: {
           "content-type": "application/json; charset=utf-8",
-          "content-disposition": `attachment; filename="stack-backup-${stamp}.json"`,
+          "content-disposition": `attachment; filename="${filename}"`,
           "cache-control": "no-store",
         },
       });
