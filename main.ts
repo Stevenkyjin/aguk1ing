@@ -1118,12 +1118,13 @@ async function route(
     const start = Date.now();
     try {
       await blob.getJSON("health_ping").catch(() => null);
+      const kstIso = new Date(Date.now() + 9 * 3_600_000).toISOString().replace("Z", "+09:00");
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
         version: "1.7.0",
         latencyMs: Date.now() - start,
-        timestamp: new Date().toISOString(),
+        timestamp: kstIso,
       });
     } catch (err) {
       return jsonResponse({
