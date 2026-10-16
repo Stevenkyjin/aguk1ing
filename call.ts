@@ -1,4 +1,4 @@
-// 2026.10.16 Ver. 1.8.3
+// 2026.10.16 Ver. 1.8.4
 // call.ts — 채팅 "!호출 <이름>" → 텔레그램 알림으로 사람 부르기.
 // main.ts handleNightbotRequest 가 부른다. 부른 사람은 Nightbot-User 헤더의 이름.
 // 같은 대상은 CALL_COOLDOWN_MS 동안 한 번만 알린다. (도배 방지)
@@ -6,7 +6,7 @@
 // 쿨다운 중 남은 시간 안내도 대상마다 WAIT_NOTICE_COOLDOWN_MS 동안 한 번만 보낸다.
 // call_cooldown_* / call_usage_* / call_wait_* 키는 임시값이라 백업하지 않는다. (ops.ts 백업은 등록한 키만 담으므로 따로 할 일 없음)
 import { toNfc } from "./shared.ts";
-import { type BlobStore, getJSONOr } from "./core.ts";
+import { type BlobStore, getJSONOr, withBlobGuard } from "./core.ts";
 import { channelTag, notifyTelegram } from "./notify.ts";
 
 // 부를 수 있는 이름 → 텔레그램에서 태그할 아이디.
@@ -50,24 +50,36 @@ export async function handleCall(
     return `사용법 : !호출 ${names.join(" / ")}`;
   }
 
+  // 쿨다운 확인과 기록 사이에 잠금이 없으면, 같은 대상을 거의 동시에 부른 두 요청이
+  // 둘 다 "지났다"고 보고 둘 다 알림을 보낸다. 확인+기록을 잠금 안에서 한 번에 해 한쪽만 통과시킨다. (1.8.4)
   const key = `call_cooldown_${channel}_${target}`;
-  const last = await getJSONOr<{ at?: string } | null>(blob, key, null);
-  const since = Date.now() - Date.parse(String(last?.at ?? ""));
-  if (since < CALL_COOLDOWN_MS) {
+  const decision = await withBlobGuard(
+    blob,
+    `lock_call_${channel}_${target}`,
+    async (): Promise<{ send: true } | { send: false; since: number }> => {
+      const last = await getJSONOr<{ at?: string } | null>(blob, key, null);
+      const since = Date.now() - Date.parse(String(last?.at ?? ""));
+      if (since < CALL_COOLDOWN_MS) return { send: false, since };
+      await blob.setJSON(key, {
+        at: new Date().toISOString(),
+        by: String(caller || "").slice(0, 50),
+      });
+      return { send: true };
+    },
+  );
+
+  if (!decision.send) {
     const waitKey = `call_wait_${channel}_${target}`;
     if (!(await passCooldown(blob, waitKey, WAIT_NOTICE_COOLDOWN_MS))) {
       return "";
     }
-    const left = Math.ceil((CALL_COOLDOWN_MS - since) / 60000);
+    const left = Math.ceil((CALL_COOLDOWN_MS - decision.since) / 60000);
     return `🙅 호출은 ${
       CALL_COOLDOWN_MS / 60000
     }분에 한 번! ${left}분 남았어요.`;
   }
-  await blob.setJSON(key, {
-    at: new Date().toISOString(),
-    by: String(caller || "").slice(0, 50),
-  });
 
+  // 알림 전송은 잠금 밖에서. (네트워크 호출 동안 잠금을 쥐고 있지 않게)
   const mention = CALL_TARGETS[target];
   await notifyTelegram(blob, `호출 · ${target}`, {
     facts: [caller ? `${caller}님` : "", channelTag(channel)],
