@@ -743,9 +743,11 @@ async function restoreBackup(blob: BlobStore, backup: Record<string, unknown>) {
   }
 
   const cleanData: Record<string, unknown> = Object.create(null);
+  let ignoredCount = 0;
   for (const [key, value] of Object.entries(data)) {
     if (!isBackupKey(key) || value === null || value === undefined || isLegacyLockEntry(key, value)) {
-      throw new Error("백업 파일에 올바르지 않은 저장값이 있습니다. 복원을 중단했습니다.");
+      ignoredCount++;
+      continue;
     }
     cleanData[key] = value;
   }
@@ -827,7 +829,7 @@ async function restoreBackup(blob: BlobStore, backup: Record<string, unknown>) {
     }
     return rollbackErrors;
   });
-  return { keys, removed, ignored, keptCurrent, excel: counts };
+  return { keys, removed, ignored: ignored + ignoredCount, keptCurrent, excel: counts };
 }
 
 // ── 요청 처리 ─────────────────────────────────────────────────
