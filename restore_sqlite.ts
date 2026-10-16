@@ -1,4 +1,4 @@
-// 2026.10.16 Ver. 1.8.3
+// 2026.10.16 Ver. 1.8.4
 // restore_sqlite.ts — SQLite 표 교체를 분리해 실패 주입 테스트가 가능하도록 한다.
 
 export type RestoreSqlite = {
