@@ -10,13 +10,34 @@ concurrency:
   group: vt-sync
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
-  push-to-val:
+  # 테스트가 실패하면 배포하지 않는다. (deno-tests.yml 과 따로 돌면 실패해도 배포되었다)
+  test:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
 
     # Val Town → GitHub 동기화 커밋은 다시 Val Town으로 보내지 않음
     if: ${{ !contains(github.event.head_commit.message, '[vt-sync]') }}
+
+    steps:
+      - name: 체크아웃
+        uses: actions/checkout@v5
+
+      - name: Deno 설치
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: 회귀 테스트 실행
+        run: deno test --allow-env --allow-import --allow-net *_test.ts
+
+  push-to-val:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
 
     steps:
       - name: 저장소 체크아웃

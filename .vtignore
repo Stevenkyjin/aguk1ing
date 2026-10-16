@@ -20,3 +20,4 @@ events_test.ts
 bots_test.ts
 tg_test.ts
 security_test.ts
+monitor_drag_test.ts

@@ -1,4 +1,4 @@
-// 2026.10.16 Ver. 1.8.0
+// 2026.10.16 Ver. 1.8.1
 // monitor_drag.ts — 방송 화면 배지 끌어 옮기기 · 옮긴 자리 저장
 //
 // 방송 화면(/monitor?ch=채널, /m/<토큰>)의 배지를 마우스로 끌어 옮기고,
@@ -18,6 +18,7 @@
 import {
   type BlobStore,
   forbiddenResponse,
+  getAuthenticatedAdminUser,
   getValidatedChannel,
   jsonResponse,
   readJsonBody,
@@ -72,8 +73,10 @@ async function channelOfToken(blob: BlobStore, token: string): Promise<string | 
 }
 
 // POST /api/monitor-pos { m: 토큰 | channel: 채널, pos }
-// 방송 화면(브라우저 소스)에서 바로 저장하므로 관리자 로그인은 요구하지 않는다.
+// 짧은 주소(/m/<토큰>) 방송 화면은 토큰으로 저장하므로 관리자 로그인은 요구하지 않는다.
 // (방송 프로그램의 상호작용 창에는 로그인 정보가 없다)
+// 채널 이름으로 저장하려면 관리자 로그인이 있어야 한다. sameOrigin 은 헤더만 넣으면 통과해서,
+// 채널 이름만 알면 누구나 생방송 배지를 화면 밖으로 보낼 수 있었다. (1.8.1)
 // 같은 출처에서 온 요청만 받고, 좌표 말고는 아무것도 바뀌지 않는다. 숫자·기록은 건드리지 않는다.
 export async function handleMonitorPos(req: Request, url: URL, blob: BlobStore): Promise<Response> {
   if (req.method !== "POST") {
@@ -84,9 +87,16 @@ export async function handleMonitorPos(req: Request, url: URL, blob: BlobStore):
   if (!body) {
     return jsonResponse({ ok: false, error: "JSON body가 올바르지 않거나 너무 큽니다." }, 400);
   }
-  const channel = typeof body.m === "string"
-    ? await channelOfToken(blob, body.m)
-    : getValidatedChannel(body.channel);
+  let channel: string | null;
+  if (typeof body.m === "string") {
+    channel = await channelOfToken(blob, body.m);
+  } else {
+    // WWW-Authenticate 는 붙이지 않는다. (방송 화면에 로그인 창이 뜨지 않게)
+    if (!(await getAuthenticatedAdminUser(req))) {
+      return jsonResponse({ ok: false, error: "인증이 필요합니다." }, 401);
+    }
+    channel = getValidatedChannel(body.channel);
+  }
   if (!channel) {
     return jsonResponse({ ok: false, error: "방송 화면 주소가 바뀌었거나 채널명이 올바르지 않습니다." }, 404);
   }

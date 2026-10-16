@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.8.1] - 2026-10-16
+
+### Security
+- **방송 화면 배지 자리 저장 권한 (`monitor_drag.ts`)**:
+  - `POST /api/monitor-pos` 에 채널 이름(`channel`)으로 저장하려면 관리자 로그인이 필요하다.
+    (`sameOrigin()` 은 `X-Requested-With` 헤더만 넣으면 통과해서, 채널 이름만 알면 누구나 생방송 배지 좌표를 덮어쓸 수 있었다)
+  - 로그인 없는 저장은 짧은 주소 토큰(`m`)으로만 받는다. 401 응답에는 `WWW-Authenticate` 를 붙이지 않아 방송 화면에 로그인 창이 뜨지 않는다.
+  - 회귀 테스트 `monitor_drag_test.ts` 추가. (`.vtignore` 에 추가해 Val Town 에는 올리지 않음)
+
+### CI
+- **테스트 통과 후에만 배포 (`deploy-valtown.yml`)**: 배포 job 앞에 테스트 job 을 두고 `needs: test` 로 묶었다.
+- **06시 Val Town 동기화를 PR 로 (`pull-from-valtown.yml`)**: `main` 에 바로 push 하지 않고 `vt-sync/pull` 브랜치로 PR 을 올린다.
+  배포가 실패해 Val Town 에 예전 버전이 남아 있어도 GitHub 최신 코드를 덮어쓰지 않는다.
+
+---
+
 ## [1.8.0] - 2026-10-16
 
 ### Security & Hardening
