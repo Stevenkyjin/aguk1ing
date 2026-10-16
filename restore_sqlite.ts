@@ -12,6 +12,31 @@ export type RestoreSqlite = {
   ) => Promise<unknown>;
 };
 
+export async function assertExcelTablesExist(
+  sqlite: RestoreSqlite,
+  tables: string[],
+): Promise<void> {
+  if (!tables.length || tables.some((table) => !/^[a-z_]+$/.test(table))) {
+    throw new Error("SQLite 표 이름 목록이 올바르지 않습니다.");
+  }
+  const placeholders = tables.map(() => "?").join(", ");
+  const result = await sqlite.execute({
+    sql: `SELECT name FROM sqlite_master WHERE type = ? AND name IN (${placeholders})`,
+    args: ["table", ...tables],
+  });
+  const found = new Set(
+    (result.rows ?? []).flatMap((row) =>
+      typeof row[0] === "string" ? [row[0]] : []
+    ),
+  );
+  const missing = tables.filter((table) => !found.has(table));
+  if (missing.length) {
+    throw new Error(
+      `복원 전에 필요한 SQLite 표가 없습니다: ${missing.join(", ")}. 스키마를 자동 생성하지 않고 중단했습니다.`,
+    );
+  }
+}
+
 export async function replaceExcelTable(
   sqlite: RestoreSqlite,
   table: string,
