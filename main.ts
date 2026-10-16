@@ -1113,6 +1113,26 @@ async function route(
     });
   }
 
+  // 직접 헬스체크 (Nightbot 명령이나 채팅을 거치지 않는 무해한 상태 확인 전용 엔드포인트)
+  if (url.pathname === "/health" || url.pathname === "/ping") {
+    const start = Date.now();
+    try {
+      await blob.getJSON("health_ping").catch(() => null);
+      return jsonResponse({
+        ok: true,
+        service: "aguking-stack",
+        version: "1.7.0",
+        latencyMs: Date.now() - start,
+        timestamp: new Date().toISOString(),
+      });
+    } catch (err) {
+      return jsonResponse({
+        ok: false,
+        error: String(err),
+      }, 503);
+    }
+  }
+
   // 예전 주소로 들어오거나 이미 공유된 링크를 눌러도 통합된 화면으로 보낸다.
   if (url.pathname === "/history") {
     return redirectResponse("/admin" + url.search);
