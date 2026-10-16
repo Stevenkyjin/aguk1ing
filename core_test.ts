@@ -1,9 +1,10 @@
-// 2026.10.16 Ver. 1.8.2
+// 2026.10.16 Ver. 1.8.3
 // core_test.ts — KST 방송일 경계 및 자동 초기화 설정 안전성 회귀 테스트.
 import {
   broadcastDay,
   getAuthenticatedAdminUser,
   lastResetBoundary,
+  loginClient,
   NO_FRAME_HEADERS,
   readAuthFailures,
   readAutoResetChannels,
@@ -12,6 +13,31 @@ import {
 } from "./core.ts";
 import { PRIMARY_CHANNEL } from "./shared.ts";
 import { sanitizeBackup } from "./ops.ts";
+
+Deno.test("loginClient: cf-connecting-ip 만 믿고 위조 가능한 헤더는 무시한다 (1.8.3)", () => {
+  const ip = (headers: Record<string, string>) =>
+    loginClient(new Request("https://aguking.val.run/admin", { headers }));
+
+  // Cloudflare 가 붙이는 헤더는 그대로 쓴다.
+  if (ip({ "cf-connecting-ip": "198.51.100.5" }) !== "198.51.100.5") {
+    throw new Error("cf-connecting-ip 를 읽지 못했습니다.");
+  }
+  // 보낸 쪽이 넣을 수 있는 헤더만 있으면 특정 IP 로 인식하지 않는다. (잠금·우회 방지)
+  const forgedHeaders: Record<string, string>[] = [
+    { "x-forwarded-for": "10.0.0.1" },
+    { "x-real-ip": "10.0.0.2" },
+    { "x-forwarded-for": "10.0.0.3, 198.51.100.9", "x-real-ip": "10.0.0.4" },
+  ];
+  for (const forged of forgedHeaders) {
+    if (ip(forged) !== "unknown") {
+      throw new Error(`위조 헤더가 IP 로 쓰였습니다: ${JSON.stringify(forged)}`);
+    }
+  }
+  // cf-connecting-ip 가 있으면 함께 온 위조 헤더는 영향을 주지 않는다.
+  if (ip({ "cf-connecting-ip": "198.51.100.5", "x-forwarded-for": "10.0.0.1" }) !== "198.51.100.5") {
+    throw new Error("위조 헤더가 cf-connecting-ip 를 덮었습니다.");
+  }
+});
 
 Deno.test("자동 초기화 설정이 없을 때만 기본 채널을 사용한다", async () => {
   const channels = await readAutoResetChannels({
