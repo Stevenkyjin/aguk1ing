@@ -1,6 +1,6 @@
 // 2026.10.16 Ver. 1.6.1
 // restore_sqlite_test.ts — SQLite 교체 경계의 입력 검증과 순차 실행 실패 회귀 테스트.
-import { replaceExcelTable, type RestoreSqlite } from "./restore_sqlite.ts";
+import { assertExcelTablesExist, replaceExcelTable, type RestoreSqlite } from "./restore_sqlite.ts";
 import { runRestoreTransaction } from "./restore_transaction.ts";
 
 Deno.test("잘못된 행 길이는 SQLite를 변경하기 전에 거부한다", async () => {
@@ -58,5 +58,54 @@ Deno.test("순차 SQLite 쓰기 중 실패하면 트랜잭션 조정자가 이�
   if (!caught.includes("변경 전 상태로 되돌렸습니다") ||
     !caught.includes("injected SQLite insert failure")) {
     throw new Error(`실패 원인이 올바르게 전달되지 않았습니다: ${caught}`);
+  }
+});
+
+Deno.test("복원에 필요한 표가 없으면 스키마 변경 전에 중단한다", async () => {
+  let calls = 0;
+  const sqlite: RestoreSqlite = {
+    async execute(query) {
+      calls++;
+      const sql = typeof query === "string" ? query : query.sql;
+      if (!sql.includes("sqlite_master")) {
+        throw new Error("스키마 확인 이외의 SQL이 실행됐습니다.");
+      }
+      return { columns: ["name"], rows: [["excel_items"], ["excel_logs"]] };
+    },
+  };
+  let caught = "";
+  try {
+    await assertExcelTablesExist(
+      sqlite,
+      ["excel_items", "excel_logs", "excel_emojis", "excel_settings"],
+    );
+  } catch (error) {
+    caught = String(error);
+  }
+  if (
+    !caught.includes("excel_emojis") || !caught.includes("스키마를 자동 생성하지 않고 중단") ||
+    calls !== 1
+  ) {
+    throw new Error(`누락 표를 fail-closed 처리하지 못했습니다: calls=${calls}, error=${caught}`);
+  }
+});
+
+Deno.test("필요한 표가 모두 존재하면 읽기 전용 사전 검증을 통과한다", async () => {
+  let querySeen = "";
+  const sqlite: RestoreSqlite = {
+    async execute(query) {
+      querySeen = typeof query === "string" ? query : query.sql;
+      return {
+        columns: ["name"],
+        rows: [["excel_items"], ["excel_logs"], ["excel_emojis"], ["excel_settings"]],
+      };
+    },
+  };
+  await assertExcelTablesExist(
+    sqlite,
+    ["excel_items", "excel_logs", "excel_emojis", "excel_settings"],
+  );
+  if (!querySeen.includes("sqlite_master") || querySeen.includes("CREATE TABLE")) {
+    throw new Error(`사전 검증이 읽기 전용이 아닙니다: ${querySeen}`);
   }
 });
