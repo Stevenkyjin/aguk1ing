@@ -1,4 +1,4 @@
-// 2026.10.16 Ver. 1.7.0
+// 2026.10.16 Ver. 1.8.0
 // restore_transaction.ts — 복원 작업의 실패·롤백 경로를 작은 함수로 분리한다.
 
 export async function runRestoreTransaction<T>(
