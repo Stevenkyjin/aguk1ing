@@ -1,4 +1,4 @@
-// 2026.10.04 Ver. 1.3.0
+// 2026.10.16 Ver. 1.6.1
 // ops.ts — 운영 도구: 백업·복원, 상태 점검, 선택 대기 후원 처리.
 // main.ts 가 80,000자 제한을 넘지 않도록 분리했다. 공통 도구는 core.ts 에서 바로 가져온다.
 //
@@ -623,8 +623,9 @@ async function listBackupKeys(blob: BlobStore): Promise<string[]> {
 
 async function buildBackup(blob: BlobStore) {
   const data: Record<string, unknown> = {};
+  // 읽기 오류를 키 누락으로 취급하지 않는다. 하나라도 실패하면 불완전한 백업을 만들지 않는다.
   for (const key of await listBackupKeys(blob)) {
-    const value = await blob.getJSON(key).catch(() => undefined);
+    const value = await blob.getJSON(key);
     if (value === undefined || value === null) continue;
     if (isLegacyLockEntry(key, value)) continue;
     data[key] = value;
@@ -636,21 +637,26 @@ async function buildBackup(blob: BlobStore) {
     const sqlite = await getSqlite();
     for (const table of EXCEL_TABLES) {
       const r = await sqlite.execute(`SELECT * FROM ${table}`);
-      excel[table] = { columns: r.columns ?? [], rows: r.rows ?? [] };
+      const columns = Array.isArray(r.columns) ? r.columns.map(String) : [];
+      const rows = Array.isArray(r.rows) ? r.rows : [];
+      if (!columns.length || rows.some((row) => !Array.isArray(row) || row.length !== columns.length)) {
+        throw new Error(`${table} 표 구조가 올바르지 않습니다.`);
+      }
+      excel[table] = { columns, rows };
     }
   } catch (err) {
     console.error("엑셀 백업 실패:", String(err));
-    await sendAlert(blob, "백업에 엑셀 장부 누락", {
+    await sendAlert(blob, "백업 실패 · 엑셀 장부를 읽지 못함", {
       quote: String(err),
-      hint: "백업을 다시 받아 보고, 계속되면 Val Town 로그를 확인해 주세요.",
-    }, undefined, { level: "warning" });
+      hint: "불완전한 백업 파일은 만들지 않았어요. Val Town 로그를 확인하고 다시 시도해 주세요.",
+    }, undefined, { level: "warning" }).catch(() => {});
+    throw new Error("엑셀 표를 모두 읽지 못해 백업을 중단했습니다.");
   }
 
   return {
     type: "aguking-stack-backup",
     version: BACKUP_VERSION,
     createdAt: new Date().toISOString(),
-    // 백업 파일에는 채널 전용 key(Nightbot 명령 주소의 key)와 텔레그램 받는 곳이 들어 있다. (1.3.0 안내)
     notice: "이 파일에는 채널 전용 key 와 텔레그램 받는 곳이 들어 있어요. 비밀번호처럼 보관하고 남에게 보내지 마세요.",
     blob: data,
     excel,
@@ -686,7 +692,7 @@ async function restoreKeepCurrent(
     return { written: true, kept };
   }
   // telegram_settings
-  const current = await blob.getJSON(key).catch(() => null) as { chatId?: unknown } | null;
+  const current = await blob.getJSON(key) as { chatId?: unknown } | null;
   if (current?.chatId) {
     const v = value as { chatId?: unknown } | null;
     return { written: false, kept: v?.chatId && String(v.chatId) !== String(current.chatId) ? 1 : 0 };
@@ -699,94 +705,139 @@ async function restoreKeepCurrent(
   return { written: true, kept: 0 };
 }
 
+type ExcelSnapshot = { columns: string[]; rows: unknown[][] };
+
+function validateBackupRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+async function readExcelSnapshot(sqlite: Sqlite): Promise<Record<string, ExcelSnapshot>> {
+  const snapshot: Record<string, ExcelSnapshot> = {};
+  for (const table of EXCEL_TABLES) {
+    const result = await sqlite.execute(`SELECT * FROM ${table}`);
+    const columns = Array.isArray(result.columns) ? result.columns.map(String) : [];
+    const rows = Array.isArray(result.rows) ? result.rows : [];
+    if (!columns.length || rows.some((row) => !Array.isArray(row) || row.length !== columns.length)) {
+      throw new Error(`${table} 표 구조를 읽을 수 없습니다.`);
+    }
+    snapshot[table] = { columns, rows };
+  }
+  return snapshot;
+}
+
+async function replaceExcelTable(sqlite: Sqlite, table: string, columns: string[], rows: unknown[][]): Promise<void> {
+  const statements: { sql: string; args: unknown[] }[] = [{ sql: `DELETE FROM ${table}`, args: [] }];
+  const per = Math.max(1, Math.floor(500 / columns.length));
+  for (let i = 0; i < rows.length; i += per) {
+    const chunk = rows.slice(i, i + per);
+    statements.push({
+      sql: `INSERT INTO ${table} (${columns.join(", ")}) VALUES ` +
+        chunk.map(() => `(${columns.map(() => "?").join(", ")})`).join(", "),
+      args: chunk.flatMap((row) => row),
+    });
+  }
+  if (sqlite.batch) await sqlite.batch(statements, "write");
+  else for (const statement of statements) await sqlite.execute(statement);
+}
+
 async function restoreBackup(blob: BlobStore, backup: Record<string, unknown>) {
-  if (backup.type !== "aguking-stack-backup" || backup.version !== BACKUP_VERSION) {
+  if (!validateBackupRecord(backup) || backup.type !== "aguking-stack-backup" || backup.version !== BACKUP_VERSION) {
     throw new Error("이 서버에서 만든 백업 파일이 아닙니다.");
   }
-  const data = backup.blob && typeof backup.blob === "object"
-    ? backup.blob as Record<string, unknown>
-    : {};
-  const excel = backup.excel && typeof backup.excel === "object"
-    ? backup.excel as Record<string, { columns?: unknown; rows?: unknown }>
-    : {};
-  // blob을 건드리기 전에 백업 내용을 먼저 검증한다. 중간에 실패하면 부분 복원이 되므로,
-  // 표 모양이 이상하면 시작하기 전에 실패한다.
-  // (rows가 배열이 아니면 아래에서 빈 배열로 읽어 표를 비워 버릴 수 있어서)
-  for (const table of EXCEL_TABLES.filter((t) => excel[t])) {
-    const columns = Array.isArray(excel[table].columns)
-      ? (excel[table].columns as unknown[]).map(String)
-      : [];
-    const rows = excel[table].rows;
-    if (!columns.length || columns.some((c) => !/^[a-z_]+$/.test(c))) {
+  if (!validateBackupRecord(backup.blob) || !validateBackupRecord(backup.excel)) {
+    throw new Error("백업 파일에 저장값 또는 엑셀 장부가 없습니다.");
+  }
+  const data = backup.blob;
+  const excelRaw = backup.excel as Record<string, unknown>;
+  for (const table of EXCEL_TABLES) {
+    if (!Object.hasOwn(excelRaw, table) || !validateBackupRecord(excelRaw[table])) {
+      throw new Error(`백업 파일에 ${table} 표가 없습니다. 복원을 중단했습니다.`);
+    }
+  }
+
+  const cleanData: Record<string, unknown> = Object.create(null);
+  for (const [key, value] of Object.entries(data)) {
+    if (!isBackupKey(key) || value === null || value === undefined || isLegacyLockEntry(key, value)) {
+      throw new Error("백업 파일에 올바르지 않은 저장값이 있습니다. 복원을 중단했습니다.");
+    }
+    cleanData[key] = value;
+  }
+
+  await ensureExcelTables();
+  const sqlite = await getSqlite();
+  const currentExcel = await readExcelSnapshot(sqlite);
+  const excel: Record<string, ExcelSnapshot> = {};
+  for (const table of EXCEL_TABLES) {
+    const raw = excelRaw[table] as Record<string, unknown>;
+    if (!Array.isArray(raw.columns) || !Array.isArray(raw.rows)) {
       throw new Error(`백업 파일의 ${table} 표 모양이 올바르지 않습니다.`);
     }
-    if (!Array.isArray(rows) || rows.some((r) => !Array.isArray(r))) {
-      throw new Error(`백업 파일의 ${table} 기록이 올바르지 않습니다.`);
+    const columns = raw.columns.map((column) => typeof column === "string" ? column : "");
+    const rows = raw.rows;
+    if (!columns.length || columns.some((column) => !/^[a-z_]+$/.test(column)) ||
+      new Set(columns).size !== columns.length ||
+      JSON.stringify(columns) !== JSON.stringify(currentExcel[table].columns)) {
+      throw new Error(`백업 파일의 ${table} 표 구조가 현재 DB와 다릅니다.`);
     }
-  }
-  // 이 프로젝트의 키만 쓰고 지운다. 백업 파일에 다른 키가 들어 있어도 무시한다.
-  let keys = 0;
-  let ignored = 0;
-  let keptCurrent = 0;
-  for (const [key, value] of Object.entries(data)) {
-    if (
-      !isBackupKey(key) || value === null || value === undefined ||
-      isLegacyLockEntry(key, value)
-    ) {
-      ignored++;
-      continue;
+    if (rows.some((row) => !Array.isArray(row) || row.length !== columns.length)) {
+      throw new Error(`백업 파일의 ${table} 기록 중 컬럼 수가 맞지 않습니다.`);
     }
-    if (KEEP_CURRENT_KEYS.has(key)) {
-      const r = await restoreKeepCurrent(blob, key, value);
-      keptCurrent += r.kept;
-      if (r.written) keys++;
-      continue;
-    }
-    await blob.setJSON(key, value);
-    keys++;
-  }
-  // 백업 당시에 없던 값(예: 비어 있던 스택)은 지워서 백업 시점과 똑같이 맞춘다. (지금 값을 지키는 키는 빼고)
-  let removed = 0;
-  for (const key of await listBackupKeys(blob)) {
-    if (KEEP_CURRENT_KEYS.has(key)) continue;
-    if (!Object.hasOwn(data, key)) {
-      await blob.delete(key).catch(() => {});
-      removed++;
-    }
+    excel[table] = { columns, rows: rows as unknown[][] };
   }
 
+  const existingKeys = await listBackupKeys(blob);
+  const keysToSnapshot = new Set([...existingKeys, ...Object.keys(cleanData)]);
+  const blobSnapshot = new Map<string, unknown>();
+  for (const key of keysToSnapshot) blobSnapshot.set(key, await blob.getJSON(key));
+
+  let keys = 0, ignored = 0, keptCurrent = 0, removed = 0;
   const counts: Record<string, number> = {};
-  const tables = EXCEL_TABLES.filter((t) => excel[t]);
-  if (tables.length) {
-    await ensureExcelTables();
-    const sqlite = await getSqlite();
-    for (const table of tables) {
-      const columns = Array.isArray(excel[table].columns)
-        ? (excel[table].columns as unknown[]).map(String)
-        : [];
-      const rows = Array.isArray(excel[table].rows) ? excel[table].rows as unknown[][] : [];
-      if (!columns.length || columns.some((c) => !/^[a-z_]+$/.test(c))) continue;
-
-      // 표를 비우고 백업 내용으로 다시 채운다. (여러 줄씩 묶어 넣어 빠르게)
-      const stmts: { sql: string; args: unknown[] }[] = [
-        { sql: `DELETE FROM ${table}`, args: [] },
-      ];
-      const per = Math.max(1, Math.floor(500 / columns.length));
-      for (let i = 0; i < rows.length; i += per) {
-        const chunk = rows.slice(i, i + per);
-        stmts.push({
-          sql: `INSERT INTO ${table} (${columns.join(", ")}) VALUES ` +
-            chunk.map(() => `(${columns.map(() => "?").join(", ")})`).join(", "),
-          args: chunk.flatMap((row) => columns.map((_, j) => row?.[j] ?? null)),
-        });
-      }
-      if (sqlite.batch) {
-        await sqlite.batch(stmts, "write");
+  try {
+    for (const [key, value] of Object.entries(cleanData)) {
+      if (KEEP_CURRENT_KEYS.has(key)) {
+        const result = await restoreKeepCurrent(blob, key, value);
+        keptCurrent += result.kept;
+        if (result.written) keys++;
+        else ignored++;
       } else {
-        for (const st of stmts) await sqlite.execute(st);
+        await blob.setJSON(key, value);
+        keys++;
       }
-      counts[table] = rows.length;
     }
+    // 스냅샷 시점에 있던 키만 제거한다. 복원 도중 새로 생긴 키는 스냅샷 없이 지우지 않는다.
+    for (const key of existingKeys) {
+      if (KEEP_CURRENT_KEYS.has(key)) continue;
+      if (!Object.hasOwn(cleanData, key)) {
+        await blob.delete(key);
+        removed++;
+      }
+    }
+    for (const table of EXCEL_TABLES) {
+      await replaceExcelTable(sqlite, table, excel[table].columns, excel[table].rows);
+      counts[table] = excel[table].rows.length;
+    }
+  } catch (restoreError) {
+    const rollbackErrors: string[] = [];
+    for (const [key, value] of blobSnapshot) {
+      try {
+        if (value === undefined || value === null) await blob.delete(key);
+        else await blob.setJSON(key, value);
+      } catch (error) {
+        rollbackErrors.push(`blob:${key}: ${String(error)}`);
+      }
+    }
+    for (const table of EXCEL_TABLES) {
+      try {
+        await replaceExcelTable(sqlite, table, currentExcel[table].columns, currentExcel[table].rows);
+      } catch (error) {
+        rollbackErrors.push(`sqlite:${table}: ${String(error)}`);
+      }
+    }
+    if (rollbackErrors.length) {
+      console.error("백업 복원 롤백 실패:", rollbackErrors.join(" | "));
+      throw new Error(`복원 중 오류가 났고 자동 되돌리기도 일부 실패했습니다. 즉시 상태를 확인해 주세요. 원인: ${String(restoreError)}`);
+    }
+    throw new Error(`복원 중 오류가 나 변경 전 상태로 되돌렸습니다: ${String(restoreError)}`);
   }
   return { keys, removed, ignored, keptCurrent, excel: counts };
 }
