@@ -70,6 +70,7 @@ import {
 import { label } from "./shared.ts";
 import { apiUsage, dailyRunLimit, readRuns } from "./usage.ts";
 import { runRestoreTransaction } from "./restore_transaction.ts";
+import { replaceExcelTable } from "./restore_sqlite.ts";
 
 // ── 상태 기록 ─────────────────────────────────────────────────
 // 문제가 생겨도 조용히 멈추는 작업들의 "마지막 정상 작동 시각"을 남긴다.
@@ -724,21 +725,6 @@ async function readExcelSnapshot(sqlite: Sqlite): Promise<Record<string, ExcelSn
     snapshot[table] = { columns, rows };
   }
   return snapshot;
-}
-
-async function replaceExcelTable(sqlite: Sqlite, table: string, columns: string[], rows: unknown[][]): Promise<void> {
-  const statements: { sql: string; args: unknown[] }[] = [{ sql: `DELETE FROM ${table}`, args: [] }];
-  const per = Math.max(1, Math.floor(500 / columns.length));
-  for (let i = 0; i < rows.length; i += per) {
-    const chunk = rows.slice(i, i + per);
-    statements.push({
-      sql: `INSERT INTO ${table} (${columns.join(", ")}) VALUES ` +
-        chunk.map(() => `(${columns.map(() => "?").join(", ")})`).join(", "),
-      args: chunk.flatMap((row) => row),
-    });
-  }
-  if (sqlite.batch) await sqlite.batch(statements, "write");
-  else for (const statement of statements) await sqlite.execute(statement);
 }
 
 async function restoreBackup(blob: BlobStore, backup: Record<string, unknown>) {
