@@ -228,7 +228,7 @@ export function renderCard(
   ];
   const facts = (b.facts ?? []).map(clean).filter(Boolean);
   if (facts.length) out.push(escapeHtml(cut(facts.join(" · "), 300)));
-  for (const line of (b.lines ?? []).slice(0, 12)) {
+  for (const line of (b.lines ?? []).slice(0, 20)) {
     const t = clean(line);
     if (t) out.push(codeSpans(escapeHtml(cut(t, 400))));
   }

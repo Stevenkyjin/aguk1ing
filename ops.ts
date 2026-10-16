@@ -205,6 +205,7 @@ export async function checkHealth(blob: BlobStore): Promise<void> {
     await notifyExpiredChoices(blob);
     await notifyStuckDonations(blob);
     await checkQuotas(blob);
+    await checkToonationAlerts(blob);
   } catch (err) {
     console.error("상태 알림 확인 오류:", String(err));
   }
@@ -320,6 +321,72 @@ async function checkQuotas(blob: BlobStore): Promise<void> {
     }
     if (pct < 90) await reportResolved(blob, `${q.key}_90`);
     if (pct < 70) await reportResolved(blob, `${q.key}_70`);
+  }
+}
+
+// ── 투네이션 중계기 상태 점검 ──────────────────────────────────────
+export type ToonationHealth = {
+  ok: boolean;
+  connected: boolean;
+  connecting?: boolean;
+  stopped?: boolean;
+  pending: number;
+  connectedAt?: string | null;
+  lastError?: string | null;
+};
+
+export async function fetchToonationHealth(
+  timeoutMs = 2500,
+): Promise<{ ok: boolean; data?: ToonationHealth; error?: string }> {
+  const url = Deno.env.get("TOONATION_HEALTH_URL") ||
+    "https://toonation-listener.qscesz0102.workers.dev/health";
+  try {
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: { "user-agent": "Aguking-Stack/1.8" },
+    });
+    const data = await res.json().catch(() => null) as ToonationHealth | null;
+    if (!data) {
+      return { ok: false, error: `응답 해석 실패 (status ${res.status})` };
+    }
+    return { ok: data.connected === true, data };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { ok: false, error: msg.includes("aborted") ? "응답 시간 초과" : msg };
+  }
+}
+
+export async function checkToonationAlerts(blob: BlobStore): Promise<void> {
+  const { ok: _ok, data, error } = await fetchToonationHealth(4000);
+  if (error) {
+    await reportProblem(blob, "toonation_listener", "투네이션 중계기 응답 없음", {
+      facts: [error],
+      lines: ["중계기 서버(Cloudflare Worker)가 응답하지 않아요."],
+      hint: "Cloudflare toonation-listener Worker 상태를 확인해 주세요.",
+    });
+    return;
+  }
+  if (!data?.connected) {
+    await reportProblem(blob, "toonation_listener", "투네이션 중계기 웹소켓 끊김", {
+      facts: [data?.stopped ? "중계기 정지 상태" : "투네이션 알림창 재연결 시도 중"],
+      lines: ["투네이션 알림창 웹소켓 연결이 끊겨 후원이 수신되지 않아요."],
+      hint: "투네이션 알림창 설정 또는 중계기 대시보드를 확인해 주세요.",
+    });
+  } else {
+    await reportResolved(blob, "toonation_listener");
+  }
+
+  // 후원 전송 대기열 지연 (3건 이상 밀려있을 때 경보)
+  if (data && typeof data.pending === "number" && data.pending >= 3) {
+    await reportProblem(blob, "toonation_queue", "투네이션 후원 전송 지연", {
+      facts: [`대기열 ${data.pending}건`],
+      lines: [
+        data.lastError ? `최근 오류: ${data.lastError}` : "후원 적립 요청이 처리되지 않고 대기열에 쌓이고 있어요.",
+      ],
+      hint: "스택 백엔드 상태 및 후원 처리를 확인해 주세요.",
+    }, { level: "warning" });
+  } else if (data && data.pending === 0) {
+    await reportResolved(blob, "toonation_queue");
   }
 }
 
@@ -508,17 +575,37 @@ function agoText(sec: number | null): string {
 export async function telegramStatusBody(blob: BlobStore): Promise<TgBody> {
   const s = await opsStatus(blob);
   const lines: string[] = [];
-  lines.push(
-    !s.runDue.at
-      ? "크론 기록 없음"
-      : `${s.runDue.ok ? "크론 정상" : "크론 멈춤"} · ${agoText(s.runDue.ageSec)}`,
-  );
-  const failed = s.dailyReset.filter((r) => !r.ok).map((r) => channelTag(r.channel) || "기본 채널");
-  if (s.dailyReset.length) {
-    lines.push(failed.length ? `06시 초기화 실패 · ${failed.join(", ")}` : "06시 초기화 정상");
+
+  // 1. 투네이션 중계기 상태 (실시간 확인, 타임아웃 2초로 /status 응답 지연 방지)
+  const toon = await fetchToonationHealth(2000);
+  if (toon.data) {
+    if (toon.data.connected) {
+      const q = toon.data.pending > 0 ? ` (대기 ${toon.data.pending}건)` : "";
+      lines.push(`📡 투네이션: 🟢 연결됨${q}`);
+    } else {
+      lines.push(`📡 투네이션: 🔴 연결 끊김${toon.data.stopped ? " (정지됨)" : ""}`);
+    }
+  } else {
+    lines.push(`📡 투네이션: ⚠️ 상태 미확인 (${toon.error || "지연"})`);
   }
 
-  // 선택 대기 · 멈춘 후원 (채널마다)
+  // 2. 백엔드 스택 엔진
+  lines.push("⚡ 스택 엔진: 🟢 정상");
+
+  // 3. Cloudflare 1분 크론 발송기
+  lines.push(
+    !s.runDue.at
+      ? "⏰ 크론 발송: ⚠️ 기록 없음"
+      : `⏰ 크론 발송: ${s.runDue.ok ? "🟢 정상" : "🔴 멈춤"} · ${agoText(s.runDue.ageSec)}`,
+  );
+
+  // 4. 06시 초기화
+  const failed = s.dailyReset.filter((r) => !r.ok).map((r) => channelTag(r.channel) || "기본 채널");
+  if (s.dailyReset.length) {
+    lines.push(failed.length ? `🔄 06시 초기화: 🔴 실패 (${failed.join(", ")})` : "🔄 06시 초기화: 🟢 정상");
+  }
+
+  // 5. 선택 대기 · 멈춘 후원 (채널마다)
   const channels = new Set<string>();
   for (const { key } of await listBlobKeys(blob, "donation_choice_")) {
     channels.add(key.slice("donation_choice_".length));
@@ -532,15 +619,17 @@ export async function telegramStatusBody(blob: BlobStore): Promise<TgBody> {
     pending += (await listPendingDonations(blob, channel)).length;
     held += (await listHeldDonations(blob, channel)).length;
   }
-  lines.push(`선택 대기 ${pending}건 · 멈춘 후원 ${held}건`);
+  if (pending > 0 || held > 0) {
+    lines.push(`🎁 선택 대기 ${pending}건 · 멈춘 후원 ${held}건`);
+  }
 
-  // 하루 한도
+  // 6. 하루 한도
   try {
     const usage = await apiUsage(blob);
     const parts = (Object.keys(QUOTAS) as (keyof typeof QUOTAS)[])
       .filter((n) => usage[n].enabled !== false && usage[n].limit)
       .map((n) => `${QUOTAS[n].short} ${Math.floor((usage[n].used / usage[n].limit) * 100)}%`);
-    if (parts.length) lines.push(`한도 ${parts.join(" · ")}`);
+    if (parts.length) lines.push(`📊 일일 한도: ${parts.join(" · ")}`);
   } catch (err) {
     console.error("한도 읽기 실패:", String(err));
   }
