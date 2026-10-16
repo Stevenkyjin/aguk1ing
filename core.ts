@@ -1,4 +1,4 @@
-// 2026.10.04 Ver. 1.3.0
+// 2026.10.15 Ver. 1.6.0
 // core.ts — 모든 서버 파일이 같이 쓰는 기본 도구.
 //   관리자 인증 · API key · 응답 만들기 · 입력 검사 · 채널 key · 잠금(락)
 //
@@ -582,8 +582,13 @@ export function newChannelKey(): string {
 export async function readAutoResetChannels(
   blob: Pick<BlobStore, "getJSON">,
 ): Promise<string[]> {
-  const raw = await blob.getJSON(AUTO_RESET_KEY).catch(() => null);
-  if (!Array.isArray(raw)) return [PRIMARY_CHANNEL];
+  // 설정이 없는 새 설치만 기본 채널을 사용한다. 저장소 오류는 호출자에게 전파해
+  // 읽기 실패를 "설정 없음"으로 오인하고 의도치 않게 초기화하지 않도록 한다.
+  const raw = await blob.getJSON(AUTO_RESET_KEY);
+  if (raw === undefined || raw === null) return [PRIMARY_CHANNEL];
+  if (!Array.isArray(raw)) {
+    throw new Error("매일 초기화 채널 설정 형식이 올바르지 않습니다.");
+  }
   return [
     ...new Set(
       raw.map((c) => getValidatedChannel(c)).filter((c): c is string => !!c),

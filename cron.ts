@@ -1,4 +1,4 @@
-// 2026.10.04 Ver. 1.3.0
+// 2026.10.15 Ver. 1.6.0
 // cron.ts — 매일 06:00 KST 스택 초기화 (시간 기준, B)
 // Val Town Cron 스케줄은 지금 설정 그대로 두면 된다. (UTC 기준 0 21 * * * = KST 06:00)
 //
@@ -11,7 +11,6 @@
 // - 초기화에 실패하면 텔레그램으로 알리고(notify.ts), 끝나면 상태 점검(ops.ts checkHealth)도 한 번 한다.
 
 import { readAutoResetChannels } from "./core.ts";
-import { PRIMARY_CHANNEL } from "./shared.ts";
 import { reportProblem, reportResolved } from "./notify.ts";
 import { checkHealth, dailyResetTitle } from "./ops.ts";
 
@@ -28,15 +27,11 @@ const MAX_ATTEMPTS = 3;
 const REQUEST_TIMEOUT_MS = 15_000;
 const RETRY_DELAY_MS = 5_000;
 
-// 관리자 화면과 같은 규칙(core.ts)으로 읽는다. 읽지 못하면 기본 채널만 초기화한다.
+// 관리자 화면과 같은 규칙(core.ts)으로 읽는다.
+// 설정 읽기 실패 시 기본 채널로 대체하지 않고 예외를 호출자에게 전달한다.
 async function autoResetChannels(): Promise<string[]> {
-  try {
-    const { blob } = await import("https://esm.town/v/std/blob");
-    return await readAutoResetChannels(blob);
-  } catch (err) {
-    console.error("초기화 채널 목록을 읽지 못해 기본 채널만 초기화합니다:", String(err));
-    return [PRIMARY_CHANNEL];
-  }
+  const { blob } = await import("https://esm.town/v/std/blob");
+  return await readAutoResetChannels(blob);
 }
 
 // 성공하면 true
@@ -105,7 +100,20 @@ export default async function (_interval: Interval) {
   }
   if (blob) await reportResolved(blob, "daily_reset_secret");
 
-  const channels = await autoResetChannels();
+  let channels: string[];
+  try {
+    channels = await autoResetChannels();
+    if (blob) await reportResolved(blob, "daily_reset_channels");
+  } catch (err) {
+    console.error("매일 초기화 채널 설정을 읽지 못해 이번 실행을 중단합니다:", String(err));
+    if (blob) {
+      await reportProblem(blob, "daily_reset_channels", "초기화 채널 설정을 읽지 못함", {
+        quote: String(err),
+        hint: "설정 저장소 상태를 확인해 주세요. 안전을 위해 이번 실행에서는 어떤 채널도 초기화하지 않았어요.",
+      });
+    }
+    return;
+  }
   if (!channels.length) {
     console.log("매일 초기화할 채널이 없습니다.");
     return;
