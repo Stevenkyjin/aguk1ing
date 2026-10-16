@@ -1,0 +1,72 @@
+# Changelog
+
+All notable changes to the **Aguking_Stack** project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [1.7.0] - 2026-10-16
+
+### Added
+- **Direct Headless Health Check (`/health`, `/ping`)**: Nightbot 명령어 및 시청자 채팅창을 거치지 않는 무해한 헬스체크 엔드포인트 신설. (한국 표준시 KST 타임스탬프 적용)
+- **Distributed Lock for Donations**: 후원 중복 판정 시 인메모리 채널 락 외에 분산 blob 락(`withBlobMark`)을 이중 적용. 경합 발생 시 `503 Service Unavailable` 및 `Retry-After: 30` 헤더를 반환하여 안전하게 재시도 유도 (`donation.ts`).
+- **Fail-Closed Backup and Snapshot Rollback**:
+  - 백업 도중 blob/SQLite 읽기 에러 발생 시 불완전한 백업본 생성을 즉각 중단 (`ops.ts`).
+  - 복원 전 SQLite 테이블 존재 여부를 읽기 전용으로 사전 검증 (`assertExcelTablesExist`).
+  - 복원 도중 실패 시 원래 상태로 복구하는 스냅샷 롤백 트랜잭션 구현 (`runRestoreTransaction`).
+- **Stack Engine & Security Unit Tests (`stack_test.ts`)**:
+  - 스택 수량 파싱 및 소수점 6자리 반올림 정합성 검증.
+  - `constructor`, `__proto__`, `prototype` 등 객체 프로토타입 오염 및 채널/항목 예약어 차단 보안 테스트.
+  - 스택 추가, 차감, 0 이하 자동 삭제, 다중 항목, 초기화 생명주기 회귀 테스트.
+- **Dedicated Health Monitor Worker (`aguking-health-monitor`)**:
+  - Cloudflare Worker 기반으로 1분마다 `/health`를 직접 감시하고, 연속 3회 실패 시 관리자 텔레그램으로 비공개 경보 발송.
+
+### Changed
+- **Restore Backward Compatibility**: 구버전 백업 파일 복원 시 알 수 없는 키나 레거시 엔트리를 만나도 에러로 중단되지 않고 안전하게 skip(`ignoredCount`) 처리.
+- **Announce Cron Worker Hardening**: `aguking-announce-cron` 실행 방식을 URL 파라미터(`?key=`)에서 `POST + x-announcement-key` 헤더 및 `timingSafeEqual` 방식으로 보안 강화.
+- **Version Headers Synchronization**: 프로젝트 내 33개 전체 소스 파일 첫 줄 헤더를 `// 2026.10.16 Ver. 1.7.0`으로 일괄 통일.
+
+---
+
+## [1.6.0] - 2026-10-15
+
+### Added
+- **Regression CI & Tests**: GitHub Actions에서 PR 및 main 푸시 시 Deno 회귀 테스트 자동 실행 (`deno-tests.yml`).
+- **Donation & Roulette Tests (`donation_test.ts`)**: 후원 단가 분류, 공배수 우선 규칙, 제외 금액(30,000원), 룰렛 결과 매핑 검증.
+- **KST Boundary Tests (`core_test.ts`)**: KST 오전 06:00 방송일 경계 및 자동 초기화 설정 안전성 테스트.
+
+### Fixed
+- **Fail-Closed on Telegram Link Errors**: 텔레그램 연결 대상, 연결 번호, 연결 확인 기록 읽기 실패 시 빈 값으로 대체하지 않고 중단.
+- **Fail-Closed on Reset Config Errors**: 매일 초기화 채널 설정이 손상되었거나 읽기 실패 시 기본 채널로 대체하지 않고 실행 중단 및 관리자 알림 발송.
+
+---
+
+## [1.5.0] - 2026-10-12
+
+### Added
+- **Roulette Result Integration**: 룰렛 후원 처리 모드(`ROULETTE_LIVE=on`) 및 텔레그램 룰렛 결과 알림 옵션 추가.
+- **Donation Reply Accumulation Display**: 후원 채팅 답장 시 이번 변동 수량과 전체 누적 수량을 함께 출력.
+
+---
+
+## [1.3.0] - 2026-10-04
+
+### Security & Hardening
+- **Channel Key Bypass Fix**: `constructor`, `__proto__` 등 객체 프로토타입 예약어 차단 및 `ownValue`/`Object.hasOwn` 적용.
+- **API Secret Isolation**: `STACK_API_SECRET` 공용 키로 개별 API 키를 대체하던 방식 폐기.
+- **PBKDF2 Password Enforcement**: 관리자 비밀번호를 `pbkdf2$` 형식으로만 허용하고 IP 기반 로그인 시도 제한 적용.
+- **Telegram Admin Authorization**: 텔레그램 변경 명령 및 알림 버튼 조작 권한을 관리자로 제한.
+- **CSV Injection Prevention**: 엑셀 및 스택 CSV 내보내기 시 수식 기호(`=`, `+`, `-`, `@`) 주입 방지.
+- **Clickjacking Prevention**: 관리자 화면 및 로그인 화면에 iframe 차단 헤더 (`X-Frame-Options: DENY`, `frame-ancestors 'none'`) 적용.
+- **Strict Concurrency Locking**: 스택 락 미획득 시 덮어쓰지 않고 `LockBusyError` 및 503 반환.
+
+---
+
+## [1.0.0] - 2026-09-30
+
+### Initial Unified Release
+- Val Town 파일 80,000자 제한 대응을 위한 단일 기능별 파일 분할 아키텍처 확립.
+- 스택 장부 엔진(`stack.ts`), 메인 라우터(`main.ts`), 엑셀 장부(`excel.ts`), 텔레그램 알림(`notify.ts`) 통합.
+- 06:00 KST 일일 초기화 크론 및 방송용 모니터 UI 구축.
