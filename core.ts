@@ -1,4 +1,4 @@
-// 2026.10.16 Ver. 1.8.2
+// 2026.10.16 Ver. 1.8.3
 // core.ts — 모든 서버 파일이 같이 쓰는 기본 도구.
 //   관리자 인증 · API key · 응답 만들기 · 입력 검사 · 채널 key · 잠금(락)
 //
@@ -232,12 +232,15 @@ const loginFailures = new Map<string, { since: number; count: number }>();
 const distributedBlockedClients = new Map<string, number>(); // client -> unblockUntil timestamp
 let loginGlobal = { since: 0, count: 0 };
 
-// 보낸 곳. Cloudflare 가 붙이는 cf-connecting-ip 를 먼저 본다. (x-forwarded-for 첫 값은 보낸 쪽이 꾸밀 수 있다)
-function loginClient(req: Request): string {
-  const h = req.headers;
-  const ip = h.get("cf-connecting-ip") || h.get("x-real-ip") ||
-    (h.get("x-forwarded-for") || "").split(",")[0];
-  return (ip || "").trim().slice(0, 64) || "unknown";
+// 보낸 곳. Cloudflare 가 붙이는 cf-connecting-ip 만 믿는다. (1.8.3)
+//   Cloudflare 는 이 헤더를 진짜 클라이언트 IP 로 항상 덮어쓰므로 보낸 쪽이 꾸밀 수 없다.
+//   예전에는 없으면 x-real-ip · x-forwarded-for 첫 값으로 넘어갔는데, 이 둘은 보낸 쪽이 넣을 수 있어
+//   (Cloudflare 가 지우지 않고 XFF 는 앞에 끼워 넣음) 꾸민 IP 로 IP별 제한을 피하거나
+//   관리자 IP 로 10번 틀려 10분 잠글 수 있었다. 그래서 fallback 을 뺐다.
+//   값이 없으면 "unknown" 이라 전역 한도(분당 60회)로는 여전히 막힌다.
+export function loginClient(req: Request): string {
+  const ip = (req.headers.get("cf-connecting-ip") || "").trim().slice(0, 64);
+  return ip || "unknown";
 }
 
 function loginBlocked(client: string, now: number): boolean {

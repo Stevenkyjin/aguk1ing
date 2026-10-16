@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.8.3] - 2026-10-16
+
+### Security
+- **클라이언트 IP 를 `cf-connecting-ip` 로만 판단 (`core.ts`)**: `loginClient()` 가 쓰던 fallback 헤더
+  `x-real-ip` · `x-forwarded-for` 를 뺐다. 이 둘은 보낸 쪽이 넣을 수 있고 Cloudflare 가 지우지 않아서
+  (XFF 는 오히려 앞에 끼워 넣는다), 꾸민 IP 로 IP별 로그인 제한을 피하거나 관리자 IP 로 10번 틀려
+  10분 잠글 수 있었다. Cloudflare 가 항상 덮어쓰는 `cf-connecting-ip` 만 믿고, 없으면 `unknown`
+  (전역 분당 60회 한도로는 계속 막힌다).
+
+### Tests
+- 회귀 테스트 `core_test.ts` 추가: `loginClient` 가 `cf-connecting-ip` 만 읽고 위조 가능한 헤더는 무시한다.
+
+---
+
 ## [1.8.2] - 2026-10-16
 
 ### Fixed
