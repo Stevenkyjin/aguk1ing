@@ -341,7 +341,8 @@ deno eval 'const pw=prompt("비밀번호:")??"";const it=600000;const s=crypto.g
 
 ## 백업 체크리스트 (`ops.ts`)
 
-- 백업: `GET /admin/backup` → `stack-backup-*.json` (blob 화이트리스트 + 엑셀 3테이블).
+- 1.6.1: blob 저장소 읽기 오류가 나면 백업을 실패 처리하고, 네 엑셀 표를 모두 정상적으로 읽었을 때만 파일을 반환한다. 복원은 표·컬럼·행 구조를 먼저 검증하고 적용 중 오류가 나면 blob/SQLite 스냅샷으로 되돌린다.
+- 백업: `GET /admin/backup` → `stack-backup-*.json` (blob 화이트리스트 + 엑셀 4테이블).
 - 복원: `POST /admin/restore` (20MB까지, 타입·버전 검증 후 적용).
 - **새 blob 키를 추가하면 반드시 등록할 것:**
   - 정확히 일치 → `BACKUP_KEYS`
