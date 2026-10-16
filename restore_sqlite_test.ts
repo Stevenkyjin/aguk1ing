@@ -1,0 +1,62 @@
+// 2026.10.16 Ver. 1.6.1
+// restore_sqlite_test.ts — SQLite 교체 경계의 입력 검증과 순차 실행 실패 회귀 테스트.
+import { replaceExcelTable, type RestoreSqlite } from "./restore_sqlite.ts";
+import { runRestoreTransaction } from "./restore_transaction.ts";
+
+Deno.test("잘못된 행 길이는 SQLite를 변경하기 전에 거부한다", async () => {
+  let calls = 0;
+  const sqlite: RestoreSqlite = {
+    async execute() {
+      calls++;
+      return {};
+    },
+  };
+  let caught = "";
+  try {
+    await replaceExcelTable(sqlite, "excel_items", ["name", "qty"], [["only-one"]]);
+  } catch (error) {
+    caught = String(error);
+  }
+  if (!caught.includes("행 길이") || calls !== 0) {
+    throw new Error(`잘못된 행이 변경 전에 거부되지 않았습니다: calls=${calls}, error=${caught}`);
+  }
+});
+
+Deno.test("순차 SQLite 쓰기 중 실패하면 트랜잭션 조정자가 이전 행을 복구한다", async () => {
+  const rows: unknown[][] = [["before"]];
+  let failNextInsert = true;
+  const sqlite: RestoreSqlite = {
+    async execute(query) {
+      const sql = typeof query === "string" ? query : query.sql;
+      const args = typeof query === "string" ? [] : query.args ?? [];
+      if (sql.startsWith("DELETE FROM excel_items")) {
+        rows.splice(0, rows.length);
+      } else if (sql.startsWith("INSERT INTO excel_items")) {
+        if (failNextInsert) {
+          failNextInsert = false;
+          throw new Error("injected SQLite insert failure");
+        }
+        rows.push(args);
+      }
+      return {};
+    },
+  };
+
+  let caught = "";
+  try {
+    await runRestoreTransaction(
+      () => replaceExcelTable(sqlite, "excel_items", ["name"], [["after"]]),
+      () => replaceExcelTable(sqlite, "excel_items", ["name"], [["before"]]).then(() => []),
+    );
+  } catch (error) {
+    caught = String(error);
+  }
+
+  if (JSON.stringify(rows) !== JSON.stringify([["before"]])) {
+    throw new Error(`이전 행이 복구되지 않았습니다: ${JSON.stringify(rows)}`);
+  }
+  if (!caught.includes("변경 전 상태로 되돌렸습니다") ||
+    !caught.includes("injected SQLite insert failure")) {
+    throw new Error(`실패 원인이 올바르게 전달되지 않았습니다: ${caught}`);
+  }
+});
