@@ -109,3 +109,61 @@ Deno.test("필요한 표가 모두 존재하면 읽기 전용 사전 검증을 �
     throw new Error(`사전 검증이 읽기 전용이 아닙니다: ${querySeen}`);
   }
 });
+
+Deno.test("batch가 있으면 write 모드로 한 번에 전달하고 개별 execute로 우회하지 않는다", async () => {
+  let executeCalls = 0;
+  let batchCalls = 0;
+  let mode: string | undefined;
+  let statements: { sql: string; args?: unknown[] }[] = [];
+  const sqlite: RestoreSqlite = {
+    async execute() {
+      executeCalls++;
+      return {};
+    },
+    async batch(qs, transactionMode) {
+      batchCalls++;
+      statements = qs;
+      mode = transactionMode;
+      return [];
+    },
+  };
+
+  await replaceExcelTable(sqlite, "excel_items", ["name", "qty"], [["tea", 2], ["rice", 3]]);
+
+  if (batchCalls !== 1 || executeCalls !== 0 || mode !== "write" || statements.length !== 2) {
+    throw new Error(
+      `batch 경로가 예상과 다릅니다: batch=${batchCalls}, execute=${executeCalls}, mode=${mode}, statements=${statements.length}`,
+    );
+  }
+  if (!statements[0].sql.startsWith("DELETE FROM excel_items") ||
+    !statements[1].sql.startsWith("INSERT INTO excel_items")) {
+    throw new Error(`batch 문장 순서가 올바르지 않습니다: ${JSON.stringify(statements)}`);
+  }
+});
+
+Deno.test("batch 실패는 호출자에게 전달하고 개별 execute로 재시도하지 않는다", async () => {
+  let executeCalls = 0;
+  let batchCalls = 0;
+  const sqlite: RestoreSqlite = {
+    async execute() {
+      executeCalls++;
+      return {};
+    },
+    async batch() {
+      batchCalls++;
+      throw new Error("injected batch failure");
+    },
+  };
+
+  let caught = "";
+  try {
+    await replaceExcelTable(sqlite, "excel_items", ["name"], [["tea"]]);
+  } catch (error) {
+    caught = String(error);
+  }
+  if (!caught.includes("injected batch failure") || batchCalls !== 1 || executeCalls !== 0) {
+    throw new Error(
+      `batch 실패가 안전하게 전파되지 않았습니다: batch=${batchCalls}, execute=${executeCalls}, error=${caught}`,
+    );
+  }
+});
