@@ -69,6 +69,7 @@ import {
 } from "./notify.ts";
 import { label } from "./shared.ts";
 import { apiUsage, dailyRunLimit, readRuns } from "./usage.ts";
+import { runRestoreTransaction } from "./restore_transaction.ts";
 
 // ── 상태 기록 ─────────────────────────────────────────────────
 // 문제가 생겨도 조용히 멈추는 작업들의 "마지막 정상 작동 시각"을 남긴다.
@@ -792,7 +793,7 @@ async function restoreBackup(blob: BlobStore, backup: Record<string, unknown>) {
 
   let keys = 0, ignored = 0, keptCurrent = 0, removed = 0;
   const counts: Record<string, number> = {};
-  try {
+  await runRestoreTransaction(async () => {
     for (const [key, value] of Object.entries(cleanData)) {
       if (KEEP_CURRENT_KEYS.has(key)) {
         const result = await restoreKeepCurrent(blob, key, value);
@@ -816,7 +817,7 @@ async function restoreBackup(blob: BlobStore, backup: Record<string, unknown>) {
       await replaceExcelTable(sqlite, table, excel[table].columns, excel[table].rows);
       counts[table] = excel[table].rows.length;
     }
-  } catch (restoreError) {
+  }, async () => {
     const rollbackErrors: string[] = [];
     for (const [key, value] of blobSnapshot) {
       try {
@@ -835,10 +836,9 @@ async function restoreBackup(blob: BlobStore, backup: Record<string, unknown>) {
     }
     if (rollbackErrors.length) {
       console.error("백업 복원 롤백 실패:", rollbackErrors.join(" | "));
-      throw new Error(`복원 중 오류가 났고 자동 되돌리기도 일부 실패했습니다. 즉시 상태를 확인해 주세요. 원인: ${String(restoreError)}`);
     }
-    throw new Error(`복원 중 오류가 나 변경 전 상태로 되돌렸습니다: ${String(restoreError)}`);
-  }
+    return rollbackErrors;
+  });
   return { keys, removed, ignored, keptCurrent, excel: counts };
 }
 
