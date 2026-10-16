@@ -70,7 +70,7 @@ import {
 import { label } from "./shared.ts";
 import { apiUsage, dailyRunLimit, readRuns } from "./usage.ts";
 import { runRestoreTransaction } from "./restore_transaction.ts";
-import { replaceExcelTable } from "./restore_sqlite.ts";
+import { assertExcelTablesExist, replaceExcelTable } from "./restore_sqlite.ts";
 
 // ── 상태 기록 ─────────────────────────────────────────────────
 // 문제가 생겨도 조용히 멈추는 작업들의 "마지막 정상 작동 시각"을 남긴다.
@@ -750,8 +750,10 @@ async function restoreBackup(blob: BlobStore, backup: Record<string, unknown>) {
     cleanData[key] = value;
   }
 
-  await ensureExcelTables();
+  // 복원에서는 스키마를 자동 생성하지 않는다. 먼저 기존 표 존재 여부를 읽기 전용으로 확인해,
+  // 스냅샷 전에 ensureExcelTables()가 스키마를 바꾸는 일을 막는다.
   const sqlite = await getSqlite();
+  await assertExcelTablesExist(sqlite, EXCEL_TABLES);
   const currentExcel = await readExcelSnapshot(sqlite);
   const excel: Record<string, ExcelSnapshot> = {};
   for (const table of EXCEL_TABLES) {
