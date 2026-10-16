@@ -1,4 +1,4 @@
-// 2026.10.16 Ver. 1.8.1
+// 2026.10.16 Ver. 1.8.2
 // ops.ts — 운영 도구: 백업·복원, 상태 점검, 선택 대기 후원 처리.
 // main.ts 가 80,000자 제한을 넘지 않도록 분리했다. 공통 도구는 core.ts 에서 바로 가져온다.
 //
@@ -574,6 +574,7 @@ const BACKUP_PREFIXES = [
   "donation_ids_", // 처리한 후원 UID
   "donation_choice_", // 선택 대기 후원
   "monitor_look_", // 방송 화면 모양
+  "monitor_pos_", // 방송 화면 배지 자리 (1.8.2)
 ];
 // 빠지는 것: Nightbot 로그인 토큰(다시 연결하면 됨), 잠금·중복 방지용 임시값, 상태 기록(ops_)
 // 스택 잠금 키는 lock_stack_<채널> 이라 위 앞부분과 겹치지 않는다.
@@ -587,7 +588,7 @@ const EXCEL_TABLES = ["excel_items", "excel_logs", "excel_emojis", "excel_settin
 const MAX_RESTORE_BYTES = 20 * 1024 * 1024;
 const MAX_KEY_LENGTH = 200;
 
-function isBackupKey(key: string): boolean {
+export function isBackupKey(key: string): boolean {
   if (key.length > MAX_KEY_LENGTH) return false;
   return BACKUP_KEYS.has(key) || BACKUP_PREFIXES.some((p) => key.startsWith(p));
 }
@@ -670,14 +671,43 @@ async function buildBackup(blob: BlobStore) {
 //                       옛 백업으로 되살아나지 않게) 지금 key 가 없는 채널만 백업의 key 를 넣는다.
 //   telegram_settings : 지금 받는 곳이 있으면 그대로 둔다. (백업 파일을 바꿔치기해 알림을 다른 대화로
 //                       돌리지 못하게) 없을 때만 백업 값을 넣는다. 바꾸려면 설정 탭 "연결 확인"으로.
-// 두 키 모두 백업에 없다고 지우지 않는다.
-const KEEP_CURRENT_KEYS = new Set([CHANNEL_KEYS_KEY, "telegram_settings"]);
+//   monitor_tokens    : channel_keys 와 같다. 지금 짧은 주소가 있는 채널은 지금 토큰을 둔다. (새로 만들어
+//                       막아 둔 예전 주소가 옛 백업으로 되살아나지 않게, 1.8.2) 지금 다른 채널이 쓰는 토큰은 넣지 않는다.
+// 세 키 모두 백업에 없다고 지우지 않는다.
+const MONITOR_TOKENS_KEY = "monitor_tokens";
+const MONITOR_TOKEN_RE = /^[A-Za-z0-9]{10}$/; // main.ts TOKEN_RE 와 같다.
+const KEEP_CURRENT_KEYS = new Set([CHANNEL_KEYS_KEY, "telegram_settings", MONITOR_TOKENS_KEY]);
 
-async function restoreKeepCurrent(
+// 테스트에서 부르려고 내보낸다. (restoreBackup 안에서만 쓴다)
+export async function restoreKeepCurrent(
   blob: BlobStore,
   key: string,
   value: unknown,
 ): Promise<{ written: boolean; kept: number }> {
+  if (key === MONITOR_TOKENS_KEY) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return { written: false, kept: 0 };
+    const raw = await blob.getJSON(key);
+    const current: Record<string, string> = Object.create(null);
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      for (const [ch, t] of Object.entries(raw as Record<string, unknown>)) {
+        if (typeof t === "string") current[ch] = t;
+      }
+    }
+    const inUse = new Set(Object.values(current));
+    const next: Record<string, string> = Object.create(null);
+    let kept = 0;
+    for (const [ch, t] of Object.entries(value as Record<string, unknown>)) {
+      if (getValidatedChannel(ch) !== ch || typeof t !== "string" || !MONITOR_TOKEN_RE.test(t)) continue;
+      if (Object.hasOwn(current, ch)) {
+        if (current[ch] !== t) kept++;
+        continue;
+      }
+      if (!inUse.has(t)) next[ch] = t;
+    }
+    for (const [ch, t] of Object.entries(current)) next[ch] = t;
+    await blob.setJSON(key, next);
+    return { written: true, kept };
+  }
   if (key === CHANNEL_KEYS_KEY) {
     if (!value || typeof value !== "object" || Array.isArray(value)) return { written: false, kept: 0 };
     const current = await readChannelKeys(blob);

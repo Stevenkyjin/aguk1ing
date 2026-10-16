@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.8.2] - 2026-10-16
+
+### Fixed
+- **배지 자리도 백업 (`ops.ts`)**: `BACKUP_PREFIXES` 에 `monitor_pos_` 를 넣었다. 끌어 옮긴 방송 화면 배지 자리가 백업에서 빠져 복원하면 사라졌다.
+- **복원해도 짧은 주소 유지 (`ops.ts`)**: `monitor_tokens` 를 백업 값으로 덮어쓰지 않고 `channel_keys` 처럼 지금 값을 지킨다.
+  지금 짧은 주소가 있는 채널은 지금 토큰 그대로, 없는 채널만 백업 토큰을 넣는다. (지금 다른 채널이 쓰는 토큰·모양이 틀린 토큰은 넣지 않음)
+  새로 만들어 막아 둔 예전 `/m/<토큰>` 주소가 옛 백업 복원으로 다시 살아나던 문제.
+- **`.vtignore` 테스트 목록 (`.vtignore`)**: 파일 이름을 하나씩 적던 목록을 `*_test.ts` 패턴으로 바꿨다.
+  (vt 는 `.vtignore` 를 `.gitignore` 문법으로 읽는다) 목록에 없던 `restore_sqlite_test.ts`·`restore_transaction_test.ts` 가 Val Town 에 올라가던 문제,
+  저장소에 없는 테스트 이름이 남아 있던 문제를 함께 정리했다.
+
+### Tests
+- 회귀 테스트 `ops_backup_test.ts` 추가: `monitor_pos_` 백업 범위, 복원 시 지금 토큰 유지·예전 토큰 차단·중복/잘못된 토큰 거르기·지금 토큰이 없을 때 백업 토큰 복원.
+
+---
+
 ## [1.8.1] - 2026-10-16
 
 ### Security
