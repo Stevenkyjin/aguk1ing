@@ -1306,7 +1306,7 @@ async function processDonation(
         stack: await readStack(blob, channel),
         message: rouletteMode
           ? `룰렛 결과(${
-            roulette.join(", ")
+            roulette.join(" - ")
           })에 적립할 항목이 없어 적립하지 않았습니다.`
           : excluded
           ? `${amount}원은 적립 제외 금액이라 적립하지 않았습니다.`
@@ -1777,7 +1777,7 @@ export async function handleDonationApi(
       {
         facts: [donor ? `${donor}님` : "", channelTag(channel)],
         lines: [
-          `결과: ${roulette.join(", ")}`,
+          `결과: ${roulette.join(" - ")}`,
           `처리: ${String(outcome.body.message ?? outcome.body.error ?? "")}`,
         ],
         hint: rouletteLive()
