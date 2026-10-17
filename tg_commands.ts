@@ -47,6 +47,7 @@ import {
   type TgReply,
   won,
 } from "./notify.ts";
+import { runFullDiagnostics } from "./ops.ts";
 
 const PENDING_KEY_RE = /^donation_pending_(.+)_[0-9a-f]{32}$/;
 const PENDING_RESEND_MAX = 10;
@@ -146,6 +147,10 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
         return await resendPending(blob);
       case "maint":
         return await maintReply(blob, args);
+      case "sever_maintance":
+      case "diag":
+      case "check":
+        return await runFullDiagnostics(blob);
       case "stackoff":
       case "stackon":
       case "exceloff":

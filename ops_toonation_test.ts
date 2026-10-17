@@ -3,8 +3,10 @@
 import {
   checkToonationAlerts,
   fetchToonationHealth,
+  runFullDiagnostics,
   telegramStatusBody,
 } from "./ops.ts";
+import { telegramCommands } from "./tg_commands.ts";
 import type { BlobStore } from "./core.ts";
 
 function memoryBlob(init: Record<string, unknown> = {}): BlobStore & { data: Record<string, unknown> } {
@@ -231,3 +233,60 @@ Deno.test("telegramStatusBody: /status 본문에 투네이션 및 4대 핵심 �
     globalThis.fetch = originalFetch;
   }
 });
+
+Deno.test("runFullDiagnostics: 정상 상태에서 5대 항목 정상 및 카드 생성", async () => {
+  const originalFetch = globalThis.fetch;
+  const blob = memoryBlob({
+    ops_last_run_due: { at: new Date(Date.now() - 30_000).toISOString() },
+  });
+
+  try {
+    globalThis.fetch = () =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({ ok: true, connected: true, pending: 0 }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+
+    const reply = await runFullDiagnostics(blob);
+    if (reply.title !== "서버 종합 점검" || reply.level !== "resolved") {
+      throw new Error(`진단 제목 또는 레벨 오류: title=${reply.title}, level=${reply.level}`);
+    }
+    const text = (reply.body?.lines || []).join("\n");
+    if (!text.includes("📡 투네이션: 🟢 연결됨")) throw new Error(`투네이션 누락: ${text}`);
+    if (!text.includes("⚡ 스택/저장소: 🟢 정상")) throw new Error(`저장소 누락: ${text}`);
+    if (!text.includes("⏰ 1분 크론: 🟢 정상")) throw new Error(`크론 누락: ${text}`);
+    if (!text.includes("🎁 후원 대기열: 🟢 정상")) throw new Error(`대기열 누락: ${text}`);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+Deno.test("telegramCommands: /sever_maintance, /diag, /check 별칭 동작 검증", async () => {
+  const originalFetch = globalThis.fetch;
+  const blob = memoryBlob({
+    ops_last_run_due: { at: new Date(Date.now() - 30_000).toISOString() },
+  });
+  const hook = telegramCommands(blob, new URL("https://example.val.run"));
+
+  try {
+    globalThis.fetch = () =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({ ok: true, connected: true, pending: 0 }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+
+    for (const cmd of ["sever_maintance", "diag", "check"]) {
+      const reply = await hook(cmd, "", "관리자");
+      if (!reply || reply.title !== "서버 종합 점검") {
+        throw new Error(`${cmd} 명령 처리 실패: ${JSON.stringify(reply)}`);
+      }
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+

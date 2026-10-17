@@ -63,7 +63,9 @@ import {
   sendAlert,
   type TgAction,
   type TgBody,
+  type TgLevel,
   type TgOutcome,
+  type TgReply,
   telegramReady,
   won,
 } from "./notify.ts";
@@ -634,6 +636,168 @@ export async function telegramStatusBody(blob: BlobStore): Promise<TgBody> {
     console.error("한도 읽기 실패:", String(err));
   }
   return { lines };
+}
+
+// ── 텔레그램 /sever_maintance, /diag, /check 종합 점검 테스트 ──────
+let lastDiagAt = 0;
+let lastDiagReply: TgReply | null = null;
+const DIAG_CACHE_MS = 5000;
+
+export async function runFullDiagnostics(blob: BlobStore): Promise<TgReply> {
+  const now = Date.now();
+  if (now - lastDiagAt < DIAG_CACHE_MS && lastDiagReply) {
+    return {
+      ...lastDiagReply,
+      suffix: `${lastDiagReply.suffix ?? ""} (방금 전 캐시)`,
+    };
+  }
+
+  const tStart = Date.now();
+
+  // 1. 투네이션 중계기 진단
+  const tToonStart = Date.now();
+  const toon = await fetchToonationHealth(3000);
+  const toonLatency = Date.now() - tToonStart;
+  let toonOk = false;
+  let toonWarn = false;
+  let toonLine = "";
+  if (toon.data) {
+    if (toon.data.connected) {
+      if (toon.data.pending >= 3) {
+        toonWarn = true;
+        toonLine = `📡 투네이션: 🟡 연결됨 (대기 ${toon.data.pending}건 지연 · ${toonLatency}ms)`;
+      } else {
+        toonOk = true;
+        const q = toon.data.pending > 0 ? ` (대기 ${toon.data.pending}건)` : "";
+        toonLine = `📡 투네이션: 🟢 연결됨${q} · ${toonLatency}ms`;
+      }
+    } else {
+      toonLine = `📡 투네이션: 🔴 연결 끊김${toon.data.stopped ? " (정지됨)" : ""} · ${toonLatency}ms`;
+    }
+  } else {
+    toonLine = `📡 투네이션: 🔴 응답 없음 (${toon.error || "지연"})`;
+  }
+
+  // 2. 스택 및 Blob 저장소 R/W 무결성 테스트
+  const tBlobStart = Date.now();
+  let blobOk = false;
+  let blobErr = "";
+  try {
+    const probeKey = "diagnostics_probe";
+    const nowIso = new Date().toISOString();
+    await blob.setJSON(probeKey, { at: nowIso });
+    const readBack = await blob.getJSON(probeKey) as { at?: string } | null;
+    if (readBack?.at === nowIso) {
+      blobOk = true;
+    } else {
+      blobErr = "읽기 불일치";
+    }
+  } catch (err) {
+    blobErr = err instanceof Error ? err.message : String(err);
+  }
+  const blobLatency = Date.now() - tBlobStart;
+  const blobLine = blobOk
+    ? `⚡ 스택/저장소: 🟢 정상 (Blob R/W 통과 · ${blobLatency}ms)`
+    : `⚡ 스택/저장소: 🔴 오류 (${blobErr || "접근 실패"})`;
+
+  // 3. Cloudflare 1분 크론 발송기 점검
+  const s = await opsStatus(blob);
+  let cronOk = false;
+  let cronLine = "";
+  if (!s.runDue.at) {
+    cronLine = "⏰ 1분 크론: ⚠️ 수신 기록 없음";
+  } else if (s.runDue.ok) {
+    cronOk = true;
+    cronLine = `⏰ 1분 크론: 🟢 정상 (${agoText(s.runDue.ageSec)} 수신)`;
+  } else {
+    cronLine = `⏰ 1분 크론: 🔴 멈춤 (${agoText(s.runDue.ageSec)} 수신 이후 소식 없음)`;
+  }
+
+  // 4. 06시 방송일 리셋 점검
+  let resetOk = true;
+  let resetLine = "";
+  const failed = s.dailyReset.filter((r) => !r.ok).map((r) => channelTag(r.channel) || "기본 채널");
+  if (s.dailyReset.length) {
+    if (failed.length) {
+      resetOk = false;
+      resetLine = `🔄 06시 리셋: 🔴 실패 (${failed.join(", ")})`;
+    } else {
+      resetLine = "🔄 06시 리셋: 🟢 정상";
+    }
+  } else {
+    resetLine = "🔄 06시 리셋: 🟢 대기 중";
+  }
+
+  // 5. 후원 대기열 & 멈춘 후원 점검
+  const channels = new Set<string>();
+  for (const { key } of await listBlobKeys(blob, "donation_choice_")) {
+    channels.add(key.slice("donation_choice_".length));
+  }
+  for (const { key } of await listBlobKeys(blob, "donation_pending_")) {
+    const m = key.match(PENDING_KEY_RE);
+    if (m) channels.add(m[1]);
+  }
+  let pending = 0, held = 0;
+  for (const channel of channels) {
+    pending += (await listPendingDonations(blob, channel)).length;
+    held += (await listHeldDonations(blob, channel)).length;
+  }
+  let queueWarn = false;
+  let queueLine = "";
+  if (held > 0) {
+    queueWarn = true;
+    queueLine = `🎁 후원 대기열: 🟡 확인 필요 (선택대기 ${pending}건 · 멈춘후원 ${held}건)`;
+  } else if (pending > 0) {
+    queueLine = `🎁 후원 대기열: 🟢 대기 ${pending}건 (멈춘후원 없음)`;
+  } else {
+    queueLine = "🎁 후원 대기열: 🟢 정상 (대기 0건 · 지연 0건)";
+  }
+
+  // 6. 일일 API 사용량 (Quota) 점검
+  let quotaLine = "";
+  try {
+    const usage = await apiUsage(blob);
+    const parts = (Object.keys(QUOTAS) as (keyof typeof QUOTAS)[])
+      .filter((n) => usage[n].enabled !== false && usage[n].limit)
+      .map((n) => `${QUOTAS[n].short} ${Math.floor((usage[n].used / usage[n].limit) * 100)}%`);
+    if (parts.length) quotaLine = `📊 일일 한도: ${parts.join(" · ")}`;
+  } catch (err) {
+    console.error("한도 읽기 실패:", String(err));
+  }
+
+  const allHealthy = toonOk && blobOk && (cronOk || !s.runDue.at) && resetOk && !queueWarn && !toonWarn;
+  const hasCritical = !toonOk || !blobOk || (s.runDue.at && !cronOk) || !resetOk;
+  const level: TgLevel = hasCritical ? "warning" : (allHealthy ? "resolved" : "info");
+  const totalElapsed = ((Date.now() - tStart) / 1000).toFixed(1);
+
+  const lines = [
+    toonLine,
+    blobLine,
+    cronLine,
+    resetLine,
+    queueLine,
+    ...(quotaLine ? [quotaLine] : []),
+  ];
+
+  const reply: TgReply = {
+    level,
+    title: "서버 종합 점검",
+    suffix: `${totalElapsed}초`,
+    body: {
+      facts: [
+        allHealthy ? "모든 기능 정상" : hasCritical ? "일부 이상 발견" : "주의 필요",
+        `${totalElapsed}초 소요`,
+      ],
+      lines,
+      hint: allHealthy
+        ? "/diag 또는 /check 로 언제든 점검할 수 있어요."
+        : "이상이 있는 항목은 관리 화면이나 /status 를 확인해 주세요.",
+    },
+  };
+
+  lastDiagAt = Date.now();
+  lastDiagReply = reply;
+  return reply;
 }
 
 // ── 백업 · 복원 ───────────────────────────────────────────────

@@ -134,6 +134,7 @@ const BOT_COMMANDS = [
   { command: "unban", description: "YouTube 채금 해제 (/unban UC...)" },
   { command: "alerts", description: "알림 종류 켜고 끄기" },
   { command: "status", description: "지금 상태 (크론·한도·문제)" },
+  { command: "sever_maintance", description: "서버 종합 점검 테스트 (/diag, /check)" },
   { command: "help", description: "명령어 목록" },
 ];
 // 한글 한 단어로도 보기 명령을 쓸 수 있다. (메시지 전체가 이 단어일 때만. 바꾸는 명령은 / 로만)
@@ -148,6 +149,8 @@ const KO_COMMANDS: Record<string, string> = {
   대기: "pending",
   점검: "maint",
   알림: "alerts",
+  진단: "diag",
+  체크: "check",
 };
 
 // ── 알림 모양 ─────────────────────────────────────────────────
@@ -1188,6 +1191,7 @@ async function onMessage(blob: BlobStore, msg: TgMessage, hooks: TgHooks): Promi
 //   3) 그룹은 그룹 관리자(creator · administrator)만. 텔레그램 getChatMember 로 확인하고 5분 기억한다
 const VIEW_COMMANDS = new Set([
   "help", "start", "status", "today", "stack", "excel", "stream", "maint", "alerts", "pending",
+  "sever_maintance", "diag", "check",
 ]);
 const MEMBER_CACHE_MS = 5 * 60_000;
 const memberCache = new Map<string, { admin: boolean; at: number }>();
@@ -1261,7 +1265,7 @@ function helpReply(): TgReply {
     title: "명령어",
     body: {
       lines: [
-        "보기: /today 오늘 요약 · /stack 스택 · /excel 엑셀 · /stream 방송 · /status 상태",
+        "보기: /today 오늘 요약 · /stack 스택 · /excel 엑셀 · /stream 방송 · /status 상태 · /sever_maintance 점검 테스트(/diag, /check)",
         "후원: /pending 처리 기다리는 후원을 버튼과 함께 다시 보내요",
         "점검: /maint 지금 상태 · /stackoff /stackon · /exceloff /excelon · /pause /resume (모든 기능)",
         "채팅: /say 문구 → 채팅에 공지",
@@ -1269,7 +1273,7 @@ function helpReply(): TgReply {
         "알림: /alerts 방송·관리 변경 알림 켜고 끄기",
         "",
         "/stack /excel /stackoff 같은 명령 뒤에 채널 이름을 붙이면 그 채널, 없으면 기본 채널이에요.",
-        "보기 명령은 한글 한 단어로도 돼요: 오늘 · 스택 · 엑셀 · 방송 · 대기 · 점검 · 알림 · 상태",
+        "보기 명령은 한글 한 단어로도 돼요: 오늘 · 스택 · 엑셀 · 방송 · 대기 · 점검 · 알림 · 상태 · 진단 · 체크",
       ],
     },
   };
