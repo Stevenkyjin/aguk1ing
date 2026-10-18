@@ -53,14 +53,17 @@ import {
   choiceKeyboard,
   choiceRows,
   clearProblem,
+  durationText,
   heldKeyboard,
   heldRows,
   notifyEvent,
   notifyTelegram,
+  readAlerts,
   reportProblem,
   reportResolved,
   resolveNotice,
   sendAlert,
+  sendReport,
   type TgAction,
   type TgBody,
   type TgLevel,
@@ -216,6 +219,9 @@ export async function checkHealth(blob: BlobStore): Promise<void> {
     await notifyStuckDonations(blob);
     await checkQuotas(blob);
     await checkToonationAlerts(blob);
+    await checkDailyMorningBriefing(blob).catch((err) =>
+      console.error("오전 9시 정기 브리핑 확인 오류:", String(err))
+    );
   } catch (err) {
     console.error("상태 알림 확인 오류:", String(err));
   }
@@ -832,6 +838,178 @@ export async function runFullDiagnostics(blob: BlobStore): Promise<TgReply> {
   lastDiagAt = Date.now();
   lastDiagReply = reply;
   return reply;
+}
+
+// ── 오전 9시 KST 일일 안심 정기 브리핑 ───────────────────────────────
+const MORNING_BRIEFING_KEY = "ops_morning_briefing";
+const MORNING_BRIEFING_GUARD = "ops_morning_briefing_guard";
+
+export async function checkDailyMorningBriefing(
+  blob: BlobStore,
+  force = false,
+): Promise<TgReply | null> {
+  const now = Date.now();
+  const d = new Date(now + 9 * 3_600_000); // KST
+  const dateStr = d.toISOString().slice(0, 10); // YYYY-MM-DD
+  const hour = d.getUTCHours();
+
+  // force 가 아니면 오전 9시(09:00 ~ 09:59 KST)에만 실행
+  if (!force && hour !== 9) return null;
+
+  return await withBlobGuard(blob, MORNING_BRIEFING_GUARD, async () => {
+    const record = await blob.getJSON(MORNING_BRIEFING_KEY).catch(() => null) as { date?: string } | null;
+    if (!force && record?.date === dateStr) {
+      return null; // 오늘 이미 발송 완료
+    }
+
+    // 1. 투네이션
+    const toonStart = Date.now();
+    const toon = await fetchToonationHealth(3000);
+    const toonLatency = Date.now() - toonStart;
+    let toonOk = false;
+    let toonLine = "";
+    if (toon.data) {
+      if (toon.data.connected) {
+        toonOk = true;
+        const q = toon.data.pending > 0 ? ` (대기 ${toon.data.pending}건)` : "";
+        toonLine = `📡 투네이션: 🟢 연결됨${q} · ${toonLatency}ms`;
+      } else {
+        toonLine = `📡 투네이션: 🔴 연결 끊김${toon.data.stopped ? " (정지됨)" : ""}`;
+      }
+    } else {
+      toonLine = `📡 투네이션: 🔴 응답 없음 (${toon.error || "지연"})`;
+    }
+
+    // 2. 스택/저장소
+    const blobStart = Date.now();
+    let blobOk = false;
+    try {
+      const probeKey = "diagnostics_probe";
+      const nowIso = new Date().toISOString();
+      await blob.setJSON(probeKey, { at: nowIso });
+      const readBack = await blob.getJSON(probeKey) as { at?: string } | null;
+      blobOk = readBack?.at === nowIso;
+    } catch {
+      blobOk = false;
+    }
+    const blobLatency = Date.now() - blobStart;
+    const blobLine = blobOk
+      ? `⚡ 스택/저장소: 🟢 정상 (Blob R/W 통과 · ${blobLatency}ms)`
+      : `⚡ 스택/저장소: 🔴 오류`;
+
+    // 3. 1분 크론
+    const s = await opsStatus(blob);
+    let cronOk = false;
+    let cronLine = "";
+    if (!s.runDue.at) {
+      cronLine = "⏰ 1분 크론: ⚠️ 수신 기록 없음";
+    } else if (s.runDue.ok) {
+      cronOk = true;
+      cronLine = `⏰ 1분 크론: 🟢 정상 (${agoText(s.runDue.ageSec)} 수신)`;
+    } else {
+      cronLine = `⏰ 1분 크론: 🔴 멈춤 (${agoText(s.runDue.ageSec)} 전 수신)`;
+    }
+
+    // 4. 06시 리셋
+    let resetOk = true;
+    let resetLine = "";
+    const failed = s.dailyReset.filter((r) => !r.ok).map((r) => channelTag(r.channel) || "기본 채널");
+    if (s.dailyReset.length) {
+      if (failed.length) {
+        resetOk = false;
+        resetLine = `🔄 06시 리셋: 🔴 실패 (${failed.join(", ")})`;
+      } else {
+        resetLine = "🔄 06시 리셋: 🟢 정상 완료";
+      }
+    } else {
+      resetLine = "🔄 06시 리셋: 🟢 대기 중";
+    }
+
+    // 5. 후원 대기열
+    const channels = new Set<string>();
+    for (const { key } of await listBlobKeys(blob, "donation_choice_")) {
+      channels.add(key.slice("donation_choice_".length));
+    }
+    for (const { key } of await listBlobKeys(blob, "donation_pending_")) {
+      const m = key.match(PENDING_KEY_RE);
+      if (m) channels.add(m[1]);
+    }
+    let pending = 0, held = 0;
+    for (const channel of channels) {
+      pending += (await listPendingDonations(blob, channel)).length;
+      held += (await listHeldDonations(blob, channel)).length;
+    }
+    let queueLine = "";
+    if (held > 0) {
+      queueLine = `🎁 후원 대기열: 🟡 확인 필요 (선택대기 ${pending}건 · 멈춘후원 ${held}건)`;
+    } else if (pending > 0) {
+      queueLine = `🎁 후원 대기열: 🟢 대기 ${pending}건 (멈춘후원 없음)`;
+    } else {
+      queueLine = "🎁 후원 대기열: 🟢 정상 (대기 0건 · 지연 0건)";
+    }
+
+    // 6. 일일 한도
+    let quotaLine = "";
+    try {
+      const usage = await apiUsage(blob);
+      const parts = (Object.keys(QUOTAS) as (keyof typeof QUOTAS)[])
+        .filter((n) => usage[n].enabled !== false && usage[n].limit)
+        .map((n) => `${QUOTAS[n].short} ${Math.floor((usage[n].used / usage[n].limit) * 100)}%`);
+      if (parts.length) quotaLine = `📊 일일 한도: ${parts.join(" · ")}`;
+    } catch {}
+
+    // 7. 진행 중인 장애 현황
+    const activeAlerts = Object.values(await readAlerts(blob));
+    const problemLines = activeAlerts.length
+      ? activeAlerts.map((a) => `• 🔴 **${a.title}** (${durationText(a.since)}째 지속)`)
+      : ["• 🟢 진행 중인 시스템 장애 없음 (야간 무장애 통과)"];
+
+    const allHealthy = toonOk && blobOk && (cronOk || !s.runDue.at) && resetOk && held === 0 && activeAlerts.length === 0;
+    const level: TgLevel = allHealthy ? "resolved" : "warning";
+
+    const lines = [
+      toonLine,
+      blobLine,
+      cronLine,
+      resetLine,
+      queueLine,
+      ...(quotaLine ? [quotaLine] : []),
+      "",
+      "📋 **장애 모니터링 결산:**",
+      ...problemLines,
+    ];
+
+    const reply: TgReply = {
+      level,
+      title: allHealthy ? "일일 정기 시스템 점검 리포트" : "일일 시스템 점검 (확인 필요)",
+      suffix: "오전 9시 안심 브리핑",
+      body: {
+        facts: [
+          `🕒 ${dateStr} 09:00 KST`,
+          allHealthy ? "24시간 정상 가동 중" : "주의 항목 발견",
+        ],
+        lines,
+        hint: allHealthy
+          ? "밤새 모든 시스템이 이상 없이 가동되었습니다. 오늘도 좋은 하루 되세요!"
+          : "점검이 필요한 항목이 있습니다. /diag 또는 관리 콘솔을 확인해 주세요.",
+      },
+    };
+
+    // 정기 스케줄(자동)일 때 텔레그램으로 직접 발송
+    if (!force) {
+      await sendReport(blob, reply.level ?? "info", reply.title, reply.body, {
+        suffix: reply.suffix,
+      });
+    }
+
+    await blob.setJSON(MORNING_BRIEFING_KEY, {
+      date: dateStr,
+      at: new Date(now).toISOString(),
+      allHealthy,
+    });
+
+    return reply;
+  });
 }
 
 // ── 백업 · 복원 ───────────────────────────────────────────────

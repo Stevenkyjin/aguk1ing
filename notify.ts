@@ -135,6 +135,7 @@ const BOT_COMMANDS = [
   { command: "alerts", description: "알림 종류 켜고 끄기" },
   { command: "status", description: "지금 상태 (크론·한도·문제)" },
   { command: "sever_maintance", description: "서버 종합 점검 테스트 (/diag, /check)" },
+  { command: "briefing", description: "오전 9시 정기 안심 브리핑 (/briefing)" },
   { command: "help", description: "명령어 목록" },
 ];
 // 한글 한 단어로도 보기 명령을 쓸 수 있다. (메시지 전체가 이 단어일 때만. 바꾸는 명령은 / 로만)
@@ -151,6 +152,9 @@ const KO_COMMANDS: Record<string, string> = {
   알림: "alerts",
   진단: "diag",
   체크: "check",
+  브리핑: "briefing",
+  모닝: "briefing",
+  리포트: "briefing",
 };
 
 // ── 알림 모양 ─────────────────────────────────────────────────
@@ -392,7 +396,7 @@ function stampTime(sentSec?: number): string {
   return sameDay ? time : `${now.slice(5, 7)}.${now.slice(8, 10)} ${time}`;
 }
 
-function durationText(sinceIso: string): string {
+export function durationText(sinceIso: string): string {
   return spanText(Date.now() - Date.parse(sinceIso));
 }
 
@@ -702,7 +706,7 @@ async function webhookStatus(): Promise<{ on: boolean; error?: string }> {
   }
 }
 
-async function readAlerts(blob: BlobStore): Promise<Record<string, Alert>> {
+export async function readAlerts(blob: BlobStore): Promise<Record<string, Alert>> {
   const raw = await blob.getJSON(ALERTS_KEY).catch(() => null);
   return raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, Alert> : {};
 }
@@ -828,6 +832,18 @@ export function clearProblem(blob: BlobStore, key: string): Promise<void> {
     if (!(await takeAlert(blob, key))) return;
     await takeAction(blob, { dedupe: `alert:${key}` }).then((a) => a && stripButtons(a));
   });
+}
+
+// 정기 브리핑 및 리포트 카드 전송 (버튼 없음)
+export function sendReport(
+  blob: BlobStore,
+  level: TgLevel,
+  title: string,
+  detail: TgDetail = "",
+  opts: { suffix?: string } = {},
+): Promise<void> {
+  if (!telegramReady()) return Promise.resolve();
+  return safely(() => deliver(blob, renderCard(level, title, detail, { suffix: opts.suffix })));
 }
 
 // ── 한 번짜리 알림 ─────────────────────────────────────────────
@@ -1259,7 +1275,7 @@ async function onMessage(blob: BlobStore, msg: TgMessage, hooks: TgHooks): Promi
 //   3) 그룹은 그룹 관리자(creator · administrator)만. 텔레그램 getChatMember 로 확인하고 5분 기억한다
 const VIEW_COMMANDS = new Set([
   "help", "start", "status", "today", "stack", "excel", "stream", "maint", "alerts", "pending",
-  "sever_maintance", "diag", "check",
+  "sever_maintance", "diag", "check", "briefing", "morning", "report",
 ]);
 const MEMBER_CACHE_MS = 5 * 60_000;
 const memberCache = new Map<string, { admin: boolean; at: number }>();

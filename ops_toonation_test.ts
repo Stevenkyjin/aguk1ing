@@ -1,6 +1,7 @@
 // 2026.10.16 Ver. 1.8.5
 // ops_toonation_test.ts — 투네이션 중계기 헬스체크, 알림 및 /status 연동 테스트.
 import {
+  checkDailyMorningBriefing,
   checkToonationAlerts,
   fetchToonationHealth,
   runFullDiagnostics,
@@ -336,6 +337,53 @@ Deno.test("renderCard: 프리미엄 카드 디자인, 레벨 배지, 구분선 �
   const clockStr = kstClockNow();
   if (!/^\d{2}:\d{2} KST$/.test(clockStr)) {
     throw new Error(`kstClockNow 형식 오류: ${clockStr}`);
+  }
+});
+
+Deno.test("checkDailyMorningBriefing: 오전 9시 안심 브리핑 리포트 생성 및 중복 발송 방지", async () => {
+  const originalFetch = globalThis.fetch;
+  const blob = memoryBlob({
+    ops_last_run_due: { at: new Date(Date.now() - 30_000).toISOString() },
+  });
+
+  try {
+    globalThis.fetch = () =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({ ok: true, connected: true, pending: 0 }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+
+    // 1. 강제 실행 (force=true) 시 리포트 생성
+    const reply = await checkDailyMorningBriefing(blob, true);
+    if (!reply || reply.title !== "일일 정기 시스템 점검 리포트" || reply.level !== "resolved") {
+      throw new Error(`브리핑 응답 이상: ${JSON.stringify(reply)}`);
+    }
+    const text = (reply.body?.lines || []).join("\n");
+    if (!text.includes("장애 모니터링 결산")) throw new Error(`모니터링 결산 누락: ${text}`);
+    if (!text.includes("📡 투네이션: 🟢 연결됨")) throw new Error(`투네이션 라인 누락: ${text}`);
+
+    // 2. 저장된 날짜 확인
+    const record = await blob.getJSON("ops_morning_briefing") as { date?: string; allHealthy?: boolean } | null;
+    if (!record || !record.date || record.allHealthy !== true) {
+      throw new Error(`브리핑 기록 저장 누락: ${JSON.stringify(record)}`);
+    }
+
+    // 3. 같은 날 재호출(force=false) 시 null 반환 (중복 발송 방지)
+    const secondCall = await checkDailyMorningBriefing(blob, false);
+    if (secondCall !== null) {
+      throw new Error(`중복 발송 방지 실패: ${JSON.stringify(secondCall)}`);
+    }
+
+    // 4. /briefing 명령어 동작 검증
+    const hook = telegramCommands(blob, new URL("https://example.val.run"));
+    const cmdReply = await hook("briefing", "", "관리자");
+    if (!cmdReply || cmdReply.title !== "일일 정기 시스템 점검 리포트") {
+      throw new Error(`/briefing 명령어 처리 실패: ${JSON.stringify(cmdReply)}`);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
   }
 });
 
