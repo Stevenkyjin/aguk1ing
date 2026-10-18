@@ -184,10 +184,13 @@ export async function checkHealth(blob: BlobStore): Promise<void> {
     if (s.runDue.at) {
       if (s.runDue.ok) await reportResolved(blob, "cron");
       else {
-        await reportProblem(blob, "cron", "Cloudflare 크론 중단", {
-          facts: [`마지막 실행 ${Math.round((s.runDue.ageSec ?? 0) / 60)}분 전`],
-          lines: ["예약 공지와 엑셀 자동 타이머가 멈춰 있어요."],
-          hint: "Cloudflare Worker가 켜져 있는지 확인해 주세요.",
+        await reportProblem(blob, "cron", "1분 크론 발송 주기 중단", {
+          facts: [`마지막 수신 ${Math.round((s.runDue.ageSec ?? 0) / 60)}분 전`, "⏰ aguking-announce-cron"],
+          lines: [
+            "Cloudflare 1분 크론 핑이 5분 이상 수신되지 않고 있습니다.",
+            "예약 공지 자동 송출, 엑셀 타이머 동기화, 자동 상태 점검이 일시 중지되었습니다.",
+          ],
+          hint: "Cloudflare 대시보드에서 aguking-announce-cron 워커의 동작 상태를 확인해 주세요.",
         });
       }
     }
@@ -195,8 +198,13 @@ export async function checkHealth(blob: BlobStore): Promise<void> {
       const key = "daily_reset:" + r.channel;
       if (!r.ok) {
         await reportProblem(blob, key, dailyResetTitle(r.channel), {
-          ...(r.message ? { quote: r.message } : { lines: ["오늘 06시 초기화 기록이 없어요."] }),
-          hint: "관리 화면 설정 탭의 상태 점검을 확인해 주세요.",
+          facts: [channelTag(r.channel) ? `📺 채널: ${r.channel}` : "📺 기본 채널"],
+          lines: [
+            "오늘 06:00 방송일 정기 초기화 작업이 정상 실행되지 않았습니다.",
+            "전일 누적 스택 또는 엑셀 집계가 아직 마감되지 않았을 수 있습니다.",
+          ],
+          quote: r.message,
+          hint: "관리 화면에서 수동 초기화하거나 /status 로 현재 스택 상태를 확인해 주세요.",
         });
       } else if (!r.waiting && !r.noRecord) {
         await reportResolved(blob, key);
@@ -225,9 +233,13 @@ const AUTH_FAIL_ALERT_COUNT = 10;
 async function checkAuthFailures(blob: BlobStore): Promise<void> {
   const f = readAuthFailures(await blob.getJSON(AUTH_FAIL_KEY).catch(() => null));
   if (f.count >= AUTH_FAIL_ALERT_COUNT) {
-    await reportProblem(blob, "admin_login", "관리자 로그인 실패 급증", {
-      facts: ["최근 15분", `${f.count}회`],
-      hint: "본인이 아니라면 ADMIN_ACCOUNTS 비밀번호를 바꿔 주세요.",
+    await reportProblem(blob, "admin_login", "관리자 로그인 인증 실패 급증", {
+      facts: ["최근 15분간", `${f.count}회 실패 감지`],
+      lines: [
+        "관리 화면 로그인 실패가 비정상적으로 많이 발생하고 있습니다.",
+        "무차별 대입 공격(Brute Force) 시도이거나 저장된 비밀번호 불일치일 수 있습니다.",
+      ],
+      hint: "본인의 로그인이 아니라면 즉시 ADMIN_ACCOUNTS 비밀번호를 변경해 주세요.",
     }, { level: "warning" });
   } else {
     await reportResolved(blob, "admin_login");
@@ -241,29 +253,37 @@ async function checkAuthFailures(blob: BlobStore): Promise<void> {
 async function checkSecurityConfig(blob: BlobStore): Promise<void> {
   const { missing, reused } = secretProblems();
   if (missing.length) {
-    await reportProblem(blob, "secrets_missing", "환경 변수 없음", {
-      facts: missing,
-      lines: ["1.3.0 부터 키가 없으면 공용 STACK_API_SECRET 으로 대신하지 않아서, 그 기능이 멈춰요."],
-      hint: "Val Town 환경 변수에 각자 다른 값으로 넣어 주세요. (README 환경 변수)",
+    await reportProblem(blob, "secrets_missing", "필수 보안 환경 변수 누락", {
+      facts: missing.map((m) => `⚠️ ${m}`),
+      lines: [
+        "시스템 구동에 필요한 핵심 환경 변수(Secret)가 설정되지 않았습니다.",
+        "키가 누락된 해당 기능은 인증 거부로 동작하지 않습니다.",
+      ],
+      hint: "Val Town 대시보드 Environment variables 설정에서 누락된 키를 등록해 주세요.",
     });
   } else {
     await reportResolved(blob, "secrets_missing");
   }
   if (reused.length) {
-    await reportProblem(blob, "secrets_reused", "키가 공용 키와 같음", {
-      facts: reused,
-      lines: ["STACK_API_SECRET 과 같은 값이라, 하나가 새면 06시 초기화·후원·공지가 모두 열려요."],
-      hint: "각 키를 서로 다른 값으로 바꾸고, 그 키를 쓰는 곳(중계기·CF 워커·Nightbot)도 함께 바꿔 주세요.",
+    await reportProblem(blob, "secrets_reused", "공용 키 중복 사용 감지", {
+      facts: reused.map((r) => `⚠️ ${r}`),
+      lines: [
+        "개별 전용 키가 범용 STACK_API_SECRET 과 동일한 값으로 설정되어 있습니다.",
+        "하나의 키가 유출될 경우 모든 연동 기능(초기화/후원/공지)이 노출될 위험이 있습니다.",
+      ],
+      hint: "보안 강화를 위해 각 연동처별 독립적인 시크릿 키로 분리해 주세요.",
     }, { level: "warning" });
   } else {
     await reportResolved(blob, "secrets_reused");
   }
   const legacy = legacyAdminAccounts();
   if (legacy.length) {
-    await reportProblem(blob, "admin_legacy_password", "관리자 비밀번호 형식이 예전 것", {
+    await reportProblem(blob, "admin_legacy_password", "관리자 비밀번호 구버전 형식 감지", {
       facts: legacy,
-      lines: ["sha256$ · 평문 비밀번호는 1.3.0 부터 로그인되지 않아요."],
-      hint: "README \"관리자 비밀번호\"대로 pbkdf2$ 값을 만들어 ADMIN_ACCOUNTS 를 바꿔 주세요.",
+      lines: [
+        "sha256$ 또는 평문 비밀번호 계정은 보안 정책에 따라 로그인이 차단됩니다.",
+      ],
+      hint: "README '관리자 비밀번호' 가이드에 따라 pbkdf2$ 해시를 생성하여 갱신해 주세요.",
     }, { level: "warning" });
   } else {
     await reportResolved(blob, "admin_legacy_password");
@@ -362,17 +382,23 @@ export async function checkToonationAlerts(blob: BlobStore): Promise<void> {
   const { ok: _ok, data, error } = await fetchToonationHealth(4000);
   if (error) {
     await reportProblem(blob, "toonation_listener", "투네이션 중계기 응답 없음", {
-      facts: [error],
-      lines: ["중계기 서버(Cloudflare Worker)가 응답하지 않아요."],
-      hint: "Cloudflare toonation-listener Worker 상태를 확인해 주세요.",
+      facts: [error, "📡 Cloudflare Worker"],
+      lines: [
+        "중계기 서버(toonation-listener)로부터 응답을 수신하지 못했습니다.",
+        "워커가 정지되었거나 일시적인 네트워크 장애일 수 있습니다.",
+      ],
+      hint: "Cloudflare 대시보드에서 toonation-listener Worker 상태를 확인해 주세요.",
     });
     return;
   }
   if (!data?.connected) {
     await reportProblem(blob, "toonation_listener", "투네이션 중계기 웹소켓 끊김", {
-      facts: [data?.stopped ? "중계기 정지 상태" : "투네이션 알림창 재연결 시도 중"],
-      lines: ["투네이션 알림창 웹소켓 연결이 끊겨 후원이 수신되지 않아요."],
-      hint: "투네이션 알림창 설정 또는 중계기 대시보드를 확인해 주세요.",
+      facts: [data?.stopped ? "중계기 정지 상태" : "자동 재연결 시도 중", "📡 Cloudflare Worker"],
+      lines: [
+        "투네이션 알림창과의 실시간 WebSocket 세션 연결이 끊어졌습니다.",
+        "신규 후원 실시간 감지가 일시 중단되었으며, 중계기가 연결 복구를 시도 중입니다.",
+      ],
+      hint: "3분 이상 지속될 경우 /diag 로 점검하거나 투네이션 알림창 설정을 확인해 주세요.",
     });
   } else {
     await reportResolved(blob, "toonation_listener");
@@ -380,12 +406,13 @@ export async function checkToonationAlerts(blob: BlobStore): Promise<void> {
 
   // 후원 전송 대기열 지연 (3건 이상 밀려있을 때 경보)
   if (data && typeof data.pending === "number" && data.pending >= 3) {
-    await reportProblem(blob, "toonation_queue", "투네이션 후원 전송 지연", {
-      facts: [`대기열 ${data.pending}건`],
+    await reportProblem(blob, "toonation_queue", "투네이션 후원 전송 적체", {
+      facts: [`대기열 ${data.pending}건 적체`, "📡 toonation-listener"],
       lines: [
-        data.lastError ? `최근 오류: ${data.lastError}` : "후원 적립 요청이 처리되지 않고 대기열에 쌓이고 있어요.",
+        "중계기에서 백엔드로의 후원 적립 요청이 처리되지 않고 대기열에 쌓이고 있습니다.",
+        data.lastError ? `최근 응답 오류: ${data.lastError}` : "백엔드 응답 지연 또는 일시적 네트워크 장애일 수 있습니다.",
       ],
-      hint: "스택 백엔드 상태 및 후원 처리를 확인해 주세요.",
+      hint: "백엔드 상태(/health) 및 /diag 진단 결과로 장애 여부를 확인해 주세요.",
     }, { level: "warning" });
   } else if (data && data.pending === 0) {
     await reportResolved(blob, "toonation_queue");
@@ -413,11 +440,15 @@ export async function notifyExpiredChoices(blob: BlobStore): Promise<void> {
         // 첫 알림(선택 대기)에 답장으로, 이번에는 소리를 내서 보낸다. 버튼은 첫 알림과 같이 쓴다.
         await notifyTelegram(
           blob,
-          `선택 필요 · ${won(p.amount)}`,
+          `선택 대기 시간 초과 · ${won(p.amount)}`,
           {
-            facts: [p.donor ? `${p.donor}님` : "", channelTag(channel)],
-            lines: [p.options.map((o) => `${o.label} ${o.count}`).join("  또는  ")],
-            hint: "후원자가 10분 동안 고르지 않았어요. 아래에서 골라 주세요.",
+            facts: [p.donor ? `👤 후원자: ${p.donor}님` : "", channelTag(channel) ? `📺 채널: ${channel}` : ""].filter(Boolean),
+            lines: [
+              "시청자 선택 유효 시간(10분)이 지나 자동 선택이 마감되었습니다.",
+              "적용 가능한 스택 후보입니다:",
+              ...p.options.map((o) => `• **${o.label} +${o.count}**`),
+            ],
+            hint: "후원자가 채팅으로 선택하지 않았습니다. 아래 버튼을 눌러 관리자가 직접 확정해 주세요.",
           },
           choiceKeyboard(channel, p.id, p.options),
           { thread: true },
@@ -464,11 +495,14 @@ export async function notifyStuckDonations(blob: BlobStore): Promise<void> {
         if (!h.stuck || seen[id]) continue;
         await sendAlert(
           blob,
-          `처리가 멈춘 후원 · ${won(h.amount)}`,
+          `처리가 멈춘 후원 발견 · ${won(h.amount)}`,
           {
-            facts: [h.donor ? `${h.donor}님` : "", channelTag(channel)],
-            lines: [h.changesText ? `반영됨: ${h.changesText}` : "반영된 것 없음"],
-            hint: "기록 탭에서 확인해 빠진 만큼 더한 뒤 확인 완료를 눌러 주세요.",
+            facts: [h.donor ? `👤 후원자: ${h.donor}님` : "", channelTag(channel) ? `📺 채널: ${channel}` : ""].filter(Boolean),
+            lines: [
+              "요청 처리 중 서버 재부팅 또는 예외로 인해 진행이 멈춘 후원입니다.",
+              h.changesText ? `반영 완료된 내역: ${h.changesText}` : "반영된 내역 없음 (미처리)",
+            ],
+            hint: "관리 화면 '기록' 탭에서 실제 후원 내역을 대조한 뒤 [확인 완료]를 눌러 정리해 주세요.",
           },
           heldKeyboard(channel, h.id),
         );

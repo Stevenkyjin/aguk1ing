@@ -1336,23 +1336,24 @@ async function processDonation(
     // 텔레그램 알림: 선택이 필요한 후원. 락을 푼 뒤에 보낸다. (outcome.after)
     //   저장됨   : 🔵 소리 없이. 후원자가 10분 안에 채팅으로 고를 수 있어서. 안 고르면 ops.ts 가 소리 내서 답장
     //   저장 실패 : 🔴 버튼 없이. 관리자가 직접 더해야 한다
-    const options = candidates
-      .map((split) =>
-        split.map((c) => `${label(c.item)} ${c.count}`).join(" + ")
-      )
-      .join("  또는  ");
+    const optionLines = candidates.map((split) => {
+      return split.map((c) => `• **${label(c.item)} +${c.count}**`).join("  또는  ");
+    });
     const commands = candidateItems(candidates).map((item) =>
       `\`!스택 선택 ${item}\``
     ).join(" · ");
     const after = () =>
       notifyTelegram(
         blob,
-        `${saved ? "선택 대기" : "선택 대기 저장 실패"} · ${won(amount)}`,
+        `${saved ? "후원 스택 분류 필요" : "선택 대기 저장 실패"} · ${won(amount)}`,
         {
-          facts: [donor ? `${donor}님` : "", channelTag(channel)],
-          lines: [options],
+          facts: [donor ? `👤 후원자: ${donor}님` : "", channelTag(channel) ? `📺 채널: ${channel}` : ""].filter(Boolean),
+          lines: [
+            "적용 가능한 스택 후보 목록입니다:",
+            ...optionLines,
+          ],
           hint: saved
-            ? `후원자가 10분 안에 채팅으로 고를 수 있어요. ${commands}`
+            ? `시청자 채팅: 10분간 ${commands} 로 직접 선택 가능 / 관리자: 아래 버튼으로 즉시 확정`
             : "스택 탭에서 직접 더해 주세요.",
         },
         // 버튼: 후보 항목으로 바로 적립 / 보류 / 적립 안 함 (저장에 실패했으면 버튼 없음)
@@ -1447,18 +1448,18 @@ async function processDonation(
         blob,
         `후원 적립 실패 · ${won(amount)}`,
         {
-          facts: [donor ? `${donor}님` : "", channelTag(channel)],
+          facts: [donor ? `👤 후원자: ${donor}님` : "", channelTag(channel) ? `📺 채널: ${channel}` : ""].filter(Boolean),
           lines: [
-            changesText ? `반영됨: ${changesText}` : "반영된 것 없음",
-            rest ? `남은 몫: ${label(rest.item)} +${rest.count}` : "",
-            heldId ? "" : "UID가 없어 자동 중복 방지가 안 돼요.",
-          ],
+            changesText ? `반영 내역: ${changesText}` : "반영된 스택 없음",
+            rest ? `미반영 잔여 몫: **${label(rest.item)} +${rest.count}**` : "",
+            heldId ? "후원 누락 방지를 위해 안전하게 대기 상태로 보류되었습니다." : "⚠️ 후원 고유 ID(UID)가 없어 자동 중복 방지가 불가능합니다.",
+          ].filter(Boolean),
           quote: detail,
           hint: !heldId
-            ? "기록 탭에서 확인해 빠진 만큼 더해 주세요."
+            ? "기록 탭에서 확인 후 누락된 만큼 수동 적립해 주세요."
             : rest
-            ? "적립을 누르면 남은 몫만 더하고 확인 완료로 표시해요."
-            : "기록 탭에서 확인해 빠진 만큼 더한 뒤 확인 완료를 눌러 주세요.",
+            ? "[적립] 버튼을 누르면 잔여 몫만 즉시 스택에 반영하고 완료 처리합니다."
+            : "기록 탭에서 확인 후 처리하거나 [확인 완료]를 눌러 주세요.",
         },
         heldId && saved ? heldKeyboard(channel, heldId, !!rest) : undefined,
       );
@@ -1489,15 +1490,15 @@ async function processDonation(
     ? () =>
       sendAlert(
         blob,
-        `중복 의심 후원 · ${won(amount)}`,
+        `중복 의심 후원 감지 · ${won(amount)}`,
         {
-          facts: [donor ? `${donor}님` : "", channelTag(channel)],
+          facts: [donor ? `👤 후원자: ${donor}님` : "", channelTag(channel) ? `📺 채널: ${channel}` : ""].filter(Boolean),
           lines: [
-            `몇 초 간격으로 같은 금액·메시지가 두 번 와서 둘 다 적립했어요. (${
+            `동일 금액과 메시지가 수 초 간격으로 연속 수신되어 둘 다 자동 적립되었습니다. (${
               formatDonationChanges(changes)
             })`,
           ],
-          hint: "투네이션 내역에서 한 번뿐이면 스택 탭에서 차감해 주세요.",
+          hint: "투네이션 후원 내역에서 1회만 결제된 경우 스택 탭에서 차감해 주세요.",
         },
         undefined,
         { level: "warning" },

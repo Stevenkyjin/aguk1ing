@@ -1091,12 +1091,14 @@ function notifyStreamStart(
 ): Promise<void> {
   const started = s.startedAt ?? new Date(now).toISOString();
   const late = now - Date.parse(started);
-  return notifyEvent(blob, "stream", "방송 시작", {
+  return notifyEvent(blob, "stream", "라이브 방송 송출 시작", {
+    facts: [kstClock(started) ? `시작: ${kstClock(started)}` : "", "📺 YouTube Live"].filter(Boolean),
     lines: [
-      s.title ?? "",
-      late >= 10 * 60_000 ? `${spanText(late)} 전에 시작 (늦게 확인)` : "",
-      s.videoId ? `https://youtu.be/${s.videoId}` : "",
-    ],
+      s.title ? `🎬 방송 제목: **${s.title}**` : "",
+      late >= 10 * 60_000 ? `⚠️ ${spanText(late)} 전에 시작됨 (지연 감지)` : "",
+      s.videoId ? `🔗 바로가기: https://youtu.be/${s.videoId}` : "",
+      "⚡ 스택 집계 및 실시간 후원 연동 활성화",
+    ].filter(Boolean),
   }, { suffix: kstClock(started) });
 }
 
@@ -1106,12 +1108,15 @@ function notifyStreamEnd(
   endIso: string,
 ): Promise<void> {
   const start = s.startedAt ?? endIso;
-  return notifyEvent(blob, "stream", "방송 종료", {
+  const duration = spanText(Date.parse(endIso) - Date.parse(start));
+  return notifyEvent(blob, "stream", "라이브 방송 종료", {
+    facts: [`총 방송 시간: ${duration}`, "📺 YouTube Live"],
     lines: [
-      `${kstClock(start)} ~ ${kstClock(endIso, start)}`,
-      s.title ?? "",
-    ],
-  }, { suffix: spanText(Date.parse(endIso) - Date.parse(start)) });
+      `🕒 송출 기간: ${kstClock(start)} ~ ${kstClock(endIso, start)}`,
+      s.title ? `🎬 방송 제목: **${s.title}**` : "",
+      "오늘도 방송 수고 많으셨습니다!",
+    ].filter(Boolean),
+  }, { suffix: duration });
 }
 
 // 방송이 안 잡혔을 때: 두 번 연달아 안 잡히면 종료로 확인하고 (조건이 맞으면) 알린다.
@@ -1243,11 +1248,12 @@ export async function processStreamReminders(
     const channel = getValidatedChannel(STREAM_REMINDER_CHANNEL);
     // 텔레그램에도 같이 알린다. loud 인 안내(리방 1시간 전)만 소리를 낸다.
     const tell = (chatOk: boolean, error?: string) =>
-      notifyEvent(blob, "stream", `방송 ${target.label}`, {
+      notifyEvent(blob, "stream", `방송 경과 알림 (${target.label})`, {
+        facts: [target.loud ? "🔔 리방 대비 안내" : "ℹ️ 정기 시간 안내"],
         lines: [
-          chatOk ? "채팅에 안내를 보냈어요." : `채팅 안내 실패: ${error ?? ""}`,
+          chatOk ? `💬 채팅창에 안내가 송출되었습니다: "${target.message}"` : `⚠️ 채팅 송출 실패: ${error ?? ""}`,
           recheckNote,
-        ],
+        ].filter(Boolean),
       }, { suffix: target.message, silent: !target.loud });
     try {
       if ((await getMaintenanceState(blob)).full) {

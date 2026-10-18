@@ -7,6 +7,7 @@ import {
   telegramStatusBody,
 } from "./ops.ts";
 import { telegramCommands } from "./tg_commands.ts";
+import { kstClockNow, kstDateNow, renderCard } from "./notify.ts";
 import type { BlobStore } from "./core.ts";
 
 function memoryBlob(init: Record<string, unknown> = {}): BlobStore & { data: Record<string, unknown> } {
@@ -289,4 +290,53 @@ Deno.test("telegramCommands: /sever_maintance, /diag, /check 별칭 동작 검�
     globalThis.fetch = originalFetch;
   }
 });
+
+Deno.test("renderCard: 프리미엄 카드 디자인, 레벨 배지, 구분선 및 마크다운 볼드 검증", () => {
+  // 1. 긴급 장애 카드
+  const card1 = renderCard("critical", "투네이션 중계기 연결 끊김", {
+    facts: ["2026.10.18 16:05 KST", "Cloudflare Worker"],
+    lines: ["세션이 끊겼습니다.", "• **복구 진행 중** (`code: 1006`)"],
+    hint: "관리 대시보드를 확인하세요.",
+  });
+  if (!card1.includes("🔴 <b>[긴급] 투네이션 중계기 연결 끊김</b>")) {
+    throw new Error(`긴급 배지 누락: ${card1}`);
+  }
+  if (!card1.includes("2026.10.18 16:05 KST │ Cloudflare Worker")) {
+    throw new Error(`파이프 구분선 메타 누락: ${card1}`);
+  }
+  if (!card1.includes("• <b>복구 진행 중</b> (<code>code: 1006</code>)")) {
+    throw new Error(`마크다운 볼드 및 코드 변환 누락: ${card1}`);
+  }
+  if (!card1.includes("👉 <b>조치 안내:</b> 관리 대시보드를 확인하세요.")) {
+    throw new Error(`조치 안내 프리픽스 누락: ${card1}`);
+  }
+
+  // 2. 정상 복구 카드
+  const card2 = renderCard("resolved", "투네이션 중계기 정상화", {
+    facts: ["소요 시간 4분"],
+    lines: ["정상 복구되었습니다."],
+  });
+  if (!card2.includes("🟢 <b>[정상 복구] 투네이션 중계기 정상화</b>")) {
+    throw new Error(`정상 복구 배지 누락: ${card2}`);
+  }
+
+  // 3. 라이브 카드
+  const card3 = renderCard("live", "라이브 방송 송출 시작", {
+    lines: ["방송 시작"],
+  });
+  if (!card3.includes("🟣 <b>[LIVE] 라이브 방송 송출 시작</b>")) {
+    throw new Error(`LIVE 배지 누락: ${card3}`);
+  }
+
+  // 4. 타임스탬프 형식 검증
+  const dateStr = kstDateNow();
+  if (!/^\d{2}\.\d{2} \d{2}:\d{2} KST$/.test(dateStr)) {
+    throw new Error(`kstDateNow 형식 오류: ${dateStr}`);
+  }
+  const clockStr = kstClockNow();
+  if (!/^\d{2}:\d{2} KST$/.test(clockStr)) {
+    throw new Error(`kstClockNow 형식 오류: ${clockStr}`);
+  }
+});
+
 

@@ -166,9 +166,35 @@ const DOT: Record<TgLevel, string> = {
   log: "🟤", // 관리 변경 (알려 주는 알림)
 };
 
+const LEVEL_BADGE: Record<TgLevel, string> = {
+  critical: "긴급",
+  warning: "주의",
+  action: "선택 필요",
+  resolved: "정상 복구",
+  info: "",
+  live: "LIVE",
+  log: "관리 변경",
+};
+
+export function kstClockNow(ms = Date.now()): string {
+  const d = new Date(ms + 9 * 3_600_000);
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mi = String(d.getUTCMinutes()).padStart(2, "0");
+  return `${hh}:${mi} KST`;
+}
+
+export function kstDateNow(ms = Date.now()): string {
+  const d = new Date(ms + 9 * 3_600_000);
+  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(d.getUTCDate()).padStart(2, "0");
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mi = String(d.getUTCMinutes()).padStart(2, "0");
+  return `${mm}.${dd} ${hh}:${mi} KST`;
+}
+
 // 알림 본문. 호출하는 쪽은 그냥 글자를 넘기면 된다. (비밀값 가리기·이스케이프는 여기서)
-//   facts : 한 줄에 " · " 로 이어 붙인다. 빈 값은 빠진다. (후원자 · 채널 같은 것)
-//   lines : 한 줄씩. `명령어` 는 <code> 가 된다.
+//   facts : 한 줄에 " │ " 로 이어 붙인다. 빈 값은 빠진다. (후원자 · 채널 같은 것)
+//   lines : 한 줄씩. `명령어` 는 <code>, **강조** 는 <b> 가 된다.
 //   quote : 오류 원문 → 인용 블록
 //   hint  : 할 일 한 줄. 빈 줄 뒤에 붙는다.
 export type TgBody = { facts?: unknown[]; lines?: unknown[]; quote?: unknown; hint?: unknown };
@@ -198,8 +224,10 @@ export function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-function codeSpans(html: string): string {
-  return html.replace(/`([^`\n]{1,80})`/g, "<code>$1</code>");
+function formatSpans(html: string): string {
+  return html
+    .replace(/`([^`\n]{1,100})`/g, "<code>$1</code>")
+    .replace(/\*\*([^*\n]{1,100})\*\*/g, "<b>$1</b>");
 }
 
 function htmlToPlain(html: string): string {
@@ -222,23 +250,31 @@ export function renderCard(
   level: TgLevel,
   title: string,
   detail?: TgDetail,
-  opts: { suffix?: string; hint?: boolean } = {},
+  opts: { suffix?: string; hint?: boolean; badge?: boolean } = {},
 ): string {
   const b: TgBody = !detail ? {} : typeof detail === "string" ? { lines: [detail] } : detail;
+  const cleanTitle = cut(clean(title), 120);
+  const badgeText = opts.badge !== false && LEVEL_BADGE[level] && !cleanTitle.startsWith("[")
+    ? `[${LEVEL_BADGE[level]}] `
+    : "";
+  const suffixText = clean(opts.suffix) ? ` · ${escapeHtml(cut(clean(opts.suffix), 160))}` : "";
   const out = [
-    `${DOT[level]} <b>${escapeHtml(cut(clean(title), 120))}</b>` +
-    (clean(opts.suffix) ? ` · ${escapeHtml(cut(clean(opts.suffix), 160))}` : ""),
+    `${DOT[level]} <b>${badgeText}${escapeHtml(cleanTitle)}</b>${suffixText}`,
   ];
   const facts = (b.facts ?? []).map(clean).filter(Boolean);
-  if (facts.length) out.push(escapeHtml(cut(facts.join(" · "), 300)));
-  for (const line of (b.lines ?? []).slice(0, 20)) {
+  if (facts.length) out.push(escapeHtml(cut(facts.join(" │ "), 300)));
+  for (const line of (b.lines ?? []).slice(0, 25)) {
     const t = clean(line);
-    if (t) out.push(codeSpans(escapeHtml(cut(t, 400))));
+    if (t) out.push(formatSpans(escapeHtml(cut(t, 450))));
   }
   const quote = clean(b.quote);
   if (quote) out.push(`<blockquote>${escapeHtml(cut(quote, 700))}</blockquote>`);
   const hint = opts.hint === false ? "" : clean(b.hint);
-  if (hint) out.push("", codeSpans(escapeHtml(cut(hint, 300))));
+  if (hint) {
+    const hintText = formatSpans(escapeHtml(cut(hint, 350)));
+    const prefix = /^(👉|💡|ℹ️|⚠️|•)/.test(hint) ? "" : "👉 <b>조치 안내:</b> ";
+    out.push("", `${prefix}${hintText}`);
+  }
   return out.join("\n");
 }
 
@@ -725,9 +761,20 @@ export function reportProblem(
     const { prev, next } = plan;
 
     // 재알림은 짧게: 제목 옆에 경과 시간, 할 일 줄은 뺀다. (첫 알림에 이미 있음)
+    const timeFact = `🕒 ${kstDateNow()}`;
+    const rawFacts = ((typeof detail === "object" && detail !== null && detail.facts) || []) as unknown[];
+    const rawLines = ((typeof detail === "object" && detail !== null && detail.lines) || (typeof detail === "string" ? [detail] : [])) as unknown[];
     const html = prev
-      ? renderCard(level, title, detail, { suffix: `${durationText(prev.since)}째`, hint: false })
-      : renderCard(level, title, detail);
+      ? renderCard(level, title, {
+          ...(typeof detail === "object" && detail !== null ? detail : {}),
+          facts: [timeFact, `지속 ${durationText(prev.since)}째`, ...rawFacts],
+          lines: rawLines,
+        }, { suffix: `${durationText(prev.since)} 경과`, hint: false })
+      : renderCard(level, title, {
+          ...(typeof detail === "object" && detail !== null ? detail : {}),
+          facts: [timeFact, ...rawFacts],
+          lines: rawLines,
+        });
     const sent = await deliver(blob, html, alertKeyboard(key, once), { replyTo: prev?.msgId });
     if (sent && (prev?.msgId || !sent.messageId)) return; // 더 적을 것 없음
 
@@ -764,7 +811,10 @@ export function reportResolved(blob: BlobStore, key: string): Promise<void> {
     await takeAction(blob, { dedupe: `alert:${key}` }).then((a) => a && stripButtons(a));
     await deliver(
       blob,
-      renderCard("resolved", "해결됨", { lines: [`${durationText(cur.since)} 만에 정상화`] }, { suffix: cur.title }),
+      renderCard("resolved", cur.title, {
+        facts: [`🕒 ${kstDateNow()} 복구 완료`, `소요 시간: ${durationText(cur.since)}`],
+        lines: ["장애 상황이 해결되어 모든 관련 세션 및 상태가 정상화되었습니다."],
+      }),
       undefined,
       { replyTo: cur.msgId, silent: true },
     );
@@ -792,10 +842,16 @@ export function sendAlert(
   opts: { level?: TgLevel } = {},
 ): Promise<void> {
   if (!telegramReady()) return Promise.resolve();
+  const d: TgBody = !detail ? {} : typeof detail === "string" ? { lines: [detail] } : detail;
+  const timeFact = `🕒 ${kstDateNow()}`;
+  const bodyWithTime: TgBody = {
+    ...d,
+    facts: [timeFact, ...(d.facts ?? [])],
+  };
   return safely(() =>
     deliver(
       blob,
-      renderCard(opts.level ?? "critical", title, detail),
+      renderCard(opts.level ?? "critical", title, bodyWithTime),
       keyboard ?? { action: { kind: "note" }, rows: noteRows(true) },
     )
   );
@@ -812,8 +868,14 @@ export function notifyTelegram(
   opts: { level?: TgLevel; silent?: boolean; thread?: boolean } = {},
 ): Promise<void> {
   if (!telegramReady()) return Promise.resolve();
+  const d: TgBody = !detail ? {} : typeof detail === "string" ? { lines: [detail] } : detail;
+  const timeFact = `🕒 ${kstDateNow()}`;
+  const bodyWithTime: TgBody = {
+    ...d,
+    facts: [timeFact, ...(d.facts ?? [])],
+  };
   return safely(() =>
-    deliver(blob, renderCard(opts.level ?? "action", title, detail), keyboard, {
+    deliver(blob, renderCard(opts.level ?? "action", title, bodyWithTime), keyboard, {
       silent: opts.silent,
       thread: opts.thread,
     })
@@ -828,8 +890,8 @@ export function resolveNotice(
   facts: unknown[] = [],
 ): Promise<void> {
   if (!telegramReady()) return Promise.resolve();
-  const suffix = facts.map(clean).filter(Boolean).join(" · ");
-  return safely(() => closeAction(blob, noticeKey(ref), renderCard("resolved", title, undefined, { suffix })));
+  const suffix = facts.map(clean).filter(Boolean).join(" │ ");
+  return safely(() => closeAction(blob, noticeKey(ref), renderCard("resolved", `${title} 처리 완료`, undefined, { suffix })));
 }
 
 // ── 알려 주는 알림 (Ver. 0.5.0) ───────────────────────────────
@@ -862,7 +924,13 @@ export function notifyEvent(
   return safely(async () => {
     if (!(await readTelegramEvents(blob))[kind]) return;
     const level: TgLevel = kind === "stream" ? "live" : "log";
-    await deliver(blob, renderCard(level, title, detail, { suffix: opts.suffix }), undefined, {
+    const d: TgBody = !detail ? {} : typeof detail === "string" ? { lines: [detail] } : detail;
+    const timeFact = `🕒 ${kstDateNow()}`;
+    const bodyWithTime: TgBody = {
+      ...d,
+      facts: [timeFact, ...(d.facts ?? [])],
+    };
+    await deliver(blob, renderCard(level, title, bodyWithTime, { suffix: opts.suffix }), undefined, {
       silent: opts.silent ?? false,
     });
   });
@@ -1262,18 +1330,37 @@ async function runCommand(
 
 function helpReply(): TgReply {
   return {
-    title: "명령어",
+    title: "명령어 안내 가이드",
     body: {
       lines: [
-        "보기: /today 오늘 요약 · /stack 스택 · /excel 엑셀 · /stream 방송 · /status 상태 · /sever_maintance 점검 테스트(/diag, /check)",
-        "후원: /pending 처리 기다리는 후원을 버튼과 함께 다시 보내요",
-        "점검: /maint 지금 상태 · /stackoff /stackon · /exceloff /excelon · /pause /resume (모든 기능)",
-        "채팅: /say 문구 → 채팅에 공지",
-        "YouTube: /ban 닉네임(숨김) · /tempchat 닉네임 [초](채팅 시간제한) · /tempchat 영구 닉네임 · /unban UC...",
-        "알림: /alerts 방송·관리 변경 알림 켜고 끄기",
+        "📊 **현황 조회**",
+        "• `/today` : 오늘 후원·스택·엑셀·방송 전체 요약",
+        "• `/stack` : 현재 채널 스택 현황",
+        "• `/excel` : 엑셀 시트 합계 및 현황",
+        "• `/stream` : 라이브 방송 시간 및 리방 안내 상태",
+        "• `/status` : 시스템 실시간 상태 요약",
+        "• `/diag` : 서버 6대 핵심 기능 정밀 진단 (`/check`, `/sever_maintance`)",
         "",
-        "/stack /excel /stackoff 같은 명령 뒤에 채널 이름을 붙이면 그 채널, 없으면 기본 채널이에요.",
-        "보기 명령은 한글 한 단어로도 돼요: 오늘 · 스택 · 엑셀 · 방송 · 대기 · 점검 · 알림 · 상태 · 진단 · 체크",
+        "🎁 **후원 관리**",
+        "• `/pending` : 처리 대기 중인 후원을 버튼과 함께 다시 호출",
+        "",
+        "⚙️ **운영 및 점검**",
+        "• `/maint` : 현재 점검 모드 확인",
+        "• `/stackoff` / `/stackon` : 스택 기능 일시정지 / 재개",
+        "• `/exceloff` / `/excelon` : 엑셀 기능 일시정지 / 재개",
+        "• `/pause` / `/resume` : 전체 기능 일시정지 / 재개",
+        "",
+        "💬 **채팅 및 YouTube 관리**",
+        "• `/say [문구]` : Nightbot 통해 방송 채팅에 공지 송출",
+        "• `/ban [닉네임]` : YouTube 채널 사용자 영구 숨김",
+        "• `/tempchat [닉네임] [초]` : YouTube 사용자 채팅 임시 제한",
+        "• `/unban [채널ID]` : YouTube 사용자 차단 해제",
+        "",
+        "🔔 **알림 설정**",
+        "• `/alerts` : 방송 시작/종료 및 관리 변경 알림 켜기/끄기",
+        "",
+        "💡 `/stack`, `/excel`, `/stackoff` 등 뒤에 채널명을 붙이면 해당 채널 대상으로 동작합니다.",
+        "💡 한글 단독 입력으로도 즉시 실행됩니다: `오늘` · `스택` · `엑셀` · `방송` · `대기` · `점검` · `상태` · `진단` · `체크`",
       ],
     },
   };
@@ -1317,12 +1404,17 @@ async function replyStatus(blob: BlobStore, chat: number, status?: TgStatusHook)
   const alerts = Object.values(await readAlerts(blob));
   const problems = alerts.length
     ? alerts.map((a) =>
-      `${DOT[a.level ?? "critical"]} ${a.title} · ${durationText(a.since)}째${a.acked ? " · 확인함" : ""}`
+      `• ${DOT[a.level ?? "critical"]} **${a.title}** (${durationText(a.since)}째 지속${a.acked ? " · 확인함" : ""})`
     )
-    : ["진행 중인 문제 없음"];
+    : ["• 🟢 진행 중인 시스템 장애 없음"];
   await sendHtml(
     { chat_id: chat },
-    renderCard("info", "지금 상태", { ...body, lines: [...(body.lines ?? []), ...problems] }),
+    renderCard("info", "시스템 현재 상태 요약", {
+      ...body,
+      facts: [`🕒 ${kstClockNow()} 기준`, "정상 가동 중"],
+      lines: [...(body.lines ?? []), "", "📋 **장애 모니터링 현황:**", ...problems],
+      hint: "/diag 또는 /check 명령어로 실시간 정밀 점검을 실행할 수 있습니다.",
+    }),
   );
 }
 
