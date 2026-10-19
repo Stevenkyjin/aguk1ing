@@ -38,7 +38,7 @@ jobs:
         run: deno test --allow-env --allow-import --allow-net --allow-read *_test.ts
 
       - name: 로더 타입 검사
-        run: deno check valtown/*.ts
+        run: deno check --allow-import valtown/*.ts
 
   push-to-val:
     needs: test
