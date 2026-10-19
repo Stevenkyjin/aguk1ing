@@ -1,8 +1,10 @@
 # Val Town 배포 안내 (1.9.0 부터)
 
-이 저장소(비공개)가 **원본**입니다. Val Town 의 val **`Steven_Jin/Aguking_Stack`** 에는 작은 **로더**만 올라가고,
+이 저장소(비공개)가 **원본**입니다. Val Town 의 val **`Steven_Jin/aguking-bot`** 에는 작은 **로더**만 올라가고,
 실제 코드는 번들로 묶어 이 저장소의 **`dist` 브랜치**에 둡니다. Val Town 에서 코드를 봐도 로더만 보입니다.
-(https://www.val.town/x/Steven_Jin/Aguking_Stack)
+(https://www.val.town/x/Steven_Jin/aguking-bot)
+
+> 대상 val 은 배포 워크플로의 `VAL_URL`(저장소 Variables) 로 바꿀 수 있고, 없으면 기본값 `Steven_Jin/aguking-bot` 을 쓴다.
 
 ```
 main 에 push
@@ -25,8 +27,13 @@ Val Town 요청/크론
    - Repository access: **Only select repositories** → `Stevenkyjin/aguk1ing`
    - Permissions → Repository permissions → **Contents: Read-only** (나머지는 모두 No access)
    - 만료일을 정했다면, 만료 전에 새 토큰으로 바꿔야 합니다. (만료되면 캐시에 없는 새 번들을 못 받습니다)
-2. **Val Town 환경 변수** — val 설정 → Environment variables → `GITHUB_TOKEN` = 위 토큰
-3. **이 설정을 마친 뒤에** 1.9.0 을 main 에 합치세요. 토큰 없이 배포되면 HTTP 는 503, 크론은 실패합니다.
+2. **Val Town 환경 변수** — val 설정 → Environment variables
+   - `GITHUB_TOKEN` = 위 토큰 (로더가 번들을 받는 데 필요)
+   - `STACK_API_SECRET` 등 기존 val 의 모든 환경 변수 (없으면 코드가 /health 외 전부 차단)
+   - **`MASTER_LICENSE_OVERRIDE` = `1`** — 공식 주소(`aguking-stack.val.run`) 가 아닌 **새 주소에서 실행할 때 필요**.
+     코드의 도메인 잠금이 새 `*.val.run` 주소를 막으므로, 주인용 우회 스위치를 켠다. (main.ts → integrity.ts)
+   - `STACK_URL` = 이 val 의 실제 주소 (텔레그램 웹훅 등 자기 주소 링크에 쓰임)
+3. **이 설정을 마친 뒤에** main 에 합치세요. 토큰이 없으면 HTTP 는 503, 크론은 실패하고, `MASTER_LICENSE_OVERRIDE` 가 없으면 /health 까지 403.
 
 ## 수정할 때 주의할 점
 
