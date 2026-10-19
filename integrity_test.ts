@@ -141,3 +141,21 @@ Deno.test("verifyDeploymentAuthorization: 정품 승인 환경에서는 정상 �
   }
 });
 
+Deno.test("verifyDeploymentAuthorization: 제로너비(Zero-Width) 복사 트랩 및 미인가 채널 변조 차단", () => {
+  const origSecret = Deno.env.get("STACK_API_SECRET");
+  Deno.env.set("STACK_API_SECRET", "mock_secret");
+
+  try {
+    // 제로너비 문자(\u200B)가 섞여 복사된 채널명은 불일치로 즉시 차단
+    const poisonedChannelUrl = new URL("https://aguking-stack.val.run/?ch=아\u200B구\u200C킹");
+    const req = new Request(poisonedChannelUrl.href);
+    const res = verifyDeploymentAuthorization(poisonedChannelUrl, req);
+    assertEquals(res.authorized, false);
+    assertEquals(res.reason?.includes("채널 잠금"), true);
+  } finally {
+    if (origSecret) Deno.env.set("STACK_API_SECRET", origSecret);
+    else Deno.env.delete("STACK_API_SECRET");
+  }
+});
+
+

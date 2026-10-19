@@ -115,6 +115,7 @@ import {
   recordDonation,
   recordRunDue,
   resolveTelegramButton,
+  runFullDiagnostics,
   telegramStatusBody,
 } from "./ops.ts";
 import {
