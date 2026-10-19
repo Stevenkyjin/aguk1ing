@@ -1281,6 +1281,12 @@ async function route(
     return res;
   }
 
+  // GET /api/diag → 종합 점검 실행 및 진단 결과 반환
+  if (url.pathname === "/api/diag" || url.pathname === "/admin/diag") {
+    const diag = await runFullDiagnostics(blob);
+    return jsonResponse(diag);
+  }
+
   // GET/POST /api/stream/check | /admin/stream-check → 실시간 방송 상태 확인 및 즉시 갱신 (0초 트리거)
   // 관리자 로그인, x-announcement-key, x-stack-key 인증 시 YouTube 즉시 실시간 조회를 실행합니다.
   if (url.pathname === "/api/stream/check" || url.pathname === "/admin/stream-check") {

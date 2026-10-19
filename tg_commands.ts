@@ -52,10 +52,13 @@ import {
   choiceKeyboard,
   heldKeyboard,
   notifyTelegram,
+  reportProblem,
+  reportResolved,
   type TgCommandHook,
   type TgReply,
   won,
 } from "./notify.ts";
+import { COPYRIGHT_OWNER } from "./integrity.ts";
 import { checkDailyMorningBriefing, runFullDiagnostics } from "./ops.ts";
 
 const PENDING_KEY_RE = /^donation_pending_(.+)_[0-9a-f]{32}$/;
@@ -169,6 +172,39 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
       case "morning":
       case "report":
         return await checkDailyMorningBriefing(blob, true);
+      case "tamper_test":
+      case "test_tamper": {
+        const ALERT_KEY = "code_tamper_detected";
+        // 1. 긴급 변조 경보 전송 (모의 테스트)
+        await reportProblem(blob, ALERT_KEY, "🚨 비인가 코드 변조(Tampering) 감지 [테스트]", {
+          facts: [
+            `저작권자: ${COPYRIGHT_OWNER}`,
+            "변조 항목: 1건 (시뮬레이션)",
+          ],
+          lines: [
+            "⚠️ 승인되지 않은 소스코드 변경 또는 저작권 표시 훼손이 감지되었습니다.",
+            "• <b>core.ts (저작권 헤더 위변조 모의 테스트)</b>",
+          ],
+          hint: "본 알림은 Stevenkyjin 무결성 감시 엔진의 정상 동작 확인용 테스트입니다. 잠시 후 자동으로 복구 알림이 전송됩니다.",
+        }, { level: "critical" });
+
+        // 2. 4초 후 자동 복구 알림 전송 (Resolved)
+        setTimeout(async () => {
+          await reportResolved(blob, ALERT_KEY).catch(() => {});
+        }, 4000);
+
+        return {
+          level: "log",
+          title: "변조 감지 경보 테스트 발송 완료",
+          body: {
+            facts: [actorFact("telegram", who)],
+            lines: [
+              "🚨 방금 비인가 코드 변조 긴급 알림(사이렌)을 대화방으로 발송했습니다.",
+              "✅ 약 4초 후 [복구 완료] 알림이 연달아 도착합니다.",
+            ],
+          },
+        };
+      }
       case "stackoff":
       case "stackon":
       case "exceloff":

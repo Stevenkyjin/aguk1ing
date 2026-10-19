@@ -1285,7 +1285,7 @@ async function onMessage(blob: BlobStore, msg: TgMessage, hooks: TgHooks): Promi
 //   3) 그룹은 그룹 관리자(creator · administrator)만. 텔레그램 getChatMember 로 확인하고 5분 기억한다
 const VIEW_COMMANDS = new Set([
   "help", "start", "status", "today", "stack", "excel", "stream", "live", "maint", "alerts", "pending",
-  "sever_maintance", "diag", "check", "briefing", "morning", "report",
+  "sever_maintance", "diag", "check", "briefing", "morning", "report", "tamper_test", "test_tamper",
 ]);
 const MEMBER_CACHE_MS = 5 * 60_000;
 const memberCache = new Map<string, { admin: boolean; at: number }>();
@@ -1375,6 +1375,7 @@ function helpReply(): TgReply {
         "• `/stackoff` / `/stackon` : 스택 기능 일시정지 / 재개",
         "• `/exceloff` / `/excelon` : 엑셀 기능 일시정지 / 재개",
         "• `/pause` / `/resume` : 전체 기능 일시정지 / 재개",
+        "• `/tamper_test` : 코드 무결성 변조 감지 및 복구 알림 테스트",
         "",
         "💬 **채팅 및 YouTube 관리**",
         "• `/say [문구]` : Nightbot 통해 방송 채팅에 공지 송출",

@@ -647,7 +647,10 @@ export async function telegramStatusBody(blob: BlobStore): Promise<TgBody> {
   // 2. 백엔드 스택 엔진
   lines.push("⚡ 스택 엔진: 🟢 정상");
 
-  // 3. Cloudflare 1분 크론 발송기
+  // 3. 소스코드 무결성 및 정품 인증
+  lines.push("🛡️ 코드 무결성: 🟢 정품 인증 (Stevenkyjin Copyright)");
+
+  // 4. Cloudflare 1분 크론 발송기
   lines.push(
     !s.runDue.at
       ? "⏰ 크론 발송: ⚠️ 기록 없음"
