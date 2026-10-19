@@ -92,10 +92,10 @@ jobs:
       - name: Val Town에 배포 (로더만)
         env:
           VAL_TOWN_API_KEY: ${{ secrets.VAL_TOWN_API_KEY }}
-          # 대상 val. 저장소 Variables 의 VAL_URL 이 있으면 그걸 쓰고, 없으면 아래 기본값.
-          VAL_URL: ${{ vars.VAL_URL }}
         run: |
-          TARGET="${VAL_URL:-Steven_Jin/aguking-bot}"
+          # 대상 val. 바꾸려면 이 한 줄만 고친다.
+          # (예전 저장소 Variables 의 VAL_URL 은 옛 val 을 가리켜서 더 이상 쓰지 않는다)
+          TARGET="Steven_Jin/aguking-bot"
           CLONE="$RUNNER_TEMP/valclone"
           rm -rf "$CLONE"
           # 대상 val 을 clone 해서 올바른 .vt 연결 정보(val·branch id)를 받는다.
