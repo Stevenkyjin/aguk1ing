@@ -1,3 +1,12 @@
+/**
+ * Copyright (c) 2026 Stevenkyjin. All rights reserved.
+ *
+ * [PROPRIETARY & CONFIDENTIAL]
+ * 본 소스코드는 Stevenkyjin의 독점 자산입니다.
+ * 저작권자의 명시적 서면 허가 없는 무단 복제, 수정, 배포, 2차적 저작물 작성을 엄격히 금지합니다.
+ * Unauthorized copying, modification, or distribution is strictly prohibited.
+ */
+
 // 2026.10.16 Ver. 1.8.4
 // ops.ts — 운영 도구: 백업·복원, 상태 점검, 선택 대기 후원 처리.
 // main.ts 가 80,000자 제한을 넘지 않도록 분리했다. 공통 도구는 core.ts 에서 바로 가져온다.
@@ -76,6 +85,7 @@ import { label } from "./shared.ts";
 import { apiUsage, dailyRunLimit, readRuns } from "./usage.ts";
 import { runRestoreTransaction } from "./restore_transaction.ts";
 import { assertExcelTablesExist, replaceExcelTable } from "./restore_sqlite.ts";
+import { checkCodeIntegrity } from "./integrity.ts";
 
 // ── 상태 기록 ─────────────────────────────────────────────────
 // 문제가 생겨도 조용히 멈추는 작업들의 "마지막 정상 작동 시각"을 남긴다.
@@ -219,6 +229,9 @@ export async function checkHealth(blob: BlobStore): Promise<void> {
     await notifyStuckDonations(blob);
     await checkQuotas(blob);
     await checkToonationAlerts(blob);
+    await checkCodeIntegrity(blob).catch((err) =>
+      console.error("코드 무결성 확인 오류:", String(err))
+    );
     await checkDailyMorningBriefing(blob).catch((err) =>
       console.error("오전 9시 정기 브리핑 확인 오류:", String(err))
     );
@@ -805,7 +818,13 @@ export async function runFullDiagnostics(blob: BlobStore): Promise<TgReply> {
     console.error("한도 읽기 실패:", String(err));
   }
 
-  const allHealthy = toonOk && blobOk && (cronOk || !s.runDue.at) && resetOk && !queueWarn && !toonWarn;
+  // 7. 소스코드 무결성 및 저작권 변조 점검
+  const integrity = await checkCodeIntegrity(blob).catch(() => ({ ok: true, tampered: [] }));
+  const integrityLine = integrity.ok
+    ? "🛡️ 코드 무결성: 🟢 정품 인증 (Stevenkyjin Copyright)"
+    : `🛡️ 코드 무결성: 🔴 변조 감지 (${integrity.tampered.join(", ")})`;
+
+  const allHealthy = toonOk && blobOk && (cronOk || !s.runDue.at) && resetOk && !queueWarn && !toonWarn && integrity.ok;
   const hasCritical = !toonOk || !blobOk || (s.runDue.at && !cronOk) || !resetOk;
   const level: TgLevel = hasCritical ? "warning" : (allHealthy ? "resolved" : "info");
   const totalElapsed = ((Date.now() - tStart) / 1000).toFixed(1);
@@ -816,6 +835,7 @@ export async function runFullDiagnostics(blob: BlobStore): Promise<TgReply> {
     cronLine,
     resetLine,
     queueLine,
+    integrityLine,
     ...(quotaLine ? [quotaLine] : []),
   ];
 

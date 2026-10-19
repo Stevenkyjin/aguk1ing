@@ -1,3 +1,12 @@
+/**
+ * Copyright (c) 2026 Stevenkyjin. All rights reserved.
+ *
+ * [PROPRIETARY & CONFIDENTIAL]
+ * 본 소스코드는 Stevenkyjin의 독점 자산입니다.
+ * 저작권자의 명시적 서면 허가 없는 무단 복제, 수정, 배포, 2차적 저작물 작성을 엄격히 금지합니다.
+ * Unauthorized copying, modification, or distribution is strictly prohibited.
+ */
+
 // 2026.10.16 Ver. 1.8.4
 // call.ts — 채팅 "!호출 <이름>" → 텔레그램 알림으로 사람 부르기.
 // main.ts handleNightbotRequest 가 부른다. 부른 사람은 Nightbot-User 헤더의 이름.

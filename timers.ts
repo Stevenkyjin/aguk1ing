@@ -1,3 +1,12 @@
+/**
+ * Copyright (c) 2026 Stevenkyjin. All rights reserved.
+ *
+ * [PROPRIETARY & CONFIDENTIAL]
+ * 본 소스코드는 Stevenkyjin의 독점 자산입니다.
+ * 저작권자의 명시적 서면 허가 없는 무단 복제, 수정, 배포, 2차적 저작물 작성을 엄격히 금지합니다.
+ * Unauthorized copying, modification, or distribution is strictly prohibited.
+ */
+
 // 2026.10.16 Ver. 1.8.4
 // timers.ts — 관리자 화면에서 Nightbot 타이머·명령어 관리 (켜기/끄기, 추가·수정·삭제).
 // main.ts 가 80,000자 제한을 넘지 않도록 분리했다.

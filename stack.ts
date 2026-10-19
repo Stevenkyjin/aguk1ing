@@ -1,3 +1,12 @@
+/**
+ * Copyright (c) 2026 Stevenkyjin. All rights reserved.
+ *
+ * [PROPRIETARY & CONFIDENTIAL]
+ * 본 소스코드는 Stevenkyjin의 독점 자산입니다.
+ * 저작권자의 명시적 서면 허가 없는 무단 복제, 수정, 배포, 2차적 저작물 작성을 엄격히 금지합니다.
+ * Unauthorized copying, modification, or distribution is strictly prohibited.
+ */
+
 // 2026.10.16 Ver. 1.8.4
 // stack.ts — 스택 장부 엔진 (읽기·쓰기·추가/차감/삭제/초기화), History, 점검 모드, Nightbot 채팅 전송.
 // main.ts · donation.ts · announce.ts 가 모두 여기서 바로 가져다 쓴다.

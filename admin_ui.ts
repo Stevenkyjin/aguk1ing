@@ -1,3 +1,12 @@
+/**
+ * Copyright (c) 2026 Stevenkyjin. All rights reserved.
+ *
+ * [PROPRIETARY & CONFIDENTIAL]
+ * 본 소스코드는 Stevenkyjin의 독점 자산입니다.
+ * 저작권자의 명시적 서면 허가 없는 무단 복제, 수정, 배포, 2차적 저작물 작성을 엄격히 금지합니다.
+ * Unauthorized copying, modification, or distribution is strictly prohibited.
+ */
+
 // 2026.10.16 Ver. 1.8.4
 // admin_ui.ts — /admin 화면 렌더러 (관리자 전용: 스택 / 기록 / 공지 / Nightbot / 설정 탭, 로그아웃 버튼).
 // 관리자 전용 조각은 ./admin_parts.ts 에 있다. 모든 파일은 같은 버전끼리 배포할 것.
@@ -112,6 +121,11 @@ ${ADMIN_TABS_HTML}
 ${ADMIN_SIDE_HTML}
 </div>
 </main>
+
+<footer style="text-align:center;padding:24px 12px;font-size:12px;opacity:0.65;border-top:1px solid rgba(127,127,127,0.15);margin-top:40px;">
+  <p style="margin:0 0 4px 0;font-weight:600;">Copyright &copy; 2026 Stevenkyjin. All rights reserved.</p>
+  <p style="margin:0;font-size:11px;">본 시스템 및 소스코드는 Stevenkyjin의 독점 자산으로 무단 복제&middot;수정&middot;배포가 엄격히 금지됩니다.</p>
+</footer>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden>
   <div class="toast-title" id="toastTitle"></div>

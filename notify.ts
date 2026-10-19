@@ -1,3 +1,12 @@
+/**
+ * Copyright (c) 2026 Stevenkyjin. All rights reserved.
+ *
+ * [PROPRIETARY & CONFIDENTIAL]
+ * 본 소스코드는 Stevenkyjin의 독점 자산입니다.
+ * 저작권자의 명시적 서면 허가 없는 무단 복제, 수정, 배포, 2차적 저작물 작성을 엄격히 금지합니다.
+ * Unauthorized copying, modification, or distribution is strictly prohibited.
+ */
+
 // 2026.10.16 Ver. 1.8.4
 // notify.ts — 텔레그램 알림 · 알림 버튼 · /status.
 //
@@ -1378,6 +1387,10 @@ function helpReply(): TgReply {
         "",
         "💡 `/stack`, `/excel`, `/stackoff` 등 뒤에 채널명을 붙이면 해당 채널 대상으로 동작합니다.",
         "💡 한글 단독 입력으로도 즉시 실행됩니다: `오늘` · `스택` · `엑셀` · `방송` · `대기` · `점검` · `상태` · `진단` · `체크`",
+        "",
+        "⚖️ **저작권 안내**",
+        "• Copyright (c) 2026 Stevenkyjin. All rights reserved.",
+        "• 본 시스템 및 소스코드는 Stevenkyjin의 독점 자산으로 무단 복제·수정·배포가 엄격히 금지됩니다.",
       ],
     },
   };
