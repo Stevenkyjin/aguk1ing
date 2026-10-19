@@ -27,13 +27,13 @@ Val Town 요청/크론
    - Repository access: **Only select repositories** → `Stevenkyjin/aguk1ing`
    - Permissions → Repository permissions → **Contents: Read-only** (나머지는 모두 No access)
    - 만료일을 정했다면, 만료 전에 새 토큰으로 바꿔야 합니다. (만료되면 캐시에 없는 새 번들을 못 받습니다)
-2. **Val Town 환경 변수** — val 설정 → Environment variables
+2. **Val Town 환경 변수** — val 설정 → Environment variables (기존 val 의 `.env` 를 그대로 옮긴다)
    - `GITHUB_TOKEN` = 위 토큰 (로더가 번들을 받는 데 필요)
    - `STACK_API_SECRET` 등 기존 val 의 모든 환경 변수 (없으면 코드가 /health 외 전부 차단)
-   - **`MASTER_LICENSE_OVERRIDE` = `1`** — 공식 주소(`aguking-stack.val.run`) 가 아닌 **새 주소에서 실행할 때 필요**.
-     코드의 도메인 잠금이 새 `*.val.run` 주소를 막으므로, 주인용 우회 스위치를 켠다. (main.ts → integrity.ts)
-   - `STACK_URL` = 이 val 의 실제 주소 (텔레그램 웹훅 등 자기 주소 링크에 쓰임)
-3. **이 설정을 마친 뒤에** main 에 합치세요. 토큰이 없으면 HTTP 는 503, 크론은 실패하고, `MASTER_LICENSE_OVERRIDE` 가 없으면 /health 까지 403.
+   - 서브도메인이 `aguking-stack.val.run` 그대로면 `STACK_URL` · `MASTER_LICENSE_OVERRIDE` 는 둘 다 필요 없다.
+     (코드 도메인 잠금의 공식 주소가 `aguking-stack.val.run` 이라 그대로 통과한다.)
+     주소를 바꾼 경우에만 `MASTER_LICENSE_OVERRIDE=1` 과 `STACK_URL=<새 주소>` 를 추가한다.
+3. **이 설정을 마친 뒤에** main 에 합치세요. 토큰이 없으면 HTTP 는 503, 크론은 실패합니다.
 
 ## 수정할 때 주의할 점
 
