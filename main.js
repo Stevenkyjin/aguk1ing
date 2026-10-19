@@ -18488,7 +18488,7 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "1.8.4",
+        version: "1.9.0",
         latencyMs: Date.now() - start,
         timestamp: kstIso
       });
