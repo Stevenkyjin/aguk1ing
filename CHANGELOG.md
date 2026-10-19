@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.9.0] - 2026-10-19
+
+### Changed
+- **Val Town 에는 로더만 올리고 실제 코드는 비공개 저장소에 둔다 (`valtown/`, `deploy-valtown.yml`)**:
+  무료 계정 val 은 공개라 코드가 그대로 보였다. 배포할 때 `main.ts` · `excel.ts` · `cron.ts` 를 각각 JS 번들로
+  묶어 비공개 저장소의 `dist` 브랜치에 커밋하고, Val Town 에는 같은 이름의 작은 로더만 올린다.
+  로더는 `GITHUB_TOKEN`(Contents 읽기 전용)으로 번들을 받아, 배포 때 기록한 SHA-256 과 같을 때만 실행한다.
+  받은 번들은 Val Town blob(`loader_bundle_*`, 백업 대상 아님)에 캐시해 GitHub 장애 때도 이어서 돈다.
+  로딩에 실패하면 HTTP 는 503 + `Retry-After` (투네이션 중계기가 다시 보냄), 크론은 오류로 남는다.
+- **코드 무결성 검사 (`integrity.ts`)**: 로더로 실행 중이면 소스 파일 대신 로더가 확인한 번들 해시로 판정한다.
+
+### Removed
+- `pull-from-valtown.yml`: Val Town 에 원본 코드가 없으므로, 가져오면 로더가 소스를 덮어쓰는 PR 이 만들어졌다.
+
+### 배포 전 할 일
+- Val Town 환경 변수 `GITHUB_TOKEN` 을 먼저 넣을 것 (`.github/SYNC.md` "처음 한 번 설정").
+
+### Tests
+- `loader_test.ts`: 번들 실행·캐시 저장, 해시 불일치 거부, 토큰 없음, GitHub 오류 후 재시도, 캐시 사용·변조된 캐시 무시·지난 캐시 정리, 무결성 번들 판정.
+
+---
+
 ## [1.8.4] - 2026-10-16
 
 ### Fixed

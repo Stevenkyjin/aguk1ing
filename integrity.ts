@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.19 Ver. 1.8.5
+// 2026.10.19 Ver. 1.9.0
 // integrity.ts — 소스코드 무결성 검증 및 비인가 변조(Tampering) 방지 모듈.
 //
 // 1. 핵심 파일들의 SHA-256 해시를 주기적으로 대조하여 코드 변조를 감지한다.
@@ -111,6 +111,26 @@ export function verifyCopyrightHeader(content: string): boolean {
 export async function runIntegrityCheck(): Promise<IntegrityReport> {
   const results: FileIntegrity[] = [];
   const tampered: string[] = [];
+
+  // 1.9.0: Val Town 로더(valtown/loader.ts)로 실행 중이면, 로더가 이미 번들 SHA-256 을
+  // 배포 때 기록한 값과 대조한 뒤에만 실행했다. 소스 파일은 Val Town 에 없으므로 읽지 않는다.
+  const bundle = (globalThis as Record<string, unknown>).__AGUKING_BUNDLE__ as
+    | { file?: string; sha256?: string }
+    | undefined;
+  if (bundle?.sha256) {
+    return {
+      ok: true,
+      checkedAt: new Date().toISOString(),
+      owner: COPYRIGHT_OWNER,
+      results: [{
+        file: bundle.file || "bundle",
+        expected: bundle.sha256,
+        actual: bundle.sha256,
+        valid: true,
+      }],
+      tampered: [],
+    };
+  }
 
   let unreadableCount = 0;
   for (const file of MONITORED_CORE_FILES) {
