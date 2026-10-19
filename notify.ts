@@ -277,7 +277,7 @@ export function renderCard(
   ];
   const facts = (b.facts ?? []).map(clean).filter(Boolean);
   if (facts.length) out.push(escapeHtml(cut(facts.join(" │ "), 300)));
-  for (const line of (b.lines ?? []).slice(0, 25)) {
+  for (const line of (b.lines ?? []).slice(0, 50)) {
     const t = clean(line);
     if (t) out.push(formatSpans(escapeHtml(cut(t, 450))));
   }
@@ -286,7 +286,7 @@ export function renderCard(
   const hint = opts.hint === false ? "" : clean(b.hint);
   if (hint) {
     const hintText = formatSpans(escapeHtml(cut(hint, 350)));
-    const prefix = /^(👉|💡|ℹ️|⚠️|•)/.test(hint) ? "" : "👉 <b>조치 안내:</b> ";
+    const prefix = /^(👉|💡|ℹ️|⚠️|•|⚖️)/.test(hint) ? "" : "👉 <b>조치 안내:</b> ";
     out.push("", `${prefix}${hintText}`);
   }
   return out.join("\n");
@@ -1390,9 +1390,10 @@ function helpReply(): TgReply {
         "💡 한글 단독 입력으로도 즉시 실행됩니다: `오늘` · `스택` · `엑셀` · `방송` · `대기` · `점검` · `상태` · `진단` · `체크`",
         "",
         "⚖️ **저작권 안내**",
-        "• Copyright (c) 2026 Stevenkyjin. All rights reserved.",
+        "• **Copyright (c) 2026 Stevenkyjin. All rights reserved.**",
         "• 본 시스템 및 소스코드는 Stevenkyjin의 독점 자산으로 무단 복제·수정·배포가 엄격히 금지됩니다.",
       ],
+      hint: "⚖️ Copyright (c) 2026 Stevenkyjin. All rights reserved. [PROPRIETARY & CONFIDENTIAL]",
     },
   };
 }
