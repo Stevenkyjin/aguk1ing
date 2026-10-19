@@ -99,7 +99,8 @@ jobs:
           CLONE="$RUNNER_TEMP/valclone"
           rm -rf "$CLONE"
           # 대상 val 을 clone 해서 올바른 .vt 연결 정보(val·branch id)를 받는다.
-          vt clone "$TARGET" "$CLONE"
+          # --no-editor-files: CI 는 비대화형이라, 에디터 파일 추가 여부 프롬프트가 뜨면 무한 대기한다.
+          vt clone "$TARGET" "$CLONE" --no-editor-files
           # 대상 val 의 기존 .ts/.js 를 비우고 로더 파일만 남긴다. (vt push 는 없는 파일을 val 에서 지운다)
           find "$CLONE" -maxdepth 1 -type f \( -name '*.ts' -o -name '*.js' \) -delete
           cp build/valtown/*.ts "$CLONE/"
