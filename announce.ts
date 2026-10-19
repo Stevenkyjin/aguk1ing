@@ -877,7 +877,8 @@ const STREAM_REMINDER_CHANNEL = PRIMARY_CHANNEL;
 // 리방 알림 대상 유튜브 채널 ID. YOUTUBE_CHANNEL_ID 환경 변수로 바꿀 수 있다.
 const YOUTUBE_CHANNEL_ID = (Deno.env.get("YOUTUBE_CHANNEL_ID") || "").trim() ||
   "UC1LiqB9tfyRge5fZ2-7BTVQ";
-const STREAM_CHECK_INTERVAL_MS = 5 * 60 * 1000;
+// 기존 5분 -> 50초. 1분마다 호출되는 크론(run-due) 주기마다 매번 YouTube 방송 상태를 확인한다.
+export const STREAM_CHECK_INTERVAL_MS = 50 * 1000;
 const STREAM_REMINDER_LATE_LIMIT_MS = 30 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 // 종료 알림은 끝난 지 이 시간 안에 확인됐을 때만 보낸다.
@@ -933,8 +934,10 @@ type StreamReminderState = {
 type VideoInfo = { startedAt?: string; endedAt?: string; title?: string };
 
 // 채널 업로드 목록 최근 5개를 보고, "방송 중"인 영상과 영상별 방송 시각을 돌려준다.
-async function checkYouTube(
+// extraVideoId: 기존 방송 중이던 영상 ID를 함께 조회하여 종료 시각(actualEndTime)을 즉시 확보한다.
+export async function checkYouTube(
   apiKey: string,
+  extraVideoId?: string,
 ): Promise<
   {
     live: { videoId: string; startedAt: string; title?: string } | null;
@@ -960,6 +963,9 @@ async function checkYouTube(
   const ids = (list.items ?? [])
     .map((it) => it.contentDetails?.videoId)
     .filter((id): id is string => typeof id === "string");
+  if (extraVideoId && !ids.includes(extraVideoId)) {
+    ids.push(extraVideoId);
+  }
   if (!ids.length) return { live: null, videos: {} };
 
   const vRes = await fetch(
@@ -1119,9 +1125,9 @@ function notifyStreamEnd(
   }, { suffix: duration });
 }
 
-// 방송이 안 잡혔을 때: 두 번 연달아 안 잡히면 종료로 확인하고 (조건이 맞으면) 알린다.
+// 방송이 안 잡혔을 때: 종료 상태를 판별하여 종료 알림을 반환한다.
 // 저장은 부르는 쪽이 한다.
-function markStreamOff(
+export function markStreamOff(
   state: StreamReminderState,
   videos: Record<string, VideoInfo>,
   now: number,
@@ -1131,9 +1137,18 @@ function markStreamOff(
   const id = state.videoId;
   if (!id || state.endNotified === id) return null;
   const endedAt = videos[id]?.endedAt;
-  if (endedAt) state.endedAt = endedAt;
+  if (endedAt) {
+    // 유튜브 API가 명시적인 actualEndTime을 반환했으면 보류 없이 즉각 종료 알림을 보낸다.
+    state.endedAt = endedAt;
+    state.endNotified = id;
+    delete state.offSince;
+    if (!state.startedAt) return null;
+    const fresh = now - Date.parse(endedAt) <= STREAM_END_NOTICE_LIMIT_MS &&
+      now - Date.parse(state.startedAt) <= STREAM_MAX_MS;
+    return fresh ? { endIso: endedAt } : null;
+  }
   if (wasLive && !state.offSince) {
-    state.offSince = new Date(now).toISOString(); // 처음 안 잡힘 → 다음 확인까지 기다린다
+    state.offSince = new Date(now).toISOString(); // API 일시 미응답 대비: 1회차 보류 (다음 50초 점검에서 재확인)
     return null;
   }
   // 두 번째로 안 잡힘 (또는 배포 전 기록이라 첫 안 잡힘 시각이 없음) → 종료로 확인
@@ -1148,15 +1163,15 @@ function markStreamOff(
 }
 
 // YouTube 에 방송 상태를 물어 state 를 고치고 저장한다. (방송 시작·종료 텔레그램 알림도 여기서)
-// 5분마다 하는 확인과 recheck 안내 직전 확인이 같이 쓴다.
+// 50초마다 하는 확인과 recheck 안내 직전 확인이 같이 쓴다.
 // 반환값: 지금 방송 중인 영상 ID (방송 중이 아니면 null)
-async function refreshStreamState(
+export async function refreshStreamState(
   blob: BlobStore,
   state: StreamReminderState,
   apiKey: string,
   now: number,
 ): Promise<string | null> {
-  const { live, videos } = await checkYouTube(apiKey);
+  const { live, videos } = await checkYouTube(apiKey, state.videoId);
   state.lastCheckAt = new Date(now).toISOString();
   if (!live) {
     // 영상 ID·보낸 기록은 남겨 두고, 방송 중이 아니라는 것만 적는다.
@@ -1186,10 +1201,11 @@ async function refreshStreamState(
 export async function processStreamReminders(
   blob: BlobStore,
   url: URL,
-): Promise<{ sent: number }> {
+  forceCheck = false,
+): Promise<{ sent: number; checked?: boolean }> {
   {
     const apiKey = Deno.env.get("YOUTUBE_API_KEY")?.trim();
-    if (!apiKey) return { sent: 0 };
+    if (!apiKey) return { sent: 0, checked: false };
 
     const state = (await getJSONOr<StreamReminderState | null>(
       blob,
@@ -1199,15 +1215,15 @@ export async function processStreamReminders(
     const now = Date.now();
     const lastCheck = state.lastCheckAt ? Date.parse(state.lastCheckAt) : 0;
 
-    // 마지막 확인 후 5분이 지났을 때만 YouTube 에 다시 물어본다.
+    // 마지막 확인 후 50초가 지났을 때 또는 강제 확인(forceCheck) 요청 시 YouTube 에 다시 물어본다.
     let checkedNow = false;
-    if (now - lastCheck >= STREAM_CHECK_INTERVAL_MS) {
+    if (forceCheck || now - lastCheck >= STREAM_CHECK_INTERVAL_MS) {
       await refreshStreamState(blob, state, apiKey, now);
       checkedNow = true;
     }
-    // 방송이 끝난 것으로 확인된 뒤 5분 사이(다음 확인 전)에는 알림을 보내지 않는다.
+    // 방송이 끝난 것으로 확인된 뒤에는 시간 경과 알림을 보내지 않는다.
     if (!state.videoId || !state.startedAt || state.live === false) {
-      return { sent: 0 };
+      return { sent: 0, checked: checkedNow };
     }
 
     const elapsed = now - Date.parse(state.startedAt);

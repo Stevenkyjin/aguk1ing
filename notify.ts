@@ -125,7 +125,7 @@ const BOT_COMMANDS = [
   { command: "today", description: "오늘 요약 (후원·스택·엑셀·방송)" },
   { command: "stack", description: "현재 스택" },
   { command: "excel", description: "엑셀 현재 표와 합계" },
-  { command: "stream", description: "방송 상태 (시작·방송 시간·리방까지)" },
+  { command: "stream", description: "방송 상태 (/stream check: 즉시 새로고침)" },
   { command: "pending", description: "처리 기다리는 후원 다시 보기" },
   { command: "maint", description: "점검 상태와 켜고 끄기" },
   { command: "say", description: "채팅에 공지 보내기 (/say 문구)" },
@@ -147,6 +147,7 @@ const KO_COMMANDS: Record<string, string> = {
   스택: "stack",
   엑셀: "excel",
   방송: "stream",
+  라이브: "stream",
   대기: "pending",
   점검: "maint",
   알림: "alerts",
@@ -1274,7 +1275,7 @@ async function onMessage(blob: BlobStore, msg: TgMessage, hooks: TgHooks): Promi
 //   2) 없으면 개인 대화는 그 사람(대화 상대가 곧 연결한 사람)
 //   3) 그룹은 그룹 관리자(creator · administrator)만. 텔레그램 getChatMember 로 확인하고 5분 기억한다
 const VIEW_COMMANDS = new Set([
-  "help", "start", "status", "today", "stack", "excel", "stream", "maint", "alerts", "pending",
+  "help", "start", "status", "today", "stack", "excel", "stream", "live", "maint", "alerts", "pending",
   "sever_maintance", "diag", "check", "briefing", "morning", "report",
 ]);
 const MEMBER_CACHE_MS = 5 * 60_000;

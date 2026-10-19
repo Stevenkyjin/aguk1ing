@@ -48,6 +48,7 @@ import {
   canEditFromNightbot,
   canToggleFromNightbot,
   CHANNEL_KEYS_KEY,
+  checkAnnouncementCronKey,
   checkChannelKey,
   checkNightbotApiKey,
   checkStackApiKey,
@@ -155,6 +156,8 @@ import {
   handleAnnouncementPreset,
   handleAnnouncementRunDue,
   handleAnnouncementSchedule,
+  processStreamReminders,
+  streamStatus,
 } from "./announce.ts";
 
 // 채널 key · 매일 초기화 목록을 바꿀 때 쓰는 잠금 (두 관리자가 동시에 바꿔도 덮어쓰지 않게)
@@ -1251,6 +1254,30 @@ async function route(
         .catch((err) => console.error("상태 점검 오류:", String(err)));
     }
     return res;
+  }
+
+  // GET/POST /api/stream/check | /admin/stream-check → 실시간 방송 상태 확인 및 즉시 갱신 (0초 트리거)
+  // 관리자 로그인, x-announcement-key, x-stack-key 인증 시 YouTube 즉시 실시간 조회를 실행합니다.
+  if (url.pathname === "/api/stream/check" || url.pathname === "/admin/stream-check") {
+    const adminUser = await getAuthenticatedAdminUser(req);
+    const cronKey = checkAnnouncementCronKey(req);
+    const stackKey = checkStackApiKey(req);
+    const canForce = !!(adminUser || cronKey || stackKey);
+    const force = url.searchParams.get("force") === "1" || req.method === "POST" || canForce;
+    if (force && canForce) {
+      await processStreamReminders(blob, url, true).catch((err) =>
+        console.error("실시간 방송 점검 오류:", String(err))
+      );
+    }
+    const status = await streamStatus(blob);
+    return jsonResponse({
+      ok: true,
+      live: status.live,
+      title: status.title,
+      suffix: status.suffix,
+      lines: status.lines,
+      forced: force && canForce,
+    });
   }
 
   // GET /admin/channels → 채널 입력칸 드롭다운용 목록 (스택·기록·key·초기화·점검 설정이 있는 채널)

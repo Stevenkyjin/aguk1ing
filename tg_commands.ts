@@ -28,7 +28,7 @@ import {
   listPendingDonations,
   readDonationToday,
 } from "./donation.ts";
-import { sendChatAnnouncement, streamStatus } from "./announce.ts";
+import { processStreamReminders, sendChatAnnouncement, streamStatus } from "./announce.ts";
 import { changeMaintenance, SCOPE_NAMES, timersLine } from "./bot_control.ts";
 import {
   banUser,
@@ -132,11 +132,16 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
           },
         };
       }
-      case "stream": {
+      case "stream":
+      case "live": {
+        const checkRequested = args[0] === "check" || args[0] === "확인" || args[0] === "새로고침";
+        if (checkRequested) {
+          await processStreamReminders(blob, url, true);
+        }
         const s = await streamStatus(blob);
         return {
           level: "live",
-          title: s.title,
+          title: checkRequested ? `${s.title} (즉시 갱신)` : s.title,
           suffix: s.suffix,
           body: { lines: s.lines },
         };
