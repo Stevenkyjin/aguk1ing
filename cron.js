@@ -326,7 +326,7 @@ function renderCard(level, title, detail, opts = {}) {
   ];
   const facts = (b.facts ?? []).map(clean).filter(Boolean);
   if (facts.length) out.push(escapeHtml(cut(facts.join(" \u2502 "), 300)));
-  for (const line of (b.lines ?? []).slice(0, 25)) {
+  for (const line of (b.lines ?? []).slice(0, 50)) {
     const t = clean(line);
     if (t) out.push(formatSpans(escapeHtml(cut(t, 450))));
   }
@@ -335,7 +335,7 @@ function renderCard(level, title, detail, opts = {}) {
   const hint = opts.hint === false ? "" : clean(b.hint);
   if (hint) {
     const hintText = formatSpans(escapeHtml(cut(hint, 350)));
-    const prefix = /^(👉|💡|ℹ️|⚠️|•)/.test(hint) ? "" : "\u{1F449} <b>\uC870\uCE58 \uC548\uB0B4:</b> ";
+    const prefix = /^(👉|💡|ℹ️|⚠️|•|⚖️)/.test(hint) ? "" : "\u{1F449} <b>\uC870\uCE58 \uC548\uB0B4:</b> ";
     out.push("", `${prefix}${hintText}`);
   }
   return out.join("\n");

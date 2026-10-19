@@ -743,7 +743,7 @@ function renderCard(level, title, detail, opts = {}) {
   ];
   const facts = (b.facts ?? []).map(clean).filter(Boolean);
   if (facts.length) out.push(escapeHtml2(cut(facts.join(" \u2502 "), 300)));
-  for (const line of (b.lines ?? []).slice(0, 25)) {
+  for (const line of (b.lines ?? []).slice(0, 50)) {
     const t = clean(line);
     if (t) out.push(formatSpans(escapeHtml2(cut(t, 450))));
   }
@@ -752,7 +752,7 @@ function renderCard(level, title, detail, opts = {}) {
   const hint = opts.hint === false ? "" : clean(b.hint);
   if (hint) {
     const hintText = formatSpans(escapeHtml2(cut(hint, 350)));
-    const prefix = /^(👉|💡|ℹ️|⚠️|•)/.test(hint) ? "" : "\u{1F449} <b>\uC870\uCE58 \uC548\uB0B4:</b> ";
+    const prefix = /^(👉|💡|ℹ️|⚠️|•|⚖️)/.test(hint) ? "" : "\u{1F449} <b>\uC870\uCE58 \uC548\uB0B4:</b> ";
     out.push("", `${prefix}${hintText}`);
   }
   return out.join("\n");
@@ -1825,9 +1825,10 @@ function helpReply() {
         "\u{1F4A1} \uD55C\uAE00 \uB2E8\uB3C5 \uC785\uB825\uC73C\uB85C\uB3C4 \uC989\uC2DC \uC2E4\uD589\uB429\uB2C8\uB2E4: `\uC624\uB298` \xB7 `\uC2A4\uD0DD` \xB7 `\uC5D1\uC140` \xB7 `\uBC29\uC1A1` \xB7 `\uB300\uAE30` \xB7 `\uC810\uAC80` \xB7 `\uC0C1\uD0DC` \xB7 `\uC9C4\uB2E8` \xB7 `\uCCB4\uD06C`",
         "",
         "\u2696\uFE0F **\uC800\uC791\uAD8C \uC548\uB0B4**",
-        "\u2022 Copyright (c) 2026 Stevenkyjin. All rights reserved.",
+        "\u2022 **Copyright (c) 2026 Stevenkyjin. All rights reserved.**",
         "\u2022 \uBCF8 \uC2DC\uC2A4\uD15C \uBC0F \uC18C\uC2A4\uCF54\uB4DC\uB294 Stevenkyjin\uC758 \uB3C5\uC810 \uC790\uC0B0\uC73C\uB85C \uBB34\uB2E8 \uBCF5\uC81C\xB7\uC218\uC815\xB7\uBC30\uD3EC\uAC00 \uC5C4\uACA9\uD788 \uAE08\uC9C0\uB429\uB2C8\uB2E4."
-      ]
+      ],
+      hint: "\u2696\uFE0F Copyright (c) 2026 Stevenkyjin. All rights reserved. [PROPRIETARY & CONFIDENTIAL]"
     }
   };
 }
