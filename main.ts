@@ -168,6 +168,7 @@ import {
   processStreamReminders,
   streamStatus,
 } from "./announce.ts";
+import { verifyDeploymentAuthorization } from "./integrity.ts";
 
 // 채널 key · 매일 초기화 목록을 바꿀 때 쓰는 잠금 (두 관리자가 동시에 바꿔도 덮어쓰지 않게)
 const SETTINGS_GUARD_KEY = "settings_guard";
@@ -963,6 +964,21 @@ export default async function (req: Request): Promise<Response> {
   const { blob } = await import("https://esm.town/v/std/blob");
   countRun().catch(() => {}); // Val Town 하루 실행 한도 확인용 (기다리지 않음)
   const url = new URL(req.url);
+
+  // 불법 복제 및 타 채널 도용 방지 (Domain Lock, Secret Guard & Channel Lock)
+  const authCheck = verifyDeploymentAuthorization(url, req);
+  if (!authCheck.authorized) {
+    const isNightbot = (url.pathname === "/" || !url.pathname.startsWith("/admin")) &&
+      url.searchParams.has("ch") && !url.pathname.startsWith("/api/");
+    if (isNightbot) {
+      return textResponse(`⛔ ${authCheck.reason}`);
+    }
+    return jsonResponse({
+      ok: false,
+      error: authCheck.reason,
+      copyright: "Copyright (c) 2026 Stevenkyjin. All rights reserved.",
+    }, 403);
+  }
   try {
     return await route(req, url, blob);
   } catch (err) {

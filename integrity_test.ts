@@ -15,6 +15,7 @@ import {
   MONITORED_CORE_FILES,
   runIntegrityCheck,
   verifyCopyrightHeader,
+  verifyDeploymentAuthorization,
 } from "./integrity.ts";
 
 function memoryBlob(seed: Record<string, unknown> = {}) {
@@ -91,3 +92,52 @@ Deno.test("checkCodeIntegrity: 정상 상태에서는 tamper 경보가 해결(�
     else Deno.env.delete("TELEGRAM_CHAT_ID");
   }
 });
+
+Deno.test("verifyDeploymentAuthorization: 도메인 잠금(Domain-Lock) - 타 Val Town 계정 복제본 차단", () => {
+  const foreignUrl = new URL("https://hacker-copy.val.run/api/stack");
+  const req = new Request(foreignUrl.href);
+
+  const res = verifyDeploymentAuthorization(foreignUrl, req);
+  assertEquals(res.authorized, false);
+  assertEquals(res.reason?.includes("불법 복제본 차단"), true);
+});
+
+Deno.test("verifyDeploymentAuthorization: 채널 잠금(Channel-Lock) - 타 채널 무단 나이트봇 명령어 차단", () => {
+  const origSecret = Deno.env.get("STACK_API_SECRET");
+  Deno.env.set("STACK_API_SECRET", "mock_secret");
+
+  try {
+    const foreignChannelUrl = new URL("https://aguking-stack.val.run/?ch=other_streamer_channel");
+    const req = new Request(foreignChannelUrl.href);
+
+    const res = verifyDeploymentAuthorization(foreignChannelUrl, req);
+    assertEquals(res.authorized, false);
+    assertEquals(res.reason?.includes("채널 잠금"), true);
+  } finally {
+    if (origSecret) Deno.env.set("STACK_API_SECRET", origSecret);
+    else Deno.env.delete("STACK_API_SECRET");
+  }
+});
+
+Deno.test("verifyDeploymentAuthorization: 정품 승인 환경에서는 정상 통과", () => {
+  const origSecret = Deno.env.get("STACK_API_SECRET");
+  Deno.env.set("STACK_API_SECRET", "mock_secret");
+
+  try {
+    // 1. 공식 호스트 + 기본 채널
+    const officialUrl = new URL("https://aguking-stack.val.run/?ch=아구킹");
+    const req = new Request(officialUrl.href);
+    const res = verifyDeploymentAuthorization(officialUrl, req);
+    assertEquals(res.authorized, true);
+
+    // 2. 로컬 테스트 환경
+    const localUrl = new URL("http://localhost:8000/?ch=아구킹");
+    const localReq = new Request(localUrl.href);
+    const localRes = verifyDeploymentAuthorization(localUrl, localReq);
+    assertEquals(localRes.authorized, true);
+  } finally {
+    if (origSecret) Deno.env.set("STACK_API_SECRET", origSecret);
+    else Deno.env.delete("STACK_API_SECRET");
+  }
+});
+

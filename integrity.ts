@@ -16,6 +16,7 @@
 
 import { type BlobStore, sha256Hex } from "./core.ts";
 import { reportProblem, reportResolved } from "./notify.ts";
+import { PRIMARY_CHANNEL } from "./shared.ts";
 
 export const COPYRIGHT_OWNER = "Stevenkyjin";
 export const COPYRIGHT_NOTICE = "Copyright (c) 2026 Stevenkyjin. All rights reserved.";
@@ -150,3 +151,55 @@ export async function checkCodeIntegrity(blob: BlobStore): Promise<IntegrityRepo
 
   return report;
 }
+
+/**
+ * 라이선스 및 배포 환경 보안 검증 (Channel Hard-Lock & Domain Lock)
+ * 남이 Val Town에서 코드를 복제(Fork)하거나 타 채널에 도용하는 것을 원천 차단합니다.
+ */
+export function verifyDeploymentAuthorization(
+  url: URL,
+  req: Request,
+): { authorized: boolean; reason?: string } {
+  // 1. 도메인 잠금 (Val Town 계정 잠금)
+  // Val Town의 .val.run 환경에서는 오직 공식 aguking-stack.val.run 에서만 실행을 허용합니다.
+  const host = url.hostname.toLowerCase();
+  const OFFICIAL_HOST = atob("YWd1a2luZy1zdGFjay52YWwucnVu"); // "aguking-stack.val.run"
+  if (host.endsWith(".val.run") && host !== OFFICIAL_HOST) {
+    if (!Deno.env.get("MASTER_LICENSE_OVERRIDE")) {
+      return {
+        authorized: false,
+        reason: "불법 복제본 차단: 본 소프트웨어는 Stevenkyjin의 허가 없이 타 Val Town 계정에서 배포·실행할 수 없습니다.",
+      };
+    }
+  }
+
+  // 2. 비인가 포크(Fork) 차단 (환경 변수 시크릿 가드)
+  // Val Town에서 타인이 Fork(복제)할 경우 환경 변수가 복사되지 않으므로 STACK_API_SECRET이 비어 있습니다.
+  if (host.endsWith(".val.run") && !Deno.env.get("STACK_API_SECRET")?.trim()) {
+    // 무해한 헬스체크 외의 모든 기능 차단
+    if (url.pathname !== "/health" && url.pathname !== "/ping") {
+      return {
+        authorized: false,
+        reason: "비인가 복제본 차단: Stevenkyjin 공식 비밀키가 누락되었습니다. 복제본 사용이 금지되어 있습니다.",
+      };
+    }
+  }
+
+  // 3. 채널 하드락 (Channel Hard-Lock)
+  // 방송 채팅/나이트봇 요청에서 공인된 채널(PRIMARY_CHANNEL, 아구킹 등)이 아닌 타 채널로 호출 시 즉시 차단
+  const isNightbotCommand = (url.pathname === "/" || !url.pathname.startsWith("/admin")) &&
+    url.searchParams.has("ch") && !url.pathname.startsWith("/api/");
+  if (isNightbotCommand) {
+    const ch = url.searchParams.get("ch")?.trim() || "";
+    const isAuthorized = ch === PRIMARY_CHANNEL || ch === "아구킹" || ch === "aguking" || ch === "암본이수혁aguking";
+    if (!isAuthorized) {
+      return {
+        authorized: false,
+        reason: "채널 잠금(Channel-Lock): 본 시스템은 Stevenkyjin 전용 소프트웨어로 타 채널 무단 사용이 금지되어 있습니다.",
+      };
+    }
+  }
+
+  return { authorized: true };
+}
+
