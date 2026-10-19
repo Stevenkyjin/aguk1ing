@@ -1282,10 +1282,25 @@ async function route(
     return res;
   }
 
-  // GET /api/diag → 종합 점검 실행 및 진단 결과 반환
+  // GET /api/diag → 종합 점검 실행 및 보안 감사 결과 반환
   if (url.pathname === "/api/diag" || url.pathname === "/admin/diag") {
     const diag = await runFullDiagnostics(blob);
-    return jsonResponse(diag);
+    // 보안 감사: 저장소 내 활성 채널 및 설정 점검
+    const stackKeys = await listBlobKeys(blob, "stack_");
+    const channels = stackKeys.map((k) => k.key.replace(/^stack_/, ""));
+    const autoReset = await blob.getJSON("auto_reset_channels").catch(() => ({})) || {};
+    const alerts = await blob.getJSON("telegram_alerts").catch(() => ({})) || {};
+    const monitorTokens = await blob.getJSON("monitor_tokens").catch(() => ({})) || {};
+    return jsonResponse({
+      ok: true,
+      diag,
+      audit: {
+        activeChannels: channels,
+        autoResetChannels: autoReset,
+        monitorTokensCount: Object.keys(monitorTokens).length,
+        activeAlerts: Object.keys(alerts),
+      },
+    });
   }
 
   // GET/POST /api/stream/check | /admin/stream-check → 실시간 방송 상태 확인 및 즉시 갱신 (0초 트리거)
