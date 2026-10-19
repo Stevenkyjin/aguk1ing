@@ -90,8 +90,18 @@ jobs:
           deno install -gArf jsr:@valtown/vt@0.1.56
 
       - name: Val Town에 배포 (로더만)
-        working-directory: build/valtown
         env:
           VAL_TOWN_API_KEY: ${{ secrets.VAL_TOWN_API_KEY }}
+          # 대상 val. 저장소 Variables 의 VAL_URL 이 있으면 그걸 쓰고, 없으면 아래 기본값.
+          VAL_URL: ${{ vars.VAL_URL }}
         run: |
+          TARGET="${VAL_URL:-Steven_Jin/aguking-bot}"
+          CLONE="$RUNNER_TEMP/valclone"
+          rm -rf "$CLONE"
+          # 대상 val 을 clone 해서 올바른 .vt 연결 정보(val·branch id)를 받는다.
+          vt clone "$TARGET" "$CLONE"
+          # 대상 val 의 기존 .ts/.js 를 비우고 로더 파일만 남긴다. (vt push 는 없는 파일을 val 에서 지운다)
+          find "$CLONE" -maxdepth 1 -type f \( -name '*.ts' -o -name '*.js' \) -delete
+          cp build/valtown/*.ts "$CLONE/"
+          cd "$CLONE"
           vt push
