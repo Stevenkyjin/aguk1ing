@@ -18592,7 +18592,21 @@ async function route(req, url, blob) {
   }
   if (url.pathname === "/api/diag" || url.pathname === "/admin/diag") {
     const diag = await runFullDiagnostics(blob);
-    return jsonResponse(diag);
+    const stackKeys = await listBlobKeys(blob, "stack_");
+    const channels = stackKeys.map((k) => k.key.replace(/^stack_/, ""));
+    const autoReset = await blob.getJSON("auto_reset_channels").catch(() => ({})) || {};
+    const alerts = await blob.getJSON("telegram_alerts").catch(() => ({})) || {};
+    const monitorTokens = await blob.getJSON("monitor_tokens").catch(() => ({})) || {};
+    return jsonResponse({
+      ok: true,
+      diag,
+      audit: {
+        activeChannels: channels,
+        autoResetChannels: autoReset,
+        monitorTokensCount: Object.keys(monitorTokens).length,
+        activeAlerts: Object.keys(alerts)
+      }
+    });
   }
   if (url.pathname === "/api/stream/check" || url.pathname === "/admin/stream-check") {
     const adminUser = await getAuthenticatedAdminUser(req);
