@@ -23,4 +23,4 @@ jobs:
           deno-version: v2.x
 
       - name: 회귀 테스트 실행
-        run: deno test --allow-env --allow-import --allow-net *_test.ts
+        run: deno test --allow-env --allow-import --allow-net --allow-read *_test.ts
