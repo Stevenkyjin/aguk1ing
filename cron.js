@@ -957,6 +957,10 @@ var init_notify = __esm({
         description: "YouTube \uCC44\uAE08 \uD574\uC81C (/unban UC...)"
       },
       {
+        command: "security",
+        description: "\uCD5C\uADFC \uBCF4\uC548 \uCC28\uB2E8 \uAE30\uB85D (/security, /audit)"
+      },
+      {
         command: "alerts",
         description: "\uC54C\uB9BC \uC885\uB958 \uCF1C\uACE0 \uB044\uAE30"
       },

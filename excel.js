@@ -668,6 +668,7 @@ var init_core = __esm({
 // notify.ts
 var notify_exports = {};
 __export(notify_exports, {
+  SECURITY_AUDIT_LOG_KEY: () => SECURITY_AUDIT_LOG_KEY,
   TELEGRAM_WEBHOOK_PATH: () => TELEGRAM_WEBHOOK_PATH,
   TG_EVENTS: () => TG_EVENTS,
   actorFact: () => actorFact,
@@ -679,16 +680,20 @@ __export(notify_exports, {
   durationText: () => durationText,
   ensureWebhook: () => ensureWebhook,
   escapeHtml: () => escapeHtml2,
+  extractClientIp: () => extractClientIp,
   handleTelegram: () => handleTelegram,
   handleTelegramWebhook: () => handleTelegramWebhook,
   heldKeyboard: () => heldKeyboard,
   heldRows: () => heldRows,
   kstClockNow: () => kstClockNow,
   kstDateNow: () => kstDateNow,
+  kstFullNow: () => kstFullNow,
   notifyEvent: () => notifyEvent,
   notifyTelegram: () => notifyTelegram,
   readAlerts: () => readAlerts,
+  readSecurityAuditLogs: () => readSecurityAuditLogs,
   readTelegramEvents: () => readTelegramEvents,
+  recordSecurityIncident: () => recordSecurityIncident,
   renderCard: () => renderCard,
   reportProblem: () => reportProblem,
   reportResolved: () => reportResolved,
@@ -715,6 +720,28 @@ function kstDateNow(ms = Date.now()) {
   const hh = String(d.getUTCHours()).padStart(2, "0");
   const mi = String(d.getUTCMinutes()).padStart(2, "0");
   return `${mm}.${dd} ${hh}:${mi} KST`;
+}
+function kstFullNow(ms = Date.now()) {
+  const d = new Date(ms + 9 * 36e5);
+  const yyyy = d.getUTCFullYear();
+  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(d.getUTCDate()).padStart(2, "0");
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mi = String(d.getUTCMinutes()).padStart(2, "0");
+  const ss = String(d.getUTCSeconds()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss} KST`;
+}
+function extractClientIp(req) {
+  const cf = (req.headers.get("cf-connecting-ip") || "").trim();
+  if (cf) return cf.slice(0, 64);
+  const xreal = (req.headers.get("x-real-ip") || "").trim();
+  if (xreal) return xreal.slice(0, 64);
+  const xff = (req.headers.get("x-forwarded-for") || "").trim();
+  if (xff) {
+    const first = xff.split(",")[0].trim().slice(0, 64);
+    if (first) return first;
+  }
+  return loginClient(req);
 }
 function clean(value) {
   if (value === null || value === void 0 || value === false) return "";
@@ -1815,6 +1842,7 @@ function helpReply() {
         "\u2022 `/stream` : \uB77C\uC774\uBE0C \uBC29\uC1A1 \uC2DC\uAC04 \uBC0F \uB9AC\uBC29 \uC548\uB0B4 \uC0C1\uD0DC",
         "\u2022 `/status` : \uC2DC\uC2A4\uD15C \uC2E4\uC2DC\uAC04 \uC0C1\uD0DC \uC694\uC57D",
         "\u2022 `/diag` : \uC11C\uBC84 6\uB300 \uD575\uC2EC \uAE30\uB2A5 \uC815\uBC00 \uC9C4\uB2E8 (`/check`, `/sever_maintance`)",
+        "\u2022 `/security` : \uCD5C\uADFC \uBCF4\uC548 \uCC28\uB2E8 \uBC0F \uCE68\uC785 \uAE30\uB85D \uC870\uD68C (`/audit`)",
         "",
         "\u{1F381} **\uD6C4\uC6D0 \uAD00\uB9AC**",
         "\u2022 `/pending` : \uCC98\uB9AC \uB300\uAE30 \uC911\uC778 \uD6C4\uC6D0\uC744 \uBC84\uD2BC\uACFC \uD568\uAED8 \uB2E4\uC2DC \uD638\uCD9C",
@@ -2015,39 +2043,76 @@ async function builtinButton(blob, action, verb, who) {
   }
   return void 0;
 }
-async function reportSecurityIncident(blob, url, req, reason) {
-  if (!telegramReady()) return;
-  const ip = loginClient(req);
-  const ch = url.searchParams.get("ch") || "";
-  const host = url.hostname;
-  const path = url.pathname;
-  const dedupeKey = `${host}_${ch}_${ip}`;
-  const now = Date.now();
-  const lastAlert = securityAlertCache.get(dedupeKey) || 0;
-  if (now - lastAlert < 3e5) return;
-  securityAlertCache.set(dedupeKey, now);
-  if (securityAlertCache.size > 1e3) securityAlertCache.clear();
-  const hashKey = (await sha256Hex(dedupeKey)).slice(0, 16);
-  await reportProblem(blob, `sec_intrusion_${hashKey}`, "\u{1F6A8} [\uBCF4\uC548 \uC704\uD611 \uAC10\uC9C0] \uBE44\uC778\uAC00 \uC811\uADFC \uCC28\uB2E8", {
-    facts: [
-      `\uD074\uB77C\uC774\uC5B8\uD2B8 IP: ${ip}`,
-      `\uC694\uCCAD \uCC44\uB110: ${ch || "(\uC5C6\uC74C)"}`,
-      `\uD638\uC2A4\uD2B8: ${host}`
-    ],
-    lines: [
-      "\u26A0\uFE0F <b>\uD5C8\uAC00\uB418\uC9C0 \uC54A\uC740 \uCC44\uB110 \uB610\uB294 \uBE44\uC778\uAC00 \uBCF5\uC81C\uBCF8\uC758 \uC811\uADFC\uC774 \uC2E4\uC2DC\uAC04 \uCC28\uB2E8\uB418\uC5C8\uC2B5\uB2C8\uB2E4.</b>",
-      `\u2022 \uC694\uCCAD \uACBD\uB85C: <code>${path}</code>`,
-      `\u2022 \uCC28\uB2E8 \uC0AC\uC720: ${clean(reason)}`,
-      "\u2022 \uC800\uC791\uAD8C\uC790: Stevenkyjin (All rights reserved)"
-    ],
-    hint: "\uC2DC\uC2A4\uD15C \uBCF4\uC548 \uADDC\uCE59(Channel Hard-Lock)\uC5D0 \uC758\uD574 \uC989\uAC01 \uCC28\uB2E8\uB418\uC5C8\uC73C\uBA70 \uC2DC\uC2A4\uD15C\uC740 \uC548\uC804\uD569\uB2C8\uB2E4."
-  }, {
-    level: "warning",
-    remind: false
-  }).catch(() => {
-  });
+async function readSecurityAuditLogs(blob) {
+  const list = await blob.getJSON(SECURITY_AUDIT_LOG_KEY).catch(() => null);
+  return Array.isArray(list) ? list : [];
 }
-var TELEGRAM_API, SETTINGS_KEY, ALERTS_KEY, ALERTS_GUARD_KEY, LINK_CODE_KEY, LINK_CODE_TTL_MS, LINK_CODE_DIGITS, LINK_HIT_KEY, REMIND_MS, REMIND_MAX_MS, ACTIONS_KEY, ACTIONS_GUARD_KEY, ACTIONS_KEEP_MS, ACTIONS_MAX, ACTION_MSGS_MAX, WEBHOOK_KEY, TELEGRAM_WEBHOOK_PATH, WEBHOOK_REFRESH_MS, BOT_COMMANDS, KO_COMMANDS, DOT, LEVEL_BADGE, scrub, HOLD, noticeKey, botToken, telegramReady, NO_PREVIEW, EVENTS_KEY, TG_EVENTS, EVENT_NAMES, VIEW_COMMANDS, MEMBER_CACHE_MS, memberCache, NOT_ALLOWED, securityAlertCache;
+async function recordSecurityIncident(blob, url, req, reason) {
+  const ip = extractClientIp(req);
+  const now = Date.now();
+  const kstTime2 = kstFullNow(now);
+  const isoTime = new Date(now).toISOString();
+  const method = req.method;
+  const path = url.pathname + (url.search || "");
+  const host = url.hostname;
+  const ch = url.searchParams.get("ch") || "";
+  const ua = (req.headers.get("user-agent") || "").slice(0, 150);
+  const id = `${now}_${Math.random().toString(36).slice(2, 8)}`;
+  const record = {
+    id,
+    timestamp: isoTime,
+    kstTime: kstTime2,
+    ip,
+    method,
+    path,
+    host,
+    reason,
+    userAgent: ua || void 0,
+    channel: ch || void 0
+  };
+  try {
+    const existing = await readSecurityAuditLogs(blob);
+    const updated = [
+      record,
+      ...existing.filter((r) => r && typeof r.id === "string")
+    ].slice(0, SECURITY_AUDIT_LOG_MAX);
+    await blob.setJSON(SECURITY_AUDIT_LOG_KEY, updated);
+  } catch (err) {
+    console.error("\uBCF4\uC548 \uAC10\uC0AC \uB85C\uADF8 \uC800\uC7A5 \uC624\uB958:", String(err));
+  }
+  if (telegramReady()) {
+    const dedupeKey = `${host}_${path}_${ip}`;
+    const lastAlert = securityAlertCache.get(dedupeKey) || 0;
+    if (now - lastAlert >= 3e5) {
+      securityAlertCache.set(dedupeKey, now);
+      if (securityAlertCache.size > 1e3) securityAlertCache.clear();
+      const hashKey = (await sha256Hex(dedupeKey)).slice(0, 16);
+      await reportProblem(blob, `sec_intrusion_${hashKey}`, "\u{1F6A8} [\uBCF4\uC548 \uC704\uD611 \uAC10\uC9C0] \uBE44\uC778\uAC00 \uC811\uADFC \uCC28\uB2E8", {
+        facts: [
+          `\u{1F552} \uC2DC\uAC01: ${kstTime2}`,
+          `\u{1F4E1} \uC811\uC18D IP: ${ip}`,
+          `\u{1F310} \uACBD\uB85C: [${method}] ${path}`
+        ],
+        lines: [
+          "\u26A0\uFE0F <b>\uBE44\uC778\uAC00 \uC811\uADFC \uB610\uB294 \uC704\uD611\uC774 \uC2E4\uC2DC\uAC04 \uCC28\uB2E8\uB418\uC5C8\uC2B5\uB2C8\uB2E4.</b>",
+          `\u2022 \uBC1C\uC0DD \uC2DC\uAC01: <code>${kstTime2}</code>`,
+          `\u2022 \uC811\uC18D \uACBD\uB85C: <code>[${method}] ${clean(path)}</code>`,
+          `\u2022 \uD074\uB77C\uC774\uC5B8\uD2B8 IP: <code>${ip}</code>`,
+          `\u2022 \uCC28\uB2E8 \uC0AC\uC720: <b>${clean(reason)}</b>`,
+          ua ? `\u2022 \uBE0C\uB77C\uC6B0\uC800/UA: <code>${clean(ua.slice(0, 80))}</code>` : "",
+          "\u2022 \uC800\uC791\uAD8C\uC790: Stevenkyjin (All rights reserved)"
+        ].filter(Boolean),
+        hint: "\uC2DC\uC2A4\uD15C \uBCF4\uC548 \uADDC\uCE59(Security Guard)\uC5D0 \uC758\uD574 \uC989\uAC01 \uCC28\uB2E8\uB418\uC5C8\uC73C\uBA70 \uC2DC\uC2A4\uD15C\uC740 \uC548\uC804\uD569\uB2C8\uB2E4."
+      }, {
+        level: "warning",
+        remind: false
+      }).catch(() => {
+      });
+    }
+  }
+  return record;
+}
+var TELEGRAM_API, SETTINGS_KEY, ALERTS_KEY, ALERTS_GUARD_KEY, LINK_CODE_KEY, LINK_CODE_TTL_MS, LINK_CODE_DIGITS, LINK_HIT_KEY, REMIND_MS, REMIND_MAX_MS, ACTIONS_KEY, ACTIONS_GUARD_KEY, ACTIONS_KEEP_MS, ACTIONS_MAX, ACTION_MSGS_MAX, WEBHOOK_KEY, TELEGRAM_WEBHOOK_PATH, WEBHOOK_REFRESH_MS, BOT_COMMANDS, KO_COMMANDS, DOT, LEVEL_BADGE, scrub, HOLD, noticeKey, botToken, telegramReady, NO_PREVIEW, EVENTS_KEY, TG_EVENTS, EVENT_NAMES, VIEW_COMMANDS, MEMBER_CACHE_MS, memberCache, NOT_ALLOWED, securityAlertCache, SECURITY_AUDIT_LOG_KEY, SECURITY_AUDIT_LOG_MAX, reportSecurityIncident;
 var init_notify = __esm({
   "notify.ts"() {
     init_shared();
@@ -2112,6 +2177,10 @@ var init_notify = __esm({
         description: "YouTube \uCC44\uAE08 \uD574\uC81C (/unban UC...)"
       },
       {
+        command: "security",
+        description: "\uCD5C\uADFC \uBCF4\uC548 \uCC28\uB2E8 \uAE30\uB85D (/security, /audit)"
+      },
+      {
         command: "alerts",
         description: "\uC54C\uB9BC \uC885\uB958 \uCF1C\uACE0 \uB044\uAE30"
       },
@@ -2146,6 +2215,8 @@ var init_notify = __esm({
       \uC54C\uB9BC: "alerts",
       \uC9C4\uB2E8: "diag",
       \uCCB4\uD06C: "check",
+      \uBCF4\uC548: "security",
+      \uAC10\uC0AC: "security",
       \uBE0C\uB9AC\uD551: "briefing",
       \uBAA8\uB2DD: "briefing",
       \uB9AC\uD3EC\uD2B8: "briefing"
@@ -2215,6 +2286,9 @@ var init_notify = __esm({
     memberCache = /* @__PURE__ */ new Map();
     NOT_ALLOWED = "\uAD00\uB9AC\uC790\uB9CC \uC4F8 \uC218 \uC788\uC5B4\uC694. (\uADF8\uB8F9\uC774\uBA74 \uADF8\uB8F9 \uAD00\uB9AC\uC790, \uB610\uB294 TELEGRAM_ADMIN_IDS \uC5D0 \uB123\uC740 \uC0AC\uB78C)";
     securityAlertCache = /* @__PURE__ */ new Map();
+    SECURITY_AUDIT_LOG_KEY = "security_audit_logs";
+    SECURITY_AUDIT_LOG_MAX = 100;
+    reportSecurityIncident = recordSecurityIncident;
   }
 });
 

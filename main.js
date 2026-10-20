@@ -1354,6 +1354,7 @@ var init_core = __esm({
 // notify.ts
 var notify_exports = {};
 __export(notify_exports, {
+  SECURITY_AUDIT_LOG_KEY: () => SECURITY_AUDIT_LOG_KEY,
   TELEGRAM_WEBHOOK_PATH: () => TELEGRAM_WEBHOOK_PATH,
   TG_EVENTS: () => TG_EVENTS,
   actorFact: () => actorFact,
@@ -1365,16 +1366,20 @@ __export(notify_exports, {
   durationText: () => durationText,
   ensureWebhook: () => ensureWebhook,
   escapeHtml: () => escapeHtml,
+  extractClientIp: () => extractClientIp,
   handleTelegram: () => handleTelegram,
   handleTelegramWebhook: () => handleTelegramWebhook,
   heldKeyboard: () => heldKeyboard,
   heldRows: () => heldRows,
   kstClockNow: () => kstClockNow,
   kstDateNow: () => kstDateNow,
+  kstFullNow: () => kstFullNow,
   notifyEvent: () => notifyEvent,
   notifyTelegram: () => notifyTelegram,
   readAlerts: () => readAlerts,
+  readSecurityAuditLogs: () => readSecurityAuditLogs,
   readTelegramEvents: () => readTelegramEvents,
+  recordSecurityIncident: () => recordSecurityIncident,
   renderCard: () => renderCard,
   reportProblem: () => reportProblem,
   reportResolved: () => reportResolved,
@@ -1401,6 +1406,28 @@ function kstDateNow(ms = Date.now()) {
   const hh = String(d.getUTCHours()).padStart(2, "0");
   const mi = String(d.getUTCMinutes()).padStart(2, "0");
   return `${mm}.${dd} ${hh}:${mi} KST`;
+}
+function kstFullNow(ms = Date.now()) {
+  const d = new Date(ms + 9 * 36e5);
+  const yyyy = d.getUTCFullYear();
+  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(d.getUTCDate()).padStart(2, "0");
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mi = String(d.getUTCMinutes()).padStart(2, "0");
+  const ss = String(d.getUTCSeconds()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss} KST`;
+}
+function extractClientIp(req) {
+  const cf = (req.headers.get("cf-connecting-ip") || "").trim();
+  if (cf) return cf.slice(0, 64);
+  const xreal = (req.headers.get("x-real-ip") || "").trim();
+  if (xreal) return xreal.slice(0, 64);
+  const xff = (req.headers.get("x-forwarded-for") || "").trim();
+  if (xff) {
+    const first = xff.split(",")[0].trim().slice(0, 64);
+    if (first) return first;
+  }
+  return loginClient(req);
 }
 function clean(value) {
   if (value === null || value === void 0 || value === false) return "";
@@ -2501,6 +2528,7 @@ function helpReply() {
         "\u2022 `/stream` : \uB77C\uC774\uBE0C \uBC29\uC1A1 \uC2DC\uAC04 \uBC0F \uB9AC\uBC29 \uC548\uB0B4 \uC0C1\uD0DC",
         "\u2022 `/status` : \uC2DC\uC2A4\uD15C \uC2E4\uC2DC\uAC04 \uC0C1\uD0DC \uC694\uC57D",
         "\u2022 `/diag` : \uC11C\uBC84 6\uB300 \uD575\uC2EC \uAE30\uB2A5 \uC815\uBC00 \uC9C4\uB2E8 (`/check`, `/sever_maintance`)",
+        "\u2022 `/security` : \uCD5C\uADFC \uBCF4\uC548 \uCC28\uB2E8 \uBC0F \uCE68\uC785 \uAE30\uB85D \uC870\uD68C (`/audit`)",
         "",
         "\u{1F381} **\uD6C4\uC6D0 \uAD00\uB9AC**",
         "\u2022 `/pending` : \uCC98\uB9AC \uB300\uAE30 \uC911\uC778 \uD6C4\uC6D0\uC744 \uBC84\uD2BC\uACFC \uD568\uAED8 \uB2E4\uC2DC \uD638\uCD9C",
@@ -2701,39 +2729,76 @@ async function builtinButton(blob, action, verb, who) {
   }
   return void 0;
 }
-async function reportSecurityIncident(blob, url, req, reason) {
-  if (!telegramReady()) return;
-  const ip = loginClient(req);
-  const ch = url.searchParams.get("ch") || "";
-  const host = url.hostname;
-  const path = url.pathname;
-  const dedupeKey = `${host}_${ch}_${ip}`;
-  const now = Date.now();
-  const lastAlert = securityAlertCache.get(dedupeKey) || 0;
-  if (now - lastAlert < 3e5) return;
-  securityAlertCache.set(dedupeKey, now);
-  if (securityAlertCache.size > 1e3) securityAlertCache.clear();
-  const hashKey = (await sha256Hex(dedupeKey)).slice(0, 16);
-  await reportProblem(blob, `sec_intrusion_${hashKey}`, "\u{1F6A8} [\uBCF4\uC548 \uC704\uD611 \uAC10\uC9C0] \uBE44\uC778\uAC00 \uC811\uADFC \uCC28\uB2E8", {
-    facts: [
-      `\uD074\uB77C\uC774\uC5B8\uD2B8 IP: ${ip}`,
-      `\uC694\uCCAD \uCC44\uB110: ${ch || "(\uC5C6\uC74C)"}`,
-      `\uD638\uC2A4\uD2B8: ${host}`
-    ],
-    lines: [
-      "\u26A0\uFE0F <b>\uD5C8\uAC00\uB418\uC9C0 \uC54A\uC740 \uCC44\uB110 \uB610\uB294 \uBE44\uC778\uAC00 \uBCF5\uC81C\uBCF8\uC758 \uC811\uADFC\uC774 \uC2E4\uC2DC\uAC04 \uCC28\uB2E8\uB418\uC5C8\uC2B5\uB2C8\uB2E4.</b>",
-      `\u2022 \uC694\uCCAD \uACBD\uB85C: <code>${path}</code>`,
-      `\u2022 \uCC28\uB2E8 \uC0AC\uC720: ${clean(reason)}`,
-      "\u2022 \uC800\uC791\uAD8C\uC790: Stevenkyjin (All rights reserved)"
-    ],
-    hint: "\uC2DC\uC2A4\uD15C \uBCF4\uC548 \uADDC\uCE59(Channel Hard-Lock)\uC5D0 \uC758\uD574 \uC989\uAC01 \uCC28\uB2E8\uB418\uC5C8\uC73C\uBA70 \uC2DC\uC2A4\uD15C\uC740 \uC548\uC804\uD569\uB2C8\uB2E4."
-  }, {
-    level: "warning",
-    remind: false
-  }).catch(() => {
-  });
+async function readSecurityAuditLogs(blob) {
+  const list = await blob.getJSON(SECURITY_AUDIT_LOG_KEY).catch(() => null);
+  return Array.isArray(list) ? list : [];
 }
-var TELEGRAM_API, SETTINGS_KEY, ALERTS_KEY, ALERTS_GUARD_KEY, LINK_CODE_KEY, LINK_CODE_TTL_MS, LINK_CODE_DIGITS, LINK_HIT_KEY, REMIND_MS, REMIND_MAX_MS, ACTIONS_KEY, ACTIONS_GUARD_KEY, ACTIONS_KEEP_MS, ACTIONS_MAX, ACTION_MSGS_MAX, WEBHOOK_KEY, TELEGRAM_WEBHOOK_PATH, WEBHOOK_REFRESH_MS, BOT_COMMANDS, KO_COMMANDS, DOT, LEVEL_BADGE, scrub, HOLD, noticeKey, botToken, telegramReady, NO_PREVIEW, EVENTS_KEY, TG_EVENTS, EVENT_NAMES, VIEW_COMMANDS, MEMBER_CACHE_MS, memberCache, NOT_ALLOWED, securityAlertCache;
+async function recordSecurityIncident(blob, url, req, reason) {
+  const ip = extractClientIp(req);
+  const now = Date.now();
+  const kstTime2 = kstFullNow(now);
+  const isoTime = new Date(now).toISOString();
+  const method = req.method;
+  const path = url.pathname + (url.search || "");
+  const host = url.hostname;
+  const ch = url.searchParams.get("ch") || "";
+  const ua = (req.headers.get("user-agent") || "").slice(0, 150);
+  const id = `${now}_${Math.random().toString(36).slice(2, 8)}`;
+  const record = {
+    id,
+    timestamp: isoTime,
+    kstTime: kstTime2,
+    ip,
+    method,
+    path,
+    host,
+    reason,
+    userAgent: ua || void 0,
+    channel: ch || void 0
+  };
+  try {
+    const existing = await readSecurityAuditLogs(blob);
+    const updated = [
+      record,
+      ...existing.filter((r) => r && typeof r.id === "string")
+    ].slice(0, SECURITY_AUDIT_LOG_MAX);
+    await blob.setJSON(SECURITY_AUDIT_LOG_KEY, updated);
+  } catch (err) {
+    console.error("\uBCF4\uC548 \uAC10\uC0AC \uB85C\uADF8 \uC800\uC7A5 \uC624\uB958:", String(err));
+  }
+  if (telegramReady()) {
+    const dedupeKey = `${host}_${path}_${ip}`;
+    const lastAlert = securityAlertCache.get(dedupeKey) || 0;
+    if (now - lastAlert >= 3e5) {
+      securityAlertCache.set(dedupeKey, now);
+      if (securityAlertCache.size > 1e3) securityAlertCache.clear();
+      const hashKey = (await sha256Hex(dedupeKey)).slice(0, 16);
+      await reportProblem(blob, `sec_intrusion_${hashKey}`, "\u{1F6A8} [\uBCF4\uC548 \uC704\uD611 \uAC10\uC9C0] \uBE44\uC778\uAC00 \uC811\uADFC \uCC28\uB2E8", {
+        facts: [
+          `\u{1F552} \uC2DC\uAC01: ${kstTime2}`,
+          `\u{1F4E1} \uC811\uC18D IP: ${ip}`,
+          `\u{1F310} \uACBD\uB85C: [${method}] ${path}`
+        ],
+        lines: [
+          "\u26A0\uFE0F <b>\uBE44\uC778\uAC00 \uC811\uADFC \uB610\uB294 \uC704\uD611\uC774 \uC2E4\uC2DC\uAC04 \uCC28\uB2E8\uB418\uC5C8\uC2B5\uB2C8\uB2E4.</b>",
+          `\u2022 \uBC1C\uC0DD \uC2DC\uAC01: <code>${kstTime2}</code>`,
+          `\u2022 \uC811\uC18D \uACBD\uB85C: <code>[${method}] ${clean(path)}</code>`,
+          `\u2022 \uD074\uB77C\uC774\uC5B8\uD2B8 IP: <code>${ip}</code>`,
+          `\u2022 \uCC28\uB2E8 \uC0AC\uC720: <b>${clean(reason)}</b>`,
+          ua ? `\u2022 \uBE0C\uB77C\uC6B0\uC800/UA: <code>${clean(ua.slice(0, 80))}</code>` : "",
+          "\u2022 \uC800\uC791\uAD8C\uC790: Stevenkyjin (All rights reserved)"
+        ].filter(Boolean),
+        hint: "\uC2DC\uC2A4\uD15C \uBCF4\uC548 \uADDC\uCE59(Security Guard)\uC5D0 \uC758\uD574 \uC989\uAC01 \uCC28\uB2E8\uB418\uC5C8\uC73C\uBA70 \uC2DC\uC2A4\uD15C\uC740 \uC548\uC804\uD569\uB2C8\uB2E4."
+      }, {
+        level: "warning",
+        remind: false
+      }).catch(() => {
+      });
+    }
+  }
+  return record;
+}
+var TELEGRAM_API, SETTINGS_KEY, ALERTS_KEY, ALERTS_GUARD_KEY, LINK_CODE_KEY, LINK_CODE_TTL_MS, LINK_CODE_DIGITS, LINK_HIT_KEY, REMIND_MS, REMIND_MAX_MS, ACTIONS_KEY, ACTIONS_GUARD_KEY, ACTIONS_KEEP_MS, ACTIONS_MAX, ACTION_MSGS_MAX, WEBHOOK_KEY, TELEGRAM_WEBHOOK_PATH, WEBHOOK_REFRESH_MS, BOT_COMMANDS, KO_COMMANDS, DOT, LEVEL_BADGE, scrub, HOLD, noticeKey, botToken, telegramReady, NO_PREVIEW, EVENTS_KEY, TG_EVENTS, EVENT_NAMES, VIEW_COMMANDS, MEMBER_CACHE_MS, memberCache, NOT_ALLOWED, securityAlertCache, SECURITY_AUDIT_LOG_KEY, SECURITY_AUDIT_LOG_MAX, reportSecurityIncident;
 var init_notify = __esm({
   "notify.ts"() {
     init_shared();
@@ -2798,6 +2863,10 @@ var init_notify = __esm({
         description: "YouTube \uCC44\uAE08 \uD574\uC81C (/unban UC...)"
       },
       {
+        command: "security",
+        description: "\uCD5C\uADFC \uBCF4\uC548 \uCC28\uB2E8 \uAE30\uB85D (/security, /audit)"
+      },
+      {
         command: "alerts",
         description: "\uC54C\uB9BC \uC885\uB958 \uCF1C\uACE0 \uB044\uAE30"
       },
@@ -2832,6 +2901,8 @@ var init_notify = __esm({
       \uC54C\uB9BC: "alerts",
       \uC9C4\uB2E8: "diag",
       \uCCB4\uD06C: "check",
+      \uBCF4\uC548: "security",
+      \uAC10\uC0AC: "security",
       \uBE0C\uB9AC\uD551: "briefing",
       \uBAA8\uB2DD: "briefing",
       \uB9AC\uD3EC\uD2B8: "briefing"
@@ -2901,6 +2972,9 @@ var init_notify = __esm({
     memberCache = /* @__PURE__ */ new Map();
     NOT_ALLOWED = "\uAD00\uB9AC\uC790\uB9CC \uC4F8 \uC218 \uC788\uC5B4\uC694. (\uADF8\uB8F9\uC774\uBA74 \uADF8\uB8F9 \uAD00\uB9AC\uC790, \uB610\uB294 TELEGRAM_ADMIN_IDS \uC5D0 \uB123\uC740 \uC0AC\uB78C)";
     securityAlertCache = /* @__PURE__ */ new Map();
+    SECURITY_AUDIT_LOG_KEY = "security_audit_logs";
+    SECURITY_AUDIT_LOG_MAX = 100;
+    reportSecurityIncident = recordSecurityIncident;
   }
 });
 
@@ -8671,6 +8745,17 @@ var ADMIN_SIDE_HTML = `<aside class="side" id="adminSide">
   </section>
 
   <section class="card" data-tab="settings">
+    <div class="card-title">\u{1F6E1}\uFE0F \uCD5C\uADFC \uBCF4\uC548 \uCC28\uB2E8 \uAE30\uB85D <span class="card-hint" id="secLogsCount"></span>
+      <span class="head-btns">
+        <button class="icon-btn" id="secLogsRefreshBtn" type="button" aria-label="\uBCF4\uC548 \uAE30\uB85D \uC0C8\uB85C\uACE0\uCE68">${icon("refresh")}</button>
+      </span>
+    </div>
+    <p class="card-note" style="margin-top:0">\uBE44\uC778\uAC00 \uCC44\uB110 \uC694\uCCAD, \uBB34\uB2E8 \uBCF5\uC81C \uC2E4\uD589, \uBE44\uBC00\uD0A4 \uBD88\uC77C\uCE58 \uB4F1 \uC2E4\uC2DC\uAC04 \uCC28\uB2E8\uB41C \uB0B4\uC5ED(\uBC1C\uC0DD \uC2DC\uAC01, \uC694\uCCAD \uACBD\uB85C, \uC811\uC18D IP)\uC744 \uD45C\uC2DC\uD569\uB2C8\uB2E4.</p>
+    <div id="secLogsList" style="margin-top:8px;font-size:12px;display:flex;flex-direction:column;gap:6px"></div>
+    <p class="card-note" id="secLogsStatus"></p>
+  </section>
+
+  <section class="card" data-tab="settings">
     <p class="card-title">\uBC31\uC5C5</p>
     <p class="card-note" style="margin-top:0">\uC2A4\uD0DD\xB7\uAE30\uB85D\xB7\uACF5\uC9C0\xB7\uC124\uC815\xB7\uC5D1\uC140 \uC7A5\uBD80\uB97C \uD30C\uC77C \uD558\uB098\uB85C \uBC1B\uC544\uC694. Nightbot\xB7YouTube \uB85C\uADF8\uC778 \uC815\uBCF4\uB294 \uBE60\uC9C0\uB2C8, \uBCF5\uC6D0\uD55C \uB4A4 Nightbot\xB7YouTube\uB9CC \uB2E4\uC2DC \uC5F0\uACB0\uD558\uBA74 \uB3FC\uC694. \uCC44\uB110 key\uAC00 \uB4E4\uC5B4 \uC788\uC73C\uB2C8 \uD30C\uC77C\uC740 \uC548\uC804\uD558\uAC8C \uBCF4\uAD00\uD558\uC138\uC694.</p>
     <div class="btn-row">
@@ -8774,6 +8859,45 @@ async function telegramAction(action, btn, busyText, doneTitle, extra) {
 tgDetectBtn.onclick = () => telegramAction("detect", tgDetectBtn, "\uC5F0\uACB0 \uBC88\uD638\uB97C \uD655\uC778\uD558\uB294 \uC911\uC774\uC5D0\uC694", "\uD154\uB808\uADF8\uB7A8\uC744 \uC5F0\uACB0\uD588\uC5B4\uC694");
 tgTestBtn.onclick = () => telegramAction("test", tgTestBtn, "\uD14C\uC2A4\uD2B8 \uBA54\uC2DC\uC9C0\uB97C \uBCF4\uB0B4\uB294 \uC911\uC774\uC5D0\uC694", "\uD14C\uC2A4\uD2B8 \uBA54\uC2DC\uC9C0\uB97C \uBCF4\uB0C8\uC5B4\uC694");
 loadTelegram();
+
+async function loadSecurityLogs() {
+  const listEl = document.getElementById("secLogsList");
+  const countEl = document.getElementById("secLogsCount");
+  const statusEl = document.getElementById("secLogsStatus");
+  if (!listEl) return;
+  listEl.innerHTML = "<small style='color:var(--c-text-2)'>\uBD88\uB7EC\uC624\uB294 \uC911...</small>";
+  if (statusEl) statusEl.textContent = "";
+  try {
+    const res = await fetch("/admin/security-logs");
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    const logs = data.logs || [];
+    if (countEl) countEl.textContent = logs.length ? logs.length + "\uAC74" : "";
+    if (!logs.length) {
+      listEl.innerHTML = "<div style='color:var(--c-text-2);padding:6px 0'>\uAC10\uC9C0\uB41C \uBCF4\uC548 \uCC28\uB2E8 \uAE30\uB85D\uC774 \uC5C6\uC2B5\uB2C8\uB2E4. (\uC2DC\uC2A4\uD15C \uC815\uC0C1)</div>";
+      return;
+    }
+    listEl.innerHTML = logs.slice(0, 20).map(r => 
+      '<div style="padding:8px 10px;border-radius:8px;background:var(--c-field);border:1px solid var(--c-border);display:flex;flex-direction:column;gap:3px">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center">' +
+          '<span style="font-weight:700;color:var(--c-accent)">\u{1F552} ' + (r.kstTime || r.timestamp) + '</span>' +
+          '<code style="font-size:11px;background:rgba(255,255,255,0.08);padding:2px 6px;border-radius:4px">IP: ' + r.ip + '</code>' +
+        '</div>' +
+        '<div style="font-size:11px;word-break:break-all"><b>[' + r.method + ']</b> <code>' + r.path + '</code></div>' +
+        '<div style="font-size:11px;color:var(--c-text-2)">\uC0AC\uC720: ' + (r.reason || "\uBE44\uC778\uAC00 \uC811\uADFC \uCC28\uB2E8") + '</div>' +
+      '</div>'
+    ).join("");
+  } catch (err) {
+    listEl.innerHTML = "";
+    if (statusEl) statusEl.textContent = "\uBCF4\uC548 \uB85C\uADF8 \uC870\uD68C \uC2E4\uD328: " + err.message;
+  }
+}
+const secRefreshBtn = document.getElementById("secLogsRefreshBtn");
+if (secRefreshBtn) secRefreshBtn.onclick = loadSecurityLogs;
+document.querySelectorAll('[data-tab-btn="settings"]').forEach(btn => {
+  btn.addEventListener("click", () => setTimeout(loadSecurityLogs, 100));
+});
+loadSecurityLogs();
 `;
 var ADMIN_API_JS = `
 const apiListEl = document.getElementById("apiList");
@@ -17514,6 +17638,38 @@ function telegramCommands(blob, url) {
       case "diag":
       case "check":
         return await runFullDiagnostics(blob);
+      case "security":
+      case "audit": {
+        const logs = await readSecurityAuditLogs(blob);
+        if (!logs.length) {
+          return {
+            level: "resolved",
+            title: "\uCD5C\uADFC \uBCF4\uC548 \uCC28\uB2E8 \uAE30\uB85D\uC774 \uC5C6\uC5B4\uC694",
+            body: {
+              lines: [
+                "\uBAA8\uB4E0 \uBCF4\uC548 \uBC29\uC5B4\uC120(\uCC44\uB110 \uB77D, \uB3C4\uBA54\uC778 \uB77D, \uC2DC\uD06C\uB9BF \uAC00\uB4DC)\uC774 \uC548\uC804\uD558\uAC8C \uAC00\uB3D9 \uC911\uC785\uB2C8\uB2E4."
+              ],
+              hint: "\uBE44\uC778\uAC00 \uCC44\uB110 \uC811\uADFC, \uBB34\uB2E8 \uBCF5\uC81C \uC2E4\uD589, \uBE44\uBC00\uD0A4 \uBD88\uC77C\uCE58 \uC2DC \uC790\uB3D9\uC73C\uB85C \uC2E4\uC2DC\uAC04 \uAE30\uB85D\uB429\uB2C8\uB2E4."
+            }
+          };
+        }
+        const recent = logs.slice(0, 6);
+        return {
+          level: "warning",
+          title: "\uCD5C\uADFC \uBCF4\uC548 \uCC28\uB2E8 \uAE30\uB85D",
+          suffix: `\uCD1D ${logs.length}\uAC74 (\uCD5C\uADFC ${recent.length}\uAC74)`,
+          body: {
+            lines: [
+              ...recent.map((r) => `\u2022 <b>${r.kstTime}</b>
+  \u2514 IP: <code>${r.ip}</code>
+  \u2514 \uACBD\uB85C: <code>[${r.method}] ${r.path}</code>
+  \u2514 \uC0AC\uC720: ${r.reason}`),
+              logs.length > recent.length ? `\u2026\uC678 ${logs.length - recent.length}\uAC74 \uAE30\uB85D \uBCF4\uAD00 \uC911` : "",
+              "\uC790\uC138\uD55C \uC804\uCCB4 \uB0B4\uC5ED\uC740 \uAD00\uB9AC \uD654\uBA74 \uB610\uB294 /diag \uC5D0\uC11C \uD655\uC778 \uAC00\uB2A5\uD569\uB2C8\uB2E4."
+            ].filter(Boolean)
+          }
+        };
+      }
       case "briefing":
       case "morning":
       case "report":
@@ -18507,6 +18663,8 @@ async function main_default(req) {
   if (!isExempt) {
     const rateCheck = checkRateLimit(req);
     if (rateCheck.limited) {
+      reportSecurityIncident(blob, url, req, `\uACE0\uC18D \uD50C\uB7EC\uB529 \uAC10\uC9C0 (\uCD08\uB2F9 \uC694\uCCAD \uD55C\uB3C4 \uCD08\uACFC, \uCC28\uB2E8 \uB300\uAE30 ${rateCheck.retryAfter ?? 10}\uCD08)`).catch(() => {
+      });
       return applyGlobalSecurityHeaders(textResponse("\u23F3 \uC694\uCCAD\uC774 \uB108\uBB34 \uBE60\uB985\uB2C8\uB2E4. \uC7A0\uC2DC \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.", 429, {
         "retry-after": String(rateCheck.retryAfter ?? 10)
       }), url);
@@ -18655,6 +18813,10 @@ async function route(req, url, blob) {
       await recordDonation(blob, res.status, body).catch(() => {
       });
     }
+    if (res.status === 401 || res.status === 403) {
+      reportSecurityIncident(blob, url, req, "\uD6C4\uC6D0 \uC911\uACC4 API \uBE44\uBC00\uD0A4 \uBD88\uC77C\uCE58 (\uBE44\uC778\uAC00 \uC694\uCCAD \uCC28\uB2E8)").catch(() => {
+      });
+    }
     return res;
   }
   if (url.pathname === "/api/history") {
@@ -18716,6 +18878,10 @@ async function route(req, url, blob) {
   }
   if (url.pathname === "/admin/announcement-run-due") {
     const res = await handleAnnouncementRunDue(req, url, blob);
+    if (res.status === 401 || res.status === 403) {
+      reportSecurityIncident(blob, url, req, "\uD06C\uB860 \uC1A1\uCD9C API \uBE44\uBC00\uD0A4 \uBD88\uC77C\uCE58 (\uBE44\uC778\uAC00 \uC694\uCCAD \uCC28\uB2E8)").catch(() => {
+      });
+    }
     if (res.ok) await recordRunDue(blob).catch(() => {
     });
     if (res.ok || res.status >= 500) {
@@ -18738,6 +18904,7 @@ async function route(req, url, blob) {
     const autoReset = await blob.getJSON("auto_reset_channels").catch(() => ({})) || {};
     const alerts = await blob.getJSON("telegram_alerts").catch(() => ({})) || {};
     const monitorTokens = await blob.getJSON("monitor_tokens").catch(() => ({})) || {};
+    const securityLogs = await readSecurityAuditLogs(blob).catch(() => []);
     return jsonResponse({
       ok: true,
       diag,
@@ -18745,8 +18912,21 @@ async function route(req, url, blob) {
         activeChannels: channels,
         autoResetChannels: autoReset,
         monitorTokensCount: Object.keys(monitorTokens).length,
-        activeAlerts: Object.keys(alerts)
+        activeAlerts: Object.keys(alerts),
+        recentIncidents: securityLogs.slice(0, 10)
       }
+    });
+  }
+  if (url.pathname === "/admin/security-logs" || url.pathname === "/api/security-logs") {
+    const isAdmin = await getAuthenticatedAdminUser(req);
+    const cronKey = checkAnnouncementCronKey(req);
+    const stackKey = checkStackApiKey(req);
+    if (!isAdmin && !cronKey && !stackKey) return unauthorizedResponse();
+    const logs = await readSecurityAuditLogs(blob).catch(() => []);
+    return jsonResponse({
+      ok: true,
+      count: logs.length,
+      logs
     });
   }
   if (url.pathname === "/api/stream/check" || url.pathname === "/admin/stream-check") {
