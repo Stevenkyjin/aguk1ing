@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.16 Ver. 1.8.4
+// 2026.10.20 Ver. 1.9.1
 // core.ts — 모든 서버 파일이 같이 쓰는 기본 도구.
 //   관리자 인증 · API key · 응답 만들기 · 입력 검사 · 채널 key · 잠금(락)
 //

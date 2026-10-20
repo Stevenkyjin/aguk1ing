@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.16 Ver. 1.8.4
+// 2026.10.20 Ver. 1.9.1
 // cron.ts — 매일 06:00 KST 스택 초기화 (시간 기준, B)
 // Val Town Cron 스케줄은 지금 설정 그대로 두면 된다. (UTC 기준 0 21 * * * = KST 06:00)
 //

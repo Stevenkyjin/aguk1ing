@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.19 Ver. 1.9.0
+// 2026.10.20 Ver. 1.9.1
 // integrity.ts — 소스코드 무결성 검증 및 비인가 변조(Tampering) 방지 모듈.
 //
 // 1. 핵심 파일들의 SHA-256 해시를 주기적으로 대조하여 코드 변조를 감지한다.
@@ -215,7 +215,7 @@ export async function checkCodeIntegrity(blob: BlobStore): Promise<IntegrityRepo
       ],
       lines: [
         "⚠️ 승인되지 않은 소스코드 변경 또는 저작권 표시 훼손이 감지되었습니다.",
-        ...report.tampered.map((t) => `• <b>${t}</b>`),
+        ...report.tampered.map((t) => `• **${t}**`),
       ],
       hint: "Stevenkyjin 공식 저장소의 정품 코드로 즉시 복구해 주세요. 무단 수정 시 민형사상 법적 책임이 따릅니다.",
     }, { level: "critical" }).catch(() => {});

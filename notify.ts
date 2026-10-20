@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.16 Ver. 1.8.4
+// 2026.10.20 Ver. 1.9.1
 // notify.ts — 텔레그램 알림 · 알림 버튼 · /status.
 //
 //   알림 모양 (Ver. 0.4.0)
@@ -1677,8 +1677,8 @@ export async function recordSecurityIncident(
       const html = renderCard("warning", "🚨 [보안 위협 감지] 비인가 접근 차단", {
         facts: [`🕒 ${kstTime}`, `📡 ${ip}`, `[${method}] ${clean(path)}`],
         lines: [
-          "⚠️ <b>비인가 접근 또는 위협이 실시간 차단되었습니다.</b>",
-          `• 차단 사유: <b>${clean(reason)}</b>`,
+          "⚠️ **비인가 접근 또는 위협이 실시간 차단되었습니다.**",
+          `• 차단 사유: **${clean(reason)}**`,
           ua ? `• 브라우저/UA: ${clean(ua.slice(0, 80))}` : "",
           "• 상세 내역은 /admin 보안 감사 로그에서 확인하세요.",
         ].filter(Boolean),
