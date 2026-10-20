@@ -553,6 +553,9 @@ function broadcastDay(time = Date.now()) {
 function lastResetBoundary(now = Date.now()) {
   return Math.floor((now + BROADCAST_DAY_SHIFT_MS) / DAY_MS) * DAY_MS - BROADCAST_DAY_SHIFT_MS;
 }
+function isKst06Hour(time = Date.now()) {
+  return new Date(time + 9 * 36e5).getUTCHours() === 6;
+}
 function timingSafeEqualBytes(a, b) {
   let diff = a.length ^ b.length;
   const length = Math.max(a.length, b.length);
@@ -18239,8 +18242,20 @@ async function handleStackJsonApi(req, url, blob) {
   return await withStackGuard(blob, channel, async () => {
     if (isDailyReset) {
       const now = Date.now();
+      if (!isKst06Hour(now)) {
+        const kstH = new Date(now + 9 * 36e5).getUTCHours();
+        return jsonResponse({
+          ok: true,
+          action,
+          channel,
+          skipped: true,
+          stack: await readStack(blob, channel),
+          message: `\uD604\uC7AC \uC2DC\uAC01(${kstH}\uC2DC KST)\uC740 06\uC2DC\uAC00 \uC544\uB2C8\uBBC0\uB85C \uB9E4\uC77C 06\uC2DC \uCD08\uAE30\uD654\uB97C \uAC74\uB108\uB701\uB2C8\uB2E4.`
+        }, 200, queryKeyWarn);
+      }
+      const boundary = lastResetBoundary(now);
       const history = await readHistory(blob, channel);
-      const alreadyDone = history.some((e) => e.action === "\uCD08\uAE30\uD654" && e.source === "cron" && now - Date.parse(e.time) < DAILY_RESET_DEDUPE_MS);
+      const alreadyDone = history.some((e) => e.action === "\uCD08\uAE30\uD654" && e.source === "cron" && Date.parse(e.time) >= boundary - 5 * 6e4);
       if (alreadyDone) {
         return jsonResponse({
           ok: true,
@@ -18248,7 +18263,7 @@ async function handleStackJsonApi(req, url, blob) {
           channel,
           skipped: true,
           stack: await readStack(blob, channel),
-          message: "\uCD5C\uADFC 1\uC2DC\uAC04 \uC548\uC5D0 \uB9E4\uC77C \uCD08\uAE30\uD654\uB97C \uC774\uBBF8 \uC2E4\uD589\uD574\uC11C \uAC74\uB108\uB701\uB2C8\uB2E4."
+          message: "\uC624\uB298 \uBC29\uC1A1\uC77C\uC758 06\uC2DC \uC790\uB3D9 \uCD08\uAE30\uD654\uAC00 \uC774\uBBF8 \uC644\uB8CC\uB418\uC5B4 \uAC74\uB108\uB701\uB2C8\uB2E4."
         }, 200, queryKeyWarn);
       }
     }

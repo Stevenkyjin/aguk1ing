@@ -86,6 +86,9 @@ function sleep(ms) {
 function lastResetBoundary(now = Date.now()) {
   return Math.floor((now + BROADCAST_DAY_SHIFT_MS) / DAY_MS) * DAY_MS - BROADCAST_DAY_SHIFT_MS;
 }
+function isKst06Hour(time = Date.now()) {
+  return new Date(time + 9 * 36e5).getUTCHours() === 6;
+}
 function bytesToHex(buffer) {
   return Array.from(new Uint8Array(buffer)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -2104,6 +2107,11 @@ async function resetChannel(channel) {
   };
 }
 async function cron_default(_interval) {
+  if (!isKst06Hour()) {
+    const kstH = new Date(Date.now() + 9 * 36e5).getUTCHours();
+    console.log(`[cron] \uD604\uC7AC \uC2DC\uAC01(${kstH}\uC2DC KST)\uC740 \uC2A4\uD0DD \uC790\uB3D9 \uCD08\uAE30\uD654 \uC2DC\uAC01(06\uC2DC KST)\uC774 \uC544\uB2C8\uBBC0\uB85C \uC548\uC804\uD558\uAC8C \uAC74\uB108\uB701\uB2C8\uB2E4.`);
+    return;
+  }
   const blob = await getBlob().catch(() => null);
   if (!STACK_API_SECRET) {
     console.error("STACK_API_SECRET\uC774 \uC5C6\uC5B4 \uB9E4\uC77C \uCD08\uAE30\uD654\uB97C \uC2E4\uD589\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
