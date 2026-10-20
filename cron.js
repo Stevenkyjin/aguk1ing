@@ -163,6 +163,10 @@ function getValidatedChannel(raw) {
   if (!value || !isSafeChannelName(value)) return null;
   return normalizeChannel(value);
 }
+function maskSensitive(text) {
+  if (!text) return "";
+  return text.replace(/([?&](?:key|token|access_token|secret|password|auth|refresh_token)=)[^&\s)"']+/gi, "$1\u2022\u2022\u2022").replace(/(?:bot)?\d{8,11}:[A-Za-z0-9_-]{20,}/g, "bot\u2022\u2022\u2022").replace(/(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, "$1\u2022\u2022\u2022").replace(/(Basic\s+)[A-Za-z0-9+/=]+/gi, "$1\u2022\u2022\u2022").replace(/ghp_[A-Za-z0-9]{36}/g, "ghp_\u2022\u2022\u2022\u2022").replace(/github_pat_[A-Za-z0-9_]{82}/g, "github_pat_\u2022\u2022\u2022\u2022").replace(/pbkdf2\$\d+\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+/g, "pbkdf2$\u2022\u2022\u2022\u2022");
+}
 function isHolding(id) {
   return heldLocks.getStore()?.has(id) === true;
 }
@@ -241,7 +245,7 @@ async function withBlobMark(blob, key, task, options = {}) {
 function withBlobGuard(blob, key, task, options = {}) {
   return withLocalLock(key, () => withBlobMark(blob, key, task, options));
 }
-var DAY_MS, BROADCAST_DAY_SHIFT_MS, encoder, LOGOUT_USER, VERIFIED_CACHE_MS, LOGIN_WINDOW_MS, distributedBlockedClients, AUTH_FAIL_KEY, AUTH_FAIL_WINDOW_MS, env, REQUIRED_SECRETS, SEPARATE_SECRETS, AUTO_RESET_KEY, MAX_JSON_BODY_BYTES, heldLocks, localQueues, LockBusyError;
+var DAY_MS, BROADCAST_DAY_SHIFT_MS, encoder, LOGOUT_USER, VERIFIED_CACHE_MS, LOGIN_WINDOW_MS, distributedBlockedClients, AUTH_FAIL_KEY, AUTH_FAIL_WINDOW_MS, env, REQUIRED_SECRETS, SEPARATE_SECRETS, AUTO_RESET_KEY, MAX_JSON_BODY_BYTES, GLOBAL_SECURITY_HEADERS, BASE_HEADERS, heldLocks, localQueues, LockBusyError;
 var init_core = __esm({
   "core.ts"() {
     init_shared();
@@ -268,6 +272,17 @@ var init_core = __esm({
     ];
     AUTO_RESET_KEY = "auto_reset_channels";
     MAX_JSON_BODY_BYTES = 16 * 1024;
+    GLOBAL_SECURITY_HEADERS = {
+      "x-content-type-options": "nosniff",
+      "x-xss-protection": "1; mode=block",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "permissions-policy": "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()",
+      "x-protected-by": "Stevenkyjin-Proprietary-Armor"
+    };
+    BASE_HEADERS = {
+      "cache-control": "no-store",
+      ...GLOBAL_SECURITY_HEADERS
+    };
     heldLocks = new AsyncLocalStorage();
     localQueues = /* @__PURE__ */ new Map();
     LockBusyError = class extends Error {
@@ -287,9 +302,6 @@ function kstDateNow(ms = Date.now()) {
   const hh = String(d.getUTCHours()).padStart(2, "0");
   const mi = String(d.getUTCMinutes()).padStart(2, "0");
   return `${mm}.${dd} ${hh}:${mi} KST`;
-}
-function scrub(text) {
-  return text.replace(/([?&](?:key|token|access_token|secret)=)[^&\s)"']+/gi, "$1\u2022\u2022\u2022").replace(/bot\d+:[A-Za-z0-9_-]{20,}/g, "bot\u2022\u2022\u2022").replace(/(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, "$1\u2022\u2022\u2022");
 }
 function clean(value) {
   if (value === null || value === void 0 || value === false) return "";
@@ -880,7 +892,7 @@ function notifyTelegram(blob, title, detail = "", keyboard, opts = {}) {
     thread: opts.thread
   }));
 }
-var TELEGRAM_API, SETTINGS_KEY, ALERTS_KEY, ALERTS_GUARD_KEY, LINK_CODE_TTL_MS, REMIND_MS, REMIND_MAX_MS, ACTIONS_KEY, ACTIONS_GUARD_KEY, ACTIONS_KEEP_MS, ACTIONS_MAX, ACTION_MSGS_MAX, WEBHOOK_KEY, TELEGRAM_WEBHOOK_PATH, WEBHOOK_REFRESH_MS, BOT_COMMANDS, DOT, LEVEL_BADGE, HOLD, noticeKey, botToken, telegramReady, NO_PREVIEW, MEMBER_CACHE_MS;
+var TELEGRAM_API, SETTINGS_KEY, ALERTS_KEY, ALERTS_GUARD_KEY, LINK_CODE_TTL_MS, REMIND_MS, REMIND_MAX_MS, ACTIONS_KEY, ACTIONS_GUARD_KEY, ACTIONS_KEEP_MS, ACTIONS_MAX, ACTION_MSGS_MAX, WEBHOOK_KEY, TELEGRAM_WEBHOOK_PATH, WEBHOOK_REFRESH_MS, BOT_COMMANDS, DOT, LEVEL_BADGE, scrub, HOLD, noticeKey, botToken, telegramReady, NO_PREVIEW, MEMBER_CACHE_MS;
 var init_notify = __esm({
   "notify.ts"() {
     init_shared();
@@ -980,6 +992,7 @@ var init_notify = __esm({
       live: "LIVE",
       log: "\uAD00\uB9AC \uBCC0\uACBD"
     };
+    scrub = maskSensitive;
     HOLD = {
       text: "\uBCF4\uB958",
       verb: "hold"

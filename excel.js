@@ -430,6 +430,10 @@ function nightbotUserName(req) {
   const fromHeader = toNfc((params?.get("displayName") || params?.get("name") || "").trim());
   return fromHeader ? fromHeader.slice(0, 100) : null;
 }
+function maskSensitive(text) {
+  if (!text) return "";
+  return text.replace(/([?&](?:key|token|access_token|secret|password|auth|refresh_token)=)[^&\s)"']+/gi, "$1\u2022\u2022\u2022").replace(/(?:bot)?\d{8,11}:[A-Za-z0-9_-]{20,}/g, "bot\u2022\u2022\u2022").replace(/(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, "$1\u2022\u2022\u2022").replace(/(Basic\s+)[A-Za-z0-9+/=]+/gi, "$1\u2022\u2022\u2022").replace(/ghp_[A-Za-z0-9]{36}/g, "ghp_\u2022\u2022\u2022\u2022").replace(/github_pat_[A-Za-z0-9_]{82}/g, "github_pat_\u2022\u2022\u2022\u2022").replace(/pbkdf2\$\d+\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+/g, "pbkdf2$\u2022\u2022\u2022\u2022");
+}
 function jsonResponse(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
     status,
@@ -584,7 +588,7 @@ function setMaintenance(blob, scope, on, channel) {
     };
   });
 }
-var DAY_MS, BROADCAST_DAY_SHIFT_MS, encoder, LOGOUT_USER, PBKDF2_MIN_ITERATIONS, PBKDF2_MAX_ITERATIONS, VERIFIED_CACHE_MS, VERIFIED_CACHE_MAX, verifiedCache, LOGIN_WINDOW_MS, LOGIN_MAX_PER_CLIENT, LOGIN_GLOBAL_WINDOW_MS, LOGIN_MAX_GLOBAL, LOGIN_CLIENTS_MAX, loginFailures, distributedBlockedClients, loginGlobal, AUTH_FAIL_KEY, AUTH_FAIL_WINDOW_MS, AUTH_FAIL_FLUSH_MS, AUTH_FAIL_BURST_FLUSH_MS, AUTH_FAIL_BURST, authFailPending, authFailFlushedAt, authFailFlushing, env, checkExcelApiKey, CHANNEL_KEYS_KEY, MAX_JSON_BODY_BYTES, EDIT_LEVELS, TOGGLE_LEVELS, BASE_HEADERS, NO_FRAME_HEADERS, BASIC_AUTH_CHALLENGE, heldLocks, localQueues, LockBusyError, MAINTENANCE_KEY, MAINTENANCE_GUARD_KEY;
+var DAY_MS, BROADCAST_DAY_SHIFT_MS, encoder, LOGOUT_USER, PBKDF2_MIN_ITERATIONS, PBKDF2_MAX_ITERATIONS, VERIFIED_CACHE_MS, VERIFIED_CACHE_MAX, verifiedCache, LOGIN_WINDOW_MS, LOGIN_MAX_PER_CLIENT, LOGIN_GLOBAL_WINDOW_MS, LOGIN_MAX_GLOBAL, LOGIN_CLIENTS_MAX, loginFailures, distributedBlockedClients, loginGlobal, AUTH_FAIL_KEY, AUTH_FAIL_WINDOW_MS, AUTH_FAIL_FLUSH_MS, AUTH_FAIL_BURST_FLUSH_MS, AUTH_FAIL_BURST, authFailPending, authFailFlushedAt, authFailFlushing, env, checkExcelApiKey, CHANNEL_KEYS_KEY, MAX_JSON_BODY_BYTES, EDIT_LEVELS, TOGGLE_LEVELS, GLOBAL_SECURITY_HEADERS, BASE_HEADERS, NO_FRAME_HEADERS, BASIC_AUTH_CHALLENGE, heldLocks, localQueues, LockBusyError, MAINTENANCE_KEY, MAINTENANCE_GUARD_KEY;
 var init_core = __esm({
   "core.ts"() {
     init_shared();
@@ -632,10 +636,16 @@ var init_core = __esm({
       "moderator",
       "regular"
     ]);
+    GLOBAL_SECURITY_HEADERS = {
+      "x-content-type-options": "nosniff",
+      "x-xss-protection": "1; mode=block",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "permissions-policy": "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()",
+      "x-protected-by": "Stevenkyjin-Proprietary-Armor"
+    };
     BASE_HEADERS = {
       "cache-control": "no-store",
-      "x-content-type-options": "nosniff",
-      "referrer-policy": "no-referrer"
+      ...GLOBAL_SECURITY_HEADERS
     };
     NO_FRAME_HEADERS = {
       "x-frame-options": "DENY",
@@ -682,6 +692,7 @@ __export(notify_exports, {
   renderCard: () => renderCard,
   reportProblem: () => reportProblem,
   reportResolved: () => reportResolved,
+  reportSecurityIncident: () => reportSecurityIncident,
   resolveNotice: () => resolveNotice,
   scrub: () => scrub,
   sendAlert: () => sendAlert,
@@ -704,9 +715,6 @@ function kstDateNow(ms = Date.now()) {
   const hh = String(d.getUTCHours()).padStart(2, "0");
   const mi = String(d.getUTCMinutes()).padStart(2, "0");
   return `${mm}.${dd} ${hh}:${mi} KST`;
-}
-function scrub(text) {
-  return text.replace(/([?&](?:key|token|access_token|secret)=)[^&\s)"']+/gi, "$1\u2022\u2022\u2022").replace(/bot\d+:[A-Za-z0-9_-]{20,}/g, "bot\u2022\u2022\u2022").replace(/(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, "$1\u2022\u2022\u2022");
 }
 function clean(value) {
   if (value === null || value === void 0 || value === false) return "";
@@ -2007,7 +2015,39 @@ async function builtinButton(blob, action, verb, who) {
   }
   return void 0;
 }
-var TELEGRAM_API, SETTINGS_KEY, ALERTS_KEY, ALERTS_GUARD_KEY, LINK_CODE_KEY, LINK_CODE_TTL_MS, LINK_CODE_DIGITS, LINK_HIT_KEY, REMIND_MS, REMIND_MAX_MS, ACTIONS_KEY, ACTIONS_GUARD_KEY, ACTIONS_KEEP_MS, ACTIONS_MAX, ACTION_MSGS_MAX, WEBHOOK_KEY, TELEGRAM_WEBHOOK_PATH, WEBHOOK_REFRESH_MS, BOT_COMMANDS, KO_COMMANDS, DOT, LEVEL_BADGE, HOLD, noticeKey, botToken, telegramReady, NO_PREVIEW, EVENTS_KEY, TG_EVENTS, EVENT_NAMES, VIEW_COMMANDS, MEMBER_CACHE_MS, memberCache, NOT_ALLOWED;
+async function reportSecurityIncident(blob, url, req, reason) {
+  if (!telegramReady()) return;
+  const ip = loginClient(req);
+  const ch = url.searchParams.get("ch") || "";
+  const host = url.hostname;
+  const path = url.pathname;
+  const dedupeKey = `${host}_${ch}_${ip}`;
+  const now = Date.now();
+  const lastAlert = securityAlertCache.get(dedupeKey) || 0;
+  if (now - lastAlert < 3e5) return;
+  securityAlertCache.set(dedupeKey, now);
+  if (securityAlertCache.size > 1e3) securityAlertCache.clear();
+  const hashKey = (await sha256Hex(dedupeKey)).slice(0, 16);
+  await reportProblem(blob, `sec_intrusion_${hashKey}`, "\u{1F6A8} [\uBCF4\uC548 \uC704\uD611 \uAC10\uC9C0] \uBE44\uC778\uAC00 \uC811\uADFC \uCC28\uB2E8", {
+    facts: [
+      `\uD074\uB77C\uC774\uC5B8\uD2B8 IP: ${ip}`,
+      `\uC694\uCCAD \uCC44\uB110: ${ch || "(\uC5C6\uC74C)"}`,
+      `\uD638\uC2A4\uD2B8: ${host}`
+    ],
+    lines: [
+      "\u26A0\uFE0F <b>\uD5C8\uAC00\uB418\uC9C0 \uC54A\uC740 \uCC44\uB110 \uB610\uB294 \uBE44\uC778\uAC00 \uBCF5\uC81C\uBCF8\uC758 \uC811\uADFC\uC774 \uC2E4\uC2DC\uAC04 \uCC28\uB2E8\uB418\uC5C8\uC2B5\uB2C8\uB2E4.</b>",
+      `\u2022 \uC694\uCCAD \uACBD\uB85C: <code>${path}</code>`,
+      `\u2022 \uCC28\uB2E8 \uC0AC\uC720: ${clean(reason)}`,
+      "\u2022 \uC800\uC791\uAD8C\uC790: Stevenkyjin (All rights reserved)"
+    ],
+    hint: "\uC2DC\uC2A4\uD15C \uBCF4\uC548 \uADDC\uCE59(Channel Hard-Lock)\uC5D0 \uC758\uD574 \uC989\uAC01 \uCC28\uB2E8\uB418\uC5C8\uC73C\uBA70 \uC2DC\uC2A4\uD15C\uC740 \uC548\uC804\uD569\uB2C8\uB2E4."
+  }, {
+    level: "warning",
+    remind: false
+  }).catch(() => {
+  });
+}
+var TELEGRAM_API, SETTINGS_KEY, ALERTS_KEY, ALERTS_GUARD_KEY, LINK_CODE_KEY, LINK_CODE_TTL_MS, LINK_CODE_DIGITS, LINK_HIT_KEY, REMIND_MS, REMIND_MAX_MS, ACTIONS_KEY, ACTIONS_GUARD_KEY, ACTIONS_KEEP_MS, ACTIONS_MAX, ACTION_MSGS_MAX, WEBHOOK_KEY, TELEGRAM_WEBHOOK_PATH, WEBHOOK_REFRESH_MS, BOT_COMMANDS, KO_COMMANDS, DOT, LEVEL_BADGE, scrub, HOLD, noticeKey, botToken, telegramReady, NO_PREVIEW, EVENTS_KEY, TG_EVENTS, EVENT_NAMES, VIEW_COMMANDS, MEMBER_CACHE_MS, memberCache, NOT_ALLOWED, securityAlertCache;
 var init_notify = __esm({
   "notify.ts"() {
     init_shared();
@@ -2128,6 +2168,7 @@ var init_notify = __esm({
       live: "LIVE",
       log: "\uAD00\uB9AC \uBCC0\uACBD"
     };
+    scrub = maskSensitive;
     HOLD = {
       text: "\uBCF4\uB958",
       verb: "hold"
@@ -2173,6 +2214,7 @@ var init_notify = __esm({
     MEMBER_CACHE_MS = 5 * 6e4;
     memberCache = /* @__PURE__ */ new Map();
     NOT_ALLOWED = "\uAD00\uB9AC\uC790\uB9CC \uC4F8 \uC218 \uC788\uC5B4\uC694. (\uADF8\uB8F9\uC774\uBA74 \uADF8\uB8F9 \uAD00\uB9AC\uC790, \uB610\uB294 TELEGRAM_ADMIN_IDS \uC5D0 \uB123\uC740 \uC0AC\uB78C)";
+    securityAlertCache = /* @__PURE__ */ new Map();
   }
 });
 
