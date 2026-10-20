@@ -100,6 +100,8 @@ import {
   timingSafeEqualText,
   unauthorizedResponse,
   withBlobGuard,
+  loginClient,
+  maskSensitive,
 } from "./core.ts";
 
 const TELEGRAM_API = "https://api.telegram.org";
@@ -215,12 +217,7 @@ export type TgBody = { facts?: unknown[]; lines?: unknown[]; quote?: unknown; hi
 export type TgDetail = string | TgBody;
 
 // 오류 글에 섞여 들어올 수 있는 비밀값(주소의 key=·token=, 텔레그램 봇 토큰, Bearer 토큰)을 가린다.
-export function scrub(text: string): string {
-  return text
-    .replace(/([?&](?:key|token|access_token|secret)=)[^&\s)"']+/gi, "$1•••")
-    .replace(/bot\d+:[A-Za-z0-9_-]{20,}/g, "bot•••")
-    .replace(/(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, "$1•••");
-}
+export const scrub = maskSensitive;
 
 // 비밀값을 가리고, 오류 글 앞의 "Error: " 같은 개발용 머리말을 뺀다.
 function clean(value: unknown): string {
@@ -1548,4 +1545,46 @@ async function builtinButton(
     });
   }
   return undefined;
+}
+
+const securityAlertCache = new Map<string, number>();
+
+/**
+ * 비인가 도메인, 위조된 키, 타 채널 무단 접근 시 실시간으로 침입 시도를 차단하고
+ * 관리자 텔레그램으로 즉각 보안 경보를 전송합니다 (5분 쿨다운 중복 방지).
+ */
+export async function reportSecurityIncident(
+  blob: BlobStore,
+  url: URL,
+  req: Request,
+  reason: string,
+): Promise<void> {
+  if (!telegramReady()) return;
+  const ip = loginClient(req);
+  const ch = url.searchParams.get("ch") || "";
+  const host = url.hostname;
+  const path = url.pathname;
+
+  const dedupeKey = `${host}_${ch}_${ip}`;
+  const now = Date.now();
+  const lastAlert = securityAlertCache.get(dedupeKey) || 0;
+  if (now - lastAlert < 300_000) return; // 5분 이내 중복 알림 억제
+  securityAlertCache.set(dedupeKey, now);
+  if (securityAlertCache.size > 1000) securityAlertCache.clear();
+
+  const hashKey = (await sha256Hex(dedupeKey)).slice(0, 16);
+  await reportProblem(blob, `sec_intrusion_${hashKey}`, "🚨 [보안 위협 감지] 비인가 접근 차단", {
+    facts: [
+      `클라이언트 IP: ${ip}`,
+      `요청 채널: ${ch || "(없음)"}`,
+      `호스트: ${host}`,
+    ],
+    lines: [
+      "⚠️ <b>허가되지 않은 채널 또는 비인가 복제본의 접근이 실시간 차단되었습니다.</b>",
+      `• 요청 경로: <code>${path}</code>`,
+      `• 차단 사유: ${clean(reason)}`,
+      "• 저작권자: Stevenkyjin (All rights reserved)",
+    ],
+    hint: "시스템 보안 규칙(Channel Hard-Lock)에 의해 즉각 차단되었으며 시스템은 안전합니다.",
+  }, { level: "warning", remind: false }).catch(() => {});
 }

@@ -10,6 +10,11 @@ import {
   readAutoResetChannels,
   resetLoginLimits,
   sameOrigin,
+  applyGlobalSecurityHeaders,
+  checkRateLimit,
+  GLOBAL_SECURITY_HEADERS,
+  maskSensitive,
+  resetRateLimits,
 } from "./core.ts";
 import { PRIMARY_CHANNEL } from "./shared.ts";
 import { sanitizeBackup } from "./ops.ts";
@@ -264,3 +269,87 @@ Deno.test("sanitizeBackup: 민감 정보(채널키, 텔레그램 설정) 제거 
 });
 
 
+
+Deno.test("checkRateLimit: 10초 내 40회 초과 고속 플러딩(DDoS) 차단 및 리셋 검증", () => {
+  resetRateLimits();
+  try {
+    const makeReq = () => new Request("https://aguking.val.run/?ch=아구킹", {
+      headers: { "cf-connecting-ip": "203.0.113.195" },
+    });
+
+    // 1~40회까지는 정상 통과
+    for (let i = 0; i < 40; i++) {
+      const res = checkRateLimit(makeReq());
+      if (res.limited) throw new Error(`${i + 1}회차 요청에서 비정상적으로 차단되었습니다.`);
+    }
+
+    // 41회차에서 속도 제한 발동
+    const blocked = checkRateLimit(makeReq());
+    if (!blocked.limited) throw new Error("41회차 요청이 차단되지 않았습니다.");
+    if (typeof blocked.retryAfter !== "number" || blocked.retryAfter <= 0) {
+      throw new Error("retryAfter 값이 올바르게 반환되지 않았습니다.");
+    }
+
+    // 다른 IP는 정상 통과 가능해야 함
+    const otherReq = new Request("https://aguking.val.run/?ch=아구킹", {
+      headers: { "cf-connecting-ip": "203.0.113.196" },
+    });
+    if (checkRateLimit(otherReq).limited) {
+      throw new Error("다른 정상 IP가 함께 차단되었습니다.");
+    }
+
+    // 리셋 후 다시 허용
+    resetRateLimits();
+    if (checkRateLimit(makeReq()).limited) {
+      throw new Error("resetRateLimits 후에도 차단이 유지되었습니다.");
+    }
+  } finally {
+    resetRateLimits();
+  }
+});
+
+Deno.test("applyGlobalSecurityHeaders: 전역 웹 보안 헤더 및 HSTS 주입 검증", () => {
+  const baseRes = new Response("ok", { status: 200, headers: { "content-type": "text/plain" } });
+  const httpsUrl = new URL("https://aguking-stack.val.run/");
+  const secured = applyGlobalSecurityHeaders(baseRes, httpsUrl);
+
+  if (secured.headers.get("x-content-type-options") !== "nosniff") {
+    throw new Error("x-content-type-options 헤더 누락");
+  }
+  if (secured.headers.get("x-xss-protection") !== "1; mode=block") {
+    throw new Error("x-xss-protection 헤더 누락");
+  }
+  if (secured.headers.get("referrer-policy") !== "strict-origin-when-cross-origin") {
+    throw new Error("referrer-policy 헤더 누락");
+  }
+  if (secured.headers.get("x-protected-by") !== "Stevenkyjin-Proprietary-Armor") {
+    throw new Error("x-protected-by 저작권 방어 헤더 누락");
+  }
+  if (!secured.headers.get("strict-transport-security")?.includes("max-age=31536000")) {
+    throw new Error("HSTS (strict-transport-security) 헤더 누락");
+  }
+});
+
+Deno.test("maskSensitive: 토큰, 쿼리 시크릿, GitHub 토큰 및 비밀번호 해시 마스킹 검증", () => {
+  const sample = "Error at https://api.telegram.org/bot123456789:ABCdefGHIjklMNOpqrSTUvwxYZ123456789/send " +
+    "with ?key=super_secret_channel_key and token=ghp_123456789012345678901234567890123456 " +
+    "and hash=pbkdf2$600000$c2FsdHNhbHQ=$aGFzaGFzaA== and Bearer my_oauth_token_123";
+
+  const masked = maskSensitive(sample);
+
+  if (masked.includes("123456789:ABCdefGHI")) {
+    throw new Error("텔레그램 봇 토큰이 마스킹되지 않았습니다: " + masked);
+  }
+  if (masked.includes("super_secret_channel_key")) {
+    throw new Error("쿼리 key가 마스킹되지 않았습니다: " + masked);
+  }
+  if (masked.includes("ghp_1234567890")) {
+    throw new Error("GitHub 토큰이 마스킹되지 않았습니다: " + masked);
+  }
+  if (masked.includes("c2FsdHNhbHQ=")) {
+    throw new Error("PBKDF2 해시가 마스킹되지 않았습니다: " + masked);
+  }
+  if (masked.includes("my_oauth_token_123")) {
+    throw new Error("Bearer 토큰이 마스킹되지 않았습니다: " + masked);
+  }
+});

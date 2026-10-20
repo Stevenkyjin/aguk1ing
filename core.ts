@@ -285,6 +285,47 @@ export function resetLoginLimits(): void {
   loginGlobal = { since: 0, count: 0 };
   verifiedCache.clear();
 }
+// ── 공용 요청 속도 제한 (DDoS / 비정상 고속 요청 과부하 방어) ──────────────
+const rateLimitMap = new Map<string, { since: number; count: number; blockedUntil?: number }>();
+const RATE_WINDOW_MS = 10_000; // 10초
+const RATE_MAX_REQ = 40; // 10초 내 최대 40회 허용 (초당 4회 수준)
+const RATE_BLOCK_MS = 60_000; // 초과 시 1분간 일시 차단
+
+export function checkRateLimit(req: Request): { limited: boolean; retryAfter?: number } {
+  const ip = loginClient(req);
+  if (ip === "unknown") return { limited: false };
+  const now = Date.now();
+  const entry = rateLimitMap.get(ip);
+  if (entry) {
+    if (entry.blockedUntil && now < entry.blockedUntil) {
+      return { limited: true, retryAfter: Math.ceil((entry.blockedUntil - now) / 1000) };
+    }
+    if (now - entry.since < RATE_WINDOW_MS) {
+      entry.count++;
+      if (entry.count > RATE_MAX_REQ) {
+        entry.blockedUntil = now + RATE_BLOCK_MS;
+        return { limited: true, retryAfter: Math.ceil(RATE_BLOCK_MS / 1000) };
+      }
+    } else {
+      entry.since = now;
+      entry.count = 1;
+      entry.blockedUntil = undefined;
+    }
+  } else {
+    if (rateLimitMap.size > 2000) {
+      for (const [k, v] of rateLimitMap) {
+        if (now - v.since > RATE_WINDOW_MS * 2) rateLimitMap.delete(k);
+      }
+    }
+    rateLimitMap.set(ip, { since: now, count: 1 });
+  }
+  return { limited: false };
+}
+
+export function resetRateLimits(): void {
+  rateLimitMap.clear();
+}
+
 
 function decodeBasicAuth(
   req: Request,
@@ -758,11 +799,53 @@ export function nightbotUserName(req: Request): string | null {
 
 type ExtraHeaders = Record<string, string>;
 
-const BASE_HEADERS = {
-  "cache-control": "no-store",
+
+export const GLOBAL_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "x-content-type-options": "nosniff",
-  "referrer-policy": "no-referrer",
+  "x-xss-protection": "1; mode=block",
+  "referrer-policy": "strict-origin-when-cross-origin",
+  "permissions-policy": "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()",
+  "x-protected-by": "Stevenkyjin-Proprietary-Armor",
 };
+
+const BASE_HEADERS: Record<string, string> = {
+  "cache-control": "no-store",
+  ...GLOBAL_SECURITY_HEADERS,
+};
+
+export function applyGlobalSecurityHeaders(res: Response, url?: URL): Response {
+  const headers = new Headers(res.headers);
+  for (const [k, v] of Object.entries(GLOBAL_SECURITY_HEADERS)) {
+    if (!headers.has(k)) {
+      headers.set(k, v);
+    }
+  }
+  if (url?.protocol === "https:" && !headers.has("strict-transport-security")) {
+    headers.set("strict-transport-security", "max-age=31536000; includeSubDomains");
+  }
+  const body = (res.status === 204 || res.status === 205 || res.status === 304) ? null : res.body;
+  return new Response(body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers,
+  });
+}
+
+/**
+ * 오류 글, 리포트 및 로그에 섞여 들어올 수 있는 비밀값
+ * (주소의 key=·token=, 텔레그램 봇 토큰, Bearer/Basic 인증 헤더, GitHub 토큰, PBKDF2 해시)을 마스킹합니다.
+ */
+export function maskSensitive(text: string): string {
+  if (!text) return "";
+  return text
+    .replace(/([?&](?:key|token|access_token|secret|password|auth|refresh_token)=)[^&\s)"']+/gi, "$1•••")
+    .replace(/(?:bot)?\d{8,11}:[A-Za-z0-9_-]{20,}/g, "bot•••")
+    .replace(/(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, "$1•••")
+    .replace(/(Basic\s+)[A-Za-z0-9+/=]+/gi, "$1•••")
+    .replace(/ghp_[A-Za-z0-9]{36}/g, "ghp_••••")
+    .replace(/github_pat_[A-Za-z0-9_]{82}/g, "github_pat_••••")
+    .replace(/pbkdf2\$\d+\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+/g, "pbkdf2$••••");
+}
 
 // 관리 화면처럼 버튼으로 무언가를 바꾸는 HTML 에 붙인다. 다른 사이트가 iframe 으로 덮어 클릭을 유도(클릭재킹)하지 못하게.
 // 방송 화면(OBS 브라우저 소스)은 붙이지 않는다.

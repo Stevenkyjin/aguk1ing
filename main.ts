@@ -50,6 +50,9 @@ import {
   withMonitorPos,
 } from "./monitor_drag.ts";
 import {
+  applyGlobalSecurityHeaders,
+  checkRateLimit,
+  maskSensitive,
   AUTO_RESET_KEY,
   BASIC_AUTH_CHALLENGE,
   type BlobStore,
@@ -126,6 +129,7 @@ import {
   notifyEvent,
   reportProblem,
   reportResolved,
+  reportSecurityIncident,
   TELEGRAM_WEBHOOK_PATH,
 } from "./notify.ts";
 import { countRun, countWorker, handleApiUsage } from "./usage.ts";
@@ -969,19 +973,41 @@ export default async function (req: Request): Promise<Response> {
   // 불법 복제 및 타 채널 도용 방지 (Domain Lock, Secret Guard & Channel Lock)
   const authCheck = verifyDeploymentAuthorization(url, req);
   if (!authCheck.authorized) {
+    reportSecurityIncident(blob, url, req, authCheck.reason || "비인가 접근 차단").catch(() => {});
     const isNightbot = (url.pathname === "/" || !url.pathname.startsWith("/admin")) &&
       url.searchParams.has("ch") && !url.pathname.startsWith("/api/");
     if (isNightbot) {
-      return textResponse(`⛔ ${authCheck.reason}`);
+      return applyGlobalSecurityHeaders(textResponse(`⛔ ${authCheck.reason}`), url);
     }
-    return jsonResponse({
+    return applyGlobalSecurityHeaders(jsonResponse({
       ok: false,
       error: authCheck.reason,
       copyright: "Copyright (c) 2026 Stevenkyjin. All rights reserved.",
-    }, 403);
+    }, 403), url);
   }
+
+  // 모니터링/크론/시스템 경로가 아닌 공개 엔드포인트에 대한 고속 플러딩(DDoS) 방어
+  const isExempt = url.pathname === "/health" ||
+    url.pathname === "/ping" ||
+    url.pathname === "/sw.js" ||
+    url.pathname === TELEGRAM_WEBHOOK_PATH ||
+    url.pathname === "/admin/announcement-run-due";
+
+  if (!isExempt) {
+    const rateCheck = checkRateLimit(req);
+    if (rateCheck.limited) {
+      return applyGlobalSecurityHeaders(
+        textResponse("⏳ 요청이 너무 빠릅니다. 잠시 뒤 다시 시도해 주세요.", 429, {
+          "retry-after": String(rateCheck.retryAfter ?? 10),
+        }),
+        url,
+      );
+    }
+  }
+
   try {
-    return await route(req, url, blob);
+    const res = await route(req, url, blob);
+    return applyGlobalSecurityHeaders(res, url);
   } catch (err) {
     // 스택 잠금을 얻지 못해 실행하지 않은 경우 (core.ts LockBusyError, 1.3.0)
     // 아무것도 바뀌지 않았으므로 다시 하면 된다. Nightbot 명령은 채팅 안내, 그 밖에는 503.
@@ -991,16 +1017,23 @@ export default async function (req: Request): Promise<Response> {
         (url.pathname === "/" || !url.pathname.startsWith("/admin")) &&
         url.searchParams.has("ch") && !url.pathname.startsWith("/api/");
       if (isNightbot) {
-        return textResponse(
-          isNightbotTimer(req)
-            ? ""
-            : "⏳ 다른 처리와 겹쳤어요. 잠시 뒤 다시 해 주세요.",
+        return applyGlobalSecurityHeaders(
+          textResponse(
+            isNightbotTimer(req)
+              ? ""
+              : "⏳ 다른 처리와 겹쳤어요. 잠시 뒤 다시 해 주세요.",
+          ),
+          url,
         );
       }
-      return jsonResponse({ ok: false, retry: true, error: err.message }, 503, {
-        "retry-after": "5",
-      });
+      return applyGlobalSecurityHeaders(
+        jsonResponse({ ok: false, retry: true, error: err.message }, 503, {
+          "retry-after": "5",
+        }),
+        url,
+      );
     }
+    console.error("서버 내부 오류:", maskSensitive(String(err)));
     throw err;
   }
 }
