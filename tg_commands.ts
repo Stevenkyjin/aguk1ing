@@ -213,7 +213,7 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
           ],
           lines: [
             "⚠️ 승인되지 않은 소스코드 변경 또는 저작권 표시 훼손이 감지되었습니다.",
-            "• <b>core.ts (저작권 헤더 위변조 모의 테스트)</b>",
+            "• **core.ts (저작권 헤더 위변조 모의 테스트)**",
           ],
           hint: "본 알림은 Stevenkyjin 무결성 감시 엔진의 정상 동작 확인용 테스트입니다. 잠시 후 자동으로 복구 알림이 전송됩니다.",
         }, { level: "critical" });
