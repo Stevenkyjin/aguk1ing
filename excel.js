@@ -1835,8 +1835,7 @@ function helpReply() {
     title: "\uBA85\uB839\uC5B4 \uC548\uB0B4 \uAC00\uC774\uB4DC",
     body: {
       lines: [
-        // GAP 은 폭 0 공백(​) 한 줄. 빈 문자열("")은 renderCard 가 걸러내서 간격이 안 생긴다.
-        "\u200B",
+        // 섹션 사이 간격은 폭 0 공백(​) 한 줄. 빈 문자열("")은 renderCard 가 걸러낸다.
         "\u{1F4CA} **\uD604\uD669 \uC870\uD68C**",
         "\u2022 `/today` : \uC624\uB298 \uD6C4\uC6D0\xB7\uC2A4\uD0DD\xB7\uC5D1\uC140\xB7\uBC29\uC1A1 \uC804\uCCB4 \uC694\uC57D",
         "\u2022 `/stack` : \uD604\uC7AC \uCC44\uB110 \uC2A4\uD0DD \uD604\uD669",
@@ -1864,7 +1863,6 @@ function helpReply() {
         "\u200B",
         "\u{1F514} **\uC54C\uB9BC \uC124\uC815**",
         "\u2022 `/alerts` : \uBC29\uC1A1 \uC2DC\uC791/\uC885\uB8CC \uBC0F \uAD00\uB9AC \uBCC0\uACBD \uC54C\uB9BC \uCF1C\uAE30/\uB044\uAE30",
-        "\u200B",
         "\u{1F4A1} `/stack`, `/excel`, `/stackoff` \uB4F1 \uB4A4\uC5D0 \uCC44\uB110\uBA85\uC744 \uBD99\uC774\uBA74 \uD574\uB2F9 \uCC44\uB110 \uB300\uC0C1\uC73C\uB85C \uB3D9\uC791\uD569\uB2C8\uB2E4.",
         "\u{1F4A1} \uD55C\uAE00 \uB2E8\uB3C5 \uC785\uB825\uC73C\uB85C\uB3C4 \uC989\uC2DC \uC2E4\uD589\uB429\uB2C8\uB2E4: `\uC624\uB298` \xB7 `\uC2A4\uD0DD` \xB7 `\uC5D1\uC140` \xB7 `\uBC29\uC1A1` \xB7 `\uB300\uAE30` \xB7 `\uC810\uAC80` \xB7 `\uC0C1\uD0DC` \xB7 `\uC9C4\uB2E8` \xB7 `\uCCB4\uD06C`",
         "\u200B",
