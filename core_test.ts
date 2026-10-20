@@ -4,6 +4,7 @@ import {
   broadcastDay,
   getAuthenticatedAdminUser,
   lastResetBoundary,
+  isKst06Hour,
   loginClient,
   NO_FRAME_HEADERS,
   readAuthFailures,
@@ -352,4 +353,28 @@ Deno.test("maskSensitive: 토큰, 쿼리 시크릿, GitHub 토큰 및 비밀번�
   if (masked.includes("my_oauth_token_123")) {
     throw new Error("Bearer 토큰이 마스킹되지 않았습니다: " + masked);
   }
+});
+
+Deno.test("isKst06Hour: 한국 시각 기준 06시대(06:00~06:59)만 정확히 true 반환 검증", () => {
+  // 06:00:00 KST = UTC 21:00:00
+  const kst0600 = Date.parse("2026-10-20T21:00:00.000Z");
+  // 06:30:00 KST = UTC 21:30:00
+  const kst0630 = Date.parse("2026-10-20T21:30:00.000Z");
+  // 06:59:59 KST = UTC 21:59:59
+  const kst0659 = Date.parse("2026-10-20T21:59:59.000Z");
+
+  if (!isKst06Hour(kst0600)) throw new Error("06:00:00 KST가 false로 판정됨");
+  if (!isKst06Hour(kst0630)) throw new Error("06:30:00 KST가 false로 판정됨");
+  if (!isKst06Hour(kst0659)) throw new Error("06:59:59 KST가 false로 판정됨");
+
+  // 다른 시간대는 모두 false
+  const kst0559 = Date.parse("2026-10-20T20:59:59.000Z"); // 05:59 KST
+  const kst0700 = Date.parse("2026-10-20T22:00:00.000Z"); // 07:00 KST
+  const kst1200 = Date.parse("2026-10-20T03:00:00.000Z"); // 12:00 KST
+  const kst0000 = Date.parse("2026-10-20T15:00:00.000Z"); // 00:00 KST
+
+  if (isKst06Hour(kst0559)) throw new Error("05:59:59 KST가 true로 판정됨");
+  if (isKst06Hour(kst0700)) throw new Error("07:00:00 KST가 true로 판정됨");
+  if (isKst06Hour(kst1200)) throw new Error("12:00:00 KST가 true로 판정됨");
+  if (isKst06Hour(kst0000)) throw new Error("00:00:00 KST가 true로 판정됨");
 });

@@ -19,7 +19,7 @@
 //   (blob "auto_reset_channels". 한 번도 설정하지 않았으면 기본 채널만)
 // - 초기화에 실패하면 텔레그램으로 알리고(notify.ts), 끝나면 상태 점검(ops.ts checkHealth)도 한 번 한다.
 
-import { readAutoResetChannels } from "./core.ts";
+import { isKst06Hour, readAutoResetChannels } from "./core.ts";
 import { reportProblem, reportResolved } from "./notify.ts";
 import { checkHealth, dailyResetTitle } from "./ops.ts";
 
@@ -96,6 +96,13 @@ async function resetChannel(channel: string): Promise<{ ok: boolean; detail: str
 }
 
 export default async function (_interval: Interval) {
+  // 매일 06:00 KST 시간대가 아니면 즉시 건너뜀 (Val Town 크론이 매시간 또는 잘못 트리거되어도 오작동 방지)
+  if (!isKst06Hour()) {
+    const kstH = new Date(Date.now() + 9 * 3_600_000).getUTCHours();
+    console.log(`[cron] 현재 시각(${kstH}시 KST)은 스택 자동 초기화 시각(06시 KST)이 아니므로 안전하게 건너뜁니다.`);
+    return;
+  }
+
   const blob = await getBlob().catch(() => null);
   if (!STACK_API_SECRET) {
     console.error("STACK_API_SECRET이 없어 매일 초기화를 실행할 수 없습니다.");

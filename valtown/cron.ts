@@ -24,6 +24,13 @@ if (!_0xcron_chk()) {
 import { load } from "./app.ts";
 
 export default async function (interval: Interval) {
+  // 로더 단계에서 1차로 KST 06시 여부를 판별하여, 크론 스케줄이 시간마다 돌아도 조기 초기화 및 불필요한 번들 다운로드 차단
+  const kstHour = new Date(Date.now() + 9 * 3_600_000).getUTCHours();
+  if (kstHour !== 6) {
+    console.log(`[loader/cron] 현재 시각(${kstHour}시 KST)은 06시 초기화 시각이 아니므로 건너뜁니다.`);
+    return;
+  }
+
   const mod = await load("cron.js");
   return (mod.default as (interval: Interval) => Promise<unknown>)(interval);
 }

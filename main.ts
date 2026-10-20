@@ -69,6 +69,8 @@ import {
   getValidatedChannel,
   htmlResponse,
   isLockMark,
+  isKst06Hour,
+  lastResetBoundary,
   isLogoutCredential,
   isNightbotTimer,
   jsonResponse,
@@ -577,11 +579,31 @@ async function handleStackJsonApi(
   return await withStackGuard(blob, channel, async () => {
     if (isDailyReset) {
       const now = Date.now();
+
+      // 1. 현재 시각이 KST 06시대(06:00:00 ~ 06:59:59)가 아니면 거부 (비인가 시간대 자동 초기화 차단)
+      if (!isKst06Hour(now)) {
+        const kstH = new Date(now + 9 * 3_600_000).getUTCHours();
+        return jsonResponse(
+          {
+            ok: true,
+            action,
+            channel,
+            skipped: true,
+            stack: await readStack(blob, channel),
+            message: `현재 시각(${kstH}시 KST)은 06시가 아니므로 매일 06시 초기화를 건너뜁니다.`,
+          },
+          200,
+          queryKeyWarn,
+        );
+      }
+
+      // 2. 오늘 방송일(lastResetBoundary 기준)에 이미 초기화되었는지 검사 (하루 단 1회 보장)
+      const boundary = lastResetBoundary(now);
       const history = await readHistory(blob, channel);
       const alreadyDone = history.some((e) =>
         e.action === "초기화" &&
         e.source === "cron" &&
-        now - Date.parse(e.time) < DAILY_RESET_DEDUPE_MS
+        Date.parse(e.time) >= boundary - 5 * 60_000
       );
       if (alreadyDone) {
         return jsonResponse(
@@ -591,7 +613,7 @@ async function handleStackJsonApi(
             channel,
             skipped: true,
             stack: await readStack(blob, channel),
-            message: "최근 1시간 안에 매일 초기화를 이미 실행해서 건너뜁니다.",
+            message: "오늘 방송일의 06시 자동 초기화가 이미 완료되어 건너뜁니다.",
           },
           200,
           queryKeyWarn,
