@@ -1576,7 +1576,15 @@ async function builtinButton(
   return undefined;
 }
 
-const securityAlertCache = new Map<string, number>();
+const securityAlertCache = new Map<string, number>(); // IP → 마지막 경보 시각(ms)
+// 전체 경보 폭주 방지 (여러 IP 분산 공격이 관리자 텔레그램을 도배하지 못하게)
+let secAlertWindowStart = 0;
+let secAlertBurst = 0;
+let secAlertLastAt = 0;
+const SEC_PER_IP_MS = 300_000; // 같은 IP 는 5분에 한 번만
+const SEC_WINDOW_MS = 300_000; // 전체 상한 집계 창(5분)
+const SEC_MAX_PER_WINDOW = 6; // 5분 내 최대 6건
+const SEC_MIN_GAP_MS = 15_000; // 연속 경보 최소 간격 15초
 
 export const SECURITY_AUDIT_LOG_KEY = "security_audit_logs";
 const SECURITY_AUDIT_LOG_MAX = 100;
@@ -1647,31 +1655,36 @@ export async function recordSecurityIncident(
   }
 
   // 2. 실시간 텔레그램 관리자 보안 경보 발송
+  //    - 중복 억제 키는 IP 만 쓴다. (경로/채널을 넣으면 ?ch= 를 바꿔 쿨다운을 우회할 수 있다)
+  //    - 여러 IP 분산 공격에도 도배되지 않게 전체 상한(창당 건수·최소 간격)을 둔다.
+  //    - 영구 저장(reportProblem)이 아니라 1회성 전송(deliver)으로 보낸다. (고유키 누적으로 ALERTS blob 이 커지지 않게)
+  //    상세 내역은 위 감사 로그(최대 100건)에 남으므로 경보는 가볍게 보낸다.
   if (telegramReady()) {
-    const dedupeKey = `${host}_${path}_${ip}`;
-    const lastAlert = securityAlertCache.get(dedupeKey) || 0;
-    if (now - lastAlert >= 300_000) { // 5분 이내 동일 경로/IP 중복 알림 억제
-      securityAlertCache.set(dedupeKey, now);
+    const lastForIp = securityAlertCache.get(ip) || 0;
+    if (now - secAlertWindowStart > SEC_WINDOW_MS) {
+      secAlertWindowStart = now;
+      secAlertBurst = 0;
+    }
+    const allow = now - lastForIp >= SEC_PER_IP_MS &&
+      secAlertBurst < SEC_MAX_PER_WINDOW &&
+      now - secAlertLastAt >= SEC_MIN_GAP_MS;
+    if (allow) {
+      securityAlertCache.set(ip, now);
       if (securityAlertCache.size > 1000) securityAlertCache.clear();
+      secAlertBurst++;
+      secAlertLastAt = now;
 
-      const hashKey = (await sha256Hex(dedupeKey)).slice(0, 16);
-      await reportProblem(blob, `sec_intrusion_${hashKey}`, "🚨 [보안 위협 감지] 비인가 접근 차단", {
-        facts: [
-          `🕒 시각: ${kstTime}`,
-          `📡 접속 IP: ${ip}`,
-          `🌐 경로: [${method}] ${path}`,
-        ],
+      const html = renderCard("warning", "🚨 [보안 위협 감지] 비인가 접근 차단", {
+        facts: [`🕒 ${kstTime}`, `📡 ${ip}`, `[${method}] ${clean(path)}`],
         lines: [
           "⚠️ <b>비인가 접근 또는 위협이 실시간 차단되었습니다.</b>",
-          `• 발생 시각: <code>${kstTime}</code>`,
-          `• 접속 경로: <code>[${method}] ${clean(path)}</code>`,
-          `• 클라이언트 IP: <code>${ip}</code>`,
           `• 차단 사유: <b>${clean(reason)}</b>`,
-          ua ? `• 브라우저/UA: <code>${clean(ua.slice(0, 80))}</code>` : "",
-          "• 저작권자: Stevenkyjin (All rights reserved)",
+          ua ? `• 브라우저/UA: ${clean(ua.slice(0, 80))}` : "",
+          "• 상세 내역은 /admin 보안 감사 로그에서 확인하세요.",
         ].filter(Boolean),
         hint: "시스템 보안 규칙(Security Guard)에 의해 즉각 차단되었으며 시스템은 안전합니다.",
-      }, { level: "warning", remind: false }).catch(() => {});
+      });
+      await deliver(blob, html).catch(() => {});
     }
   }
 
