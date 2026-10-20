@@ -2099,8 +2099,8 @@ async function recordSecurityIncident(blob, url, req, reason) {
           `[${method}] ${clean(path)}`
         ],
         lines: [
-          "\u26A0\uFE0F <b>\uBE44\uC778\uAC00 \uC811\uADFC \uB610\uB294 \uC704\uD611\uC774 \uC2E4\uC2DC\uAC04 \uCC28\uB2E8\uB418\uC5C8\uC2B5\uB2C8\uB2E4.</b>",
-          `\u2022 \uCC28\uB2E8 \uC0AC\uC720: <b>${clean(reason)}</b>`,
+          "\u26A0\uFE0F **\uBE44\uC778\uAC00 \uC811\uADFC \uB610\uB294 \uC704\uD611\uC774 \uC2E4\uC2DC\uAC04 \uCC28\uB2E8\uB418\uC5C8\uC2B5\uB2C8\uB2E4.**",
+          `\u2022 \uCC28\uB2E8 \uC0AC\uC720: **${clean(reason)}**`,
           ua ? `\u2022 \uBE0C\uB77C\uC6B0\uC800/UA: ${clean(ua.slice(0, 80))}` : "",
           "\u2022 \uC0C1\uC138 \uB0B4\uC5ED\uC740 /admin \uBCF4\uC548 \uAC10\uC0AC \uB85C\uADF8\uC5D0\uC11C \uD655\uC778\uD558\uC138\uC694."
         ].filter(Boolean),

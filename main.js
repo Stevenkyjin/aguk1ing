@@ -2800,8 +2800,8 @@ async function recordSecurityIncident(blob, url, req, reason) {
           `[${method}] ${clean(path)}`
         ],
         lines: [
-          "\u26A0\uFE0F <b>\uBE44\uC778\uAC00 \uC811\uADFC \uB610\uB294 \uC704\uD611\uC774 \uC2E4\uC2DC\uAC04 \uCC28\uB2E8\uB418\uC5C8\uC2B5\uB2C8\uB2E4.</b>",
-          `\u2022 \uCC28\uB2E8 \uC0AC\uC720: <b>${clean(reason)}</b>`,
+          "\u26A0\uFE0F **\uBE44\uC778\uAC00 \uC811\uADFC \uB610\uB294 \uC704\uD611\uC774 \uC2E4\uC2DC\uAC04 \uCC28\uB2E8\uB418\uC5C8\uC2B5\uB2C8\uB2E4.**",
+          `\u2022 \uCC28\uB2E8 \uC0AC\uC720: **${clean(reason)}**`,
           ua ? `\u2022 \uBE0C\uB77C\uC6B0\uC800/UA: ${clean(ua.slice(0, 80))}` : "",
           "\u2022 \uC0C1\uC138 \uB0B4\uC5ED\uC740 /admin \uBCF4\uC548 \uAC10\uC0AC \uB85C\uADF8\uC5D0\uC11C \uD655\uC778\uD558\uC138\uC694."
         ].filter(Boolean),
@@ -13195,7 +13195,7 @@ async function checkCodeIntegrity(blob) {
       ],
       lines: [
         "\u26A0\uFE0F \uC2B9\uC778\uB418\uC9C0 \uC54A\uC740 \uC18C\uC2A4\uCF54\uB4DC \uBCC0\uACBD \uB610\uB294 \uC800\uC791\uAD8C \uD45C\uC2DC \uD6FC\uC190\uC774 \uAC10\uC9C0\uB418\uC5C8\uC2B5\uB2C8\uB2E4.",
-        ...report.tampered.map((t) => `\u2022 <b>${t}</b>`)
+        ...report.tampered.map((t) => `\u2022 **${t}**`)
       ],
       hint: "Stevenkyjin \uACF5\uC2DD \uC800\uC7A5\uC18C\uC758 \uC815\uD488 \uCF54\uB4DC\uB85C \uC989\uC2DC \uBCF5\uAD6C\uD574 \uC8FC\uC138\uC694. \uBB34\uB2E8 \uC218\uC815 \uC2DC \uBBFC\uD615\uC0AC\uC0C1 \uBC95\uC801 \uCC45\uC784\uC774 \uB530\uB985\uB2C8\uB2E4."
     }, {
@@ -17682,9 +17682,9 @@ function telegramCommands(blob, url) {
           suffix: `\uCD1D ${logs.length}\uAC74 (\uCD5C\uADFC ${recent.length}\uAC74)`,
           body: {
             lines: [
-              ...recent.map((r) => `\u2022 <b>${r.kstTime}</b>
-  \u2514 IP: <code>${r.ip}</code>
-  \u2514 \uACBD\uB85C: <code>[${r.method}] ${r.path}</code>
+              ...recent.map((r) => `\u2022 **${r.kstTime}**
+  \u2514 IP: \`${r.ip}\`
+  \u2514 \uACBD\uB85C: \`[${r.method}] ${r.path.replace(/`/g, "'")}\`
   \u2514 \uC0AC\uC720: ${r.reason}`),
               logs.length > recent.length ? `\u2026\uC678 ${logs.length - recent.length}\uAC74 \uAE30\uB85D \uBCF4\uAD00 \uC911` : "",
               "\uC790\uC138\uD55C \uC804\uCCB4 \uB0B4\uC5ED\uC740 \uAD00\uB9AC \uD654\uBA74 \uB610\uB294 /diag \uC5D0\uC11C \uD655\uC778 \uAC00\uB2A5\uD569\uB2C8\uB2E4."
@@ -18810,7 +18810,7 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "1.9.0",
+        version: "1.9.1",
         latencyMs: Date.now() - start,
         timestamp: kstIso
       });

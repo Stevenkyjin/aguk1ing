@@ -1485,7 +1485,7 @@ async function checkCodeIntegrity(blob) {
       ],
       lines: [
         "\u26A0\uFE0F \uC2B9\uC778\uB418\uC9C0 \uC54A\uC740 \uC18C\uC2A4\uCF54\uB4DC \uBCC0\uACBD \uB610\uB294 \uC800\uC791\uAD8C \uD45C\uC2DC \uD6FC\uC190\uC774 \uAC10\uC9C0\uB418\uC5C8\uC2B5\uB2C8\uB2E4.",
-        ...report.tampered.map((t) => `\u2022 <b>${t}</b>`)
+        ...report.tampered.map((t) => `\u2022 **${t}**`)
       ],
       hint: "Stevenkyjin \uACF5\uC2DD \uC800\uC7A5\uC18C\uC758 \uC815\uD488 \uCF54\uB4DC\uB85C \uC989\uC2DC \uBCF5\uAD6C\uD574 \uC8FC\uC138\uC694. \uBB34\uB2E8 \uC218\uC815 \uC2DC \uBBFC\uD615\uC0AC\uC0C1 \uBC95\uC801 \uCC45\uC784\uC774 \uB530\uB985\uB2C8\uB2E4."
     }, {
