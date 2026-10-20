@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.16 Ver. 1.8.4
+// 2026.10.20 Ver. 1.9.1
 // tg_commands.ts — 텔레그램 봇 명령 (알림을 받는 대화에서만. 판별·답장은 notify.ts, 여기는 내용만 만든다)
 //   보기   : /today 오늘 요약 · /stack [채널] · /excel [채널] · /stream
 //   후원   : /pending  처리 기다리는 후원(선택 대기 · 멈춘/실패한 후원)을 버튼과 함께 다시 보낸다 (소리 없이)
@@ -190,7 +190,7 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
           body: {
             lines: [
               ...recent.map((r) =>
-                `• <b>${r.kstTime}</b>\n  └ IP: <code>${r.ip}</code>\n  └ 경로: <code>[${r.method}] ${r.path}</code>\n  └ 사유: ${r.reason}`
+                `• **${r.kstTime}**\n  └ IP: \`${r.ip}\`\n  └ 경로: \`[${r.method}] ${r.path.replace(/`/g, "'")}\`\n  └ 사유: ${r.reason}`
               ),
               logs.length > recent.length ? `…외 ${logs.length - recent.length}건 기록 보관 중` : "",
               "자세한 전체 내역은 관리 화면 또는 /diag 에서 확인 가능합니다.",

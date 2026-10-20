@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.16 Ver. 1.8.4
+// 2026.10.20 Ver. 1.9.1
 // main.ts — HTTP 진입점. 주소별로 알맞은 처리 함수에 넘긴다.
 //
 // 파일 구성 — 모든 파일은 같은 버전끼리 함께 배포할 것.
@@ -1219,7 +1219,7 @@ async function route(
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "1.9.0",
+        version: "1.9.1",
         latencyMs: Date.now() - start,
         timestamp: kstIso,
       });
