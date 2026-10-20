@@ -168,7 +168,7 @@ function getValidatedChannel(raw) {
 }
 function maskSensitive(text) {
   if (!text) return "";
-  return text.replace(/([?&](?:key|token|access_token|secret|password|auth|refresh_token)=)[^&\s)"']+/gi, "$1\u2022\u2022\u2022").replace(/(?:bot)?\d{8,11}:[A-Za-z0-9_-]{20,}/g, "bot\u2022\u2022\u2022").replace(/(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, "$1\u2022\u2022\u2022").replace(/(Basic\s+)[A-Za-z0-9+/=]+/gi, "$1\u2022\u2022\u2022").replace(/ghp_[A-Za-z0-9]{36}/g, "ghp_\u2022\u2022\u2022\u2022").replace(/github_pat_[A-Za-z0-9_]{82}/g, "github_pat_\u2022\u2022\u2022\u2022").replace(/pbkdf2\$\d+\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+/g, "pbkdf2$\u2022\u2022\u2022\u2022");
+  return text.replace(/([?&](?:key|token|access_token|secret|password|auth|refresh_token)=)[^&\s)"']+/gi, "$1\u2022\u2022\u2022").replace(/(?:bot)?\d{6,15}:[A-Za-z0-9_-]{20,}/g, "bot\u2022\u2022\u2022").replace(/(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, "$1\u2022\u2022\u2022").replace(/(Basic\s+)[A-Za-z0-9+/=]+/gi, "$1\u2022\u2022\u2022").replace(/ghp_[A-Za-z0-9]{36}/g, "ghp_\u2022\u2022\u2022\u2022").replace(/github_pat_[A-Za-z0-9_]{82}/g, "github_pat_\u2022\u2022\u2022\u2022").replace(/pbkdf2\$\d+\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+/g, "pbkdf2$\u2022\u2022\u2022\u2022");
 }
 function isHolding(id) {
   return heldLocks.getStore()?.has(id) === true;

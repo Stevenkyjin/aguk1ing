@@ -432,7 +432,7 @@ function nightbotUserName(req) {
 }
 function maskSensitive(text) {
   if (!text) return "";
-  return text.replace(/([?&](?:key|token|access_token|secret|password|auth|refresh_token)=)[^&\s)"']+/gi, "$1\u2022\u2022\u2022").replace(/(?:bot)?\d{8,11}:[A-Za-z0-9_-]{20,}/g, "bot\u2022\u2022\u2022").replace(/(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, "$1\u2022\u2022\u2022").replace(/(Basic\s+)[A-Za-z0-9+/=]+/gi, "$1\u2022\u2022\u2022").replace(/ghp_[A-Za-z0-9]{36}/g, "ghp_\u2022\u2022\u2022\u2022").replace(/github_pat_[A-Za-z0-9_]{82}/g, "github_pat_\u2022\u2022\u2022\u2022").replace(/pbkdf2\$\d+\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+/g, "pbkdf2$\u2022\u2022\u2022\u2022");
+  return text.replace(/([?&](?:key|token|access_token|secret|password|auth|refresh_token)=)[^&\s)"']+/gi, "$1\u2022\u2022\u2022").replace(/(?:bot)?\d{6,15}:[A-Za-z0-9_-]{20,}/g, "bot\u2022\u2022\u2022").replace(/(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, "$1\u2022\u2022\u2022").replace(/(Basic\s+)[A-Za-z0-9+/=]+/gi, "$1\u2022\u2022\u2022").replace(/ghp_[A-Za-z0-9]{36}/g, "ghp_\u2022\u2022\u2022\u2022").replace(/github_pat_[A-Za-z0-9_]{82}/g, "github_pat_\u2022\u2022\u2022\u2022").replace(/pbkdf2\$\d+\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+/g, "pbkdf2$\u2022\u2022\u2022\u2022");
 }
 function jsonResponse(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
@@ -2081,38 +2081,38 @@ async function recordSecurityIncident(blob, url, req, reason) {
     console.error("\uBCF4\uC548 \uAC10\uC0AC \uB85C\uADF8 \uC800\uC7A5 \uC624\uB958:", String(err));
   }
   if (telegramReady()) {
-    const dedupeKey = `${host}_${path}_${ip}`;
-    const lastAlert = securityAlertCache.get(dedupeKey) || 0;
-    if (now - lastAlert >= 3e5) {
-      securityAlertCache.set(dedupeKey, now);
+    const lastForIp = securityAlertCache.get(ip) || 0;
+    if (now - secAlertWindowStart > SEC_WINDOW_MS) {
+      secAlertWindowStart = now;
+      secAlertBurst = 0;
+    }
+    const allow = now - lastForIp >= SEC_PER_IP_MS && secAlertBurst < SEC_MAX_PER_WINDOW && now - secAlertLastAt >= SEC_MIN_GAP_MS;
+    if (allow) {
+      securityAlertCache.set(ip, now);
       if (securityAlertCache.size > 1e3) securityAlertCache.clear();
-      const hashKey = (await sha256Hex(dedupeKey)).slice(0, 16);
-      await reportProblem(blob, `sec_intrusion_${hashKey}`, "\u{1F6A8} [\uBCF4\uC548 \uC704\uD611 \uAC10\uC9C0] \uBE44\uC778\uAC00 \uC811\uADFC \uCC28\uB2E8", {
+      secAlertBurst++;
+      secAlertLastAt = now;
+      const html = renderCard("warning", "\u{1F6A8} [\uBCF4\uC548 \uC704\uD611 \uAC10\uC9C0] \uBE44\uC778\uAC00 \uC811\uADFC \uCC28\uB2E8", {
         facts: [
-          `\u{1F552} \uC2DC\uAC01: ${kstTime2}`,
-          `\u{1F4E1} \uC811\uC18D IP: ${ip}`,
-          `\u{1F310} \uACBD\uB85C: [${method}] ${path}`
+          `\u{1F552} ${kstTime2}`,
+          `\u{1F4E1} ${ip}`,
+          `[${method}] ${clean(path)}`
         ],
         lines: [
           "\u26A0\uFE0F <b>\uBE44\uC778\uAC00 \uC811\uADFC \uB610\uB294 \uC704\uD611\uC774 \uC2E4\uC2DC\uAC04 \uCC28\uB2E8\uB418\uC5C8\uC2B5\uB2C8\uB2E4.</b>",
-          `\u2022 \uBC1C\uC0DD \uC2DC\uAC01: <code>${kstTime2}</code>`,
-          `\u2022 \uC811\uC18D \uACBD\uB85C: <code>[${method}] ${clean(path)}</code>`,
-          `\u2022 \uD074\uB77C\uC774\uC5B8\uD2B8 IP: <code>${ip}</code>`,
           `\u2022 \uCC28\uB2E8 \uC0AC\uC720: <b>${clean(reason)}</b>`,
-          ua ? `\u2022 \uBE0C\uB77C\uC6B0\uC800/UA: <code>${clean(ua.slice(0, 80))}</code>` : "",
-          "\u2022 \uC800\uC791\uAD8C\uC790: Stevenkyjin (All rights reserved)"
+          ua ? `\u2022 \uBE0C\uB77C\uC6B0\uC800/UA: ${clean(ua.slice(0, 80))}` : "",
+          "\u2022 \uC0C1\uC138 \uB0B4\uC5ED\uC740 /admin \uBCF4\uC548 \uAC10\uC0AC \uB85C\uADF8\uC5D0\uC11C \uD655\uC778\uD558\uC138\uC694."
         ].filter(Boolean),
         hint: "\uC2DC\uC2A4\uD15C \uBCF4\uC548 \uADDC\uCE59(Security Guard)\uC5D0 \uC758\uD574 \uC989\uAC01 \uCC28\uB2E8\uB418\uC5C8\uC73C\uBA70 \uC2DC\uC2A4\uD15C\uC740 \uC548\uC804\uD569\uB2C8\uB2E4."
-      }, {
-        level: "warning",
-        remind: false
-      }).catch(() => {
+      });
+      await deliver(blob, html).catch(() => {
       });
     }
   }
   return record;
 }
-var TELEGRAM_API, SETTINGS_KEY, ALERTS_KEY, ALERTS_GUARD_KEY, LINK_CODE_KEY, LINK_CODE_TTL_MS, LINK_CODE_DIGITS, LINK_HIT_KEY, REMIND_MS, REMIND_MAX_MS, ACTIONS_KEY, ACTIONS_GUARD_KEY, ACTIONS_KEEP_MS, ACTIONS_MAX, ACTION_MSGS_MAX, WEBHOOK_KEY, TELEGRAM_WEBHOOK_PATH, WEBHOOK_REFRESH_MS, BOT_COMMANDS, KO_COMMANDS, DOT, LEVEL_BADGE, scrub, HOLD, noticeKey, botToken, telegramReady, NO_PREVIEW, EVENTS_KEY, TG_EVENTS, EVENT_NAMES, VIEW_COMMANDS, MEMBER_CACHE_MS, memberCache, NOT_ALLOWED, securityAlertCache, SECURITY_AUDIT_LOG_KEY, SECURITY_AUDIT_LOG_MAX, reportSecurityIncident;
+var TELEGRAM_API, SETTINGS_KEY, ALERTS_KEY, ALERTS_GUARD_KEY, LINK_CODE_KEY, LINK_CODE_TTL_MS, LINK_CODE_DIGITS, LINK_HIT_KEY, REMIND_MS, REMIND_MAX_MS, ACTIONS_KEY, ACTIONS_GUARD_KEY, ACTIONS_KEEP_MS, ACTIONS_MAX, ACTION_MSGS_MAX, WEBHOOK_KEY, TELEGRAM_WEBHOOK_PATH, WEBHOOK_REFRESH_MS, BOT_COMMANDS, KO_COMMANDS, DOT, LEVEL_BADGE, scrub, HOLD, noticeKey, botToken, telegramReady, NO_PREVIEW, EVENTS_KEY, TG_EVENTS, EVENT_NAMES, VIEW_COMMANDS, MEMBER_CACHE_MS, memberCache, NOT_ALLOWED, securityAlertCache, secAlertWindowStart, secAlertBurst, secAlertLastAt, SEC_PER_IP_MS, SEC_WINDOW_MS, SEC_MAX_PER_WINDOW, SEC_MIN_GAP_MS, SECURITY_AUDIT_LOG_KEY, SECURITY_AUDIT_LOG_MAX, reportSecurityIncident;
 var init_notify = __esm({
   "notify.ts"() {
     init_shared();
@@ -2286,6 +2286,13 @@ var init_notify = __esm({
     memberCache = /* @__PURE__ */ new Map();
     NOT_ALLOWED = "\uAD00\uB9AC\uC790\uB9CC \uC4F8 \uC218 \uC788\uC5B4\uC694. (\uADF8\uB8F9\uC774\uBA74 \uADF8\uB8F9 \uAD00\uB9AC\uC790, \uB610\uB294 TELEGRAM_ADMIN_IDS \uC5D0 \uB123\uC740 \uC0AC\uB78C)";
     securityAlertCache = /* @__PURE__ */ new Map();
+    secAlertWindowStart = 0;
+    secAlertBurst = 0;
+    secAlertLastAt = 0;
+    SEC_PER_IP_MS = 3e5;
+    SEC_WINDOW_MS = 3e5;
+    SEC_MAX_PER_WINDOW = 6;
+    SEC_MIN_GAP_MS = 15e3;
     SECURITY_AUDIT_LOG_KEY = "security_audit_logs";
     SECURITY_AUDIT_LOG_MAX = 100;
     reportSecurityIncident = recordSecurityIncident;
