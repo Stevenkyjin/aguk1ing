@@ -129,6 +129,7 @@ import {
   handleTelegram,
   handleTelegramWebhook,
   notifyEvent,
+  readSecurityAuditLogs,
   reportProblem,
   reportResolved,
   reportSecurityIncident,
@@ -1018,6 +1019,12 @@ export default async function (req: Request): Promise<Response> {
   if (!isExempt) {
     const rateCheck = checkRateLimit(req);
     if (rateCheck.limited) {
+      reportSecurityIncident(
+        blob,
+        url,
+        req,
+        `고속 플러딩 감지 (초당 요청 한도 초과, 차단 대기 ${rateCheck.retryAfter ?? 10}초)`,
+      ).catch(() => {});
       return applyGlobalSecurityHeaders(
         textResponse("⏳ 요청이 너무 빠릅니다. 잠시 뒤 다시 시도해 주세요.", 429, {
           "retry-after": String(rateCheck.retryAfter ?? 10),
@@ -1242,6 +1249,9 @@ async function route(
       await recordDonation(blob, res.status, body).catch(() => {});
       // 적립 실패 알림은 donation.ts 가 채널 락을 푼 뒤 보낸다. ([확인 완료] [적립] [보류])
     }
+    if (res.status === 401 || res.status === 403) {
+      reportSecurityIncident(blob, url, req, "후원 중계 API 비밀키 불일치 (비인가 요청 차단)").catch(() => {});
+    }
     return res;
   }
   if (url.pathname === "/api/history") {
@@ -1312,6 +1322,9 @@ async function route(
   }
   if (url.pathname === "/admin/announcement-run-due") {
     const res = await handleAnnouncementRunDue(req, url, blob);
+    if (res.status === 401 || res.status === 403) {
+      reportSecurityIncident(blob, url, req, "크론 송출 API 비밀키 불일치 (비인가 요청 차단)").catch(() => {});
+    }
     // 같은 1분 크론으로 엑셀 자동 타이머도 맞춘다. (인증된 호출일 때만)
     // 예약 공지 처리가 실패(500)해도 타이머는 따로 맞춘다. 403·405 는 인증 실패라 건너뛴다.
     if (res.ok) await recordRunDue(blob).catch(() => {});
@@ -1346,6 +1359,7 @@ async function route(
     const autoReset = await blob.getJSON("auto_reset_channels").catch(() => ({})) || {};
     const alerts = await blob.getJSON("telegram_alerts").catch(() => ({})) || {};
     const monitorTokens = await blob.getJSON("monitor_tokens").catch(() => ({})) || {};
+    const securityLogs = await readSecurityAuditLogs(blob).catch(() => []);
     return jsonResponse({
       ok: true,
       diag,
@@ -1354,7 +1368,22 @@ async function route(
         autoResetChannels: autoReset,
         monitorTokensCount: Object.keys(monitorTokens).length,
         activeAlerts: Object.keys(alerts),
+        recentIncidents: securityLogs.slice(0, 10),
       },
+    });
+  }
+
+  // GET /admin/security-logs | /api/security-logs → 최근 보안 차단 감사 로그 전체 반환 (인증 필요)
+  if (url.pathname === "/admin/security-logs" || url.pathname === "/api/security-logs") {
+    const isAdmin = await getAuthenticatedAdminUser(req);
+    const cronKey = checkAnnouncementCronKey(req);
+    const stackKey = checkStackApiKey(req);
+    if (!isAdmin && !cronKey && !stackKey) return unauthorizedResponse();
+    const logs = await readSecurityAuditLogs(blob).catch(() => []);
+    return jsonResponse({
+      ok: true,
+      count: logs.length,
+      logs,
     });
   }
 

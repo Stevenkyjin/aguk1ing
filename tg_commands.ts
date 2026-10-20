@@ -54,6 +54,7 @@ import {
   notifyTelegram,
   reportProblem,
   reportResolved,
+  readSecurityAuditLogs,
   type TgCommandHook,
   type TgReply,
   won,
@@ -168,6 +169,35 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
       case "diag":
       case "check":
         return await runFullDiagnostics(blob);
+      case "security":
+      case "audit": {
+        const logs = await readSecurityAuditLogs(blob);
+        if (!logs.length) {
+          return {
+            level: "resolved",
+            title: "최근 보안 차단 기록이 없어요",
+            body: {
+              lines: ["모든 보안 방어선(채널 락, 도메인 락, 시크릿 가드)이 안전하게 가동 중입니다."],
+              hint: "비인가 채널 접근, 무단 복제 실행, 비밀키 불일치 시 자동으로 실시간 기록됩니다.",
+            },
+          };
+        }
+        const recent = logs.slice(0, 6);
+        return {
+          level: "warning",
+          title: "최근 보안 차단 기록",
+          suffix: `총 ${logs.length}건 (최근 ${recent.length}건)`,
+          body: {
+            lines: [
+              ...recent.map((r) =>
+                `• <b>${r.kstTime}</b>\n  └ IP: <code>${r.ip}</code>\n  └ 경로: <code>[${r.method}] ${r.path}</code>\n  └ 사유: ${r.reason}`
+              ),
+              logs.length > recent.length ? `…외 ${logs.length - recent.length}건 기록 보관 중` : "",
+              "자세한 전체 내역은 관리 화면 또는 /diag 에서 확인 가능합니다.",
+            ].filter(Boolean),
+          },
+        };
+      }
       case "briefing":
       case "morning":
       case "report":

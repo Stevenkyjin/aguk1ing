@@ -143,6 +143,7 @@ const BOT_COMMANDS = [
   { command: "ban", description: "YouTube 숨김 (/ban 닉네임)" },
   { command: "tempchat", description: "YouTube 채팅 시간제한 (/tempchat 닉네임 [초])" },
   { command: "unban", description: "YouTube 채금 해제 (/unban UC...)" },
+  { command: "security", description: "최근 보안 차단 기록 (/security, /audit)" },
   { command: "alerts", description: "알림 종류 켜고 끄기" },
   { command: "status", description: "지금 상태 (크론·한도·문제)" },
   { command: "sever_maintance", description: "서버 종합 점검 테스트 (/diag, /check)" },
@@ -164,6 +165,8 @@ const KO_COMMANDS: Record<string, string> = {
   알림: "alerts",
   진단: "diag",
   체크: "check",
+  보안: "security",
+  감사: "security",
   브리핑: "briefing",
   모닝: "briefing",
   리포트: "briefing",
@@ -206,6 +209,31 @@ export function kstDateNow(ms = Date.now()): string {
   const hh = String(d.getUTCHours()).padStart(2, "0");
   const mi = String(d.getUTCMinutes()).padStart(2, "0");
   return `${mm}.${dd} ${hh}:${mi} KST`;
+}
+
+export function kstFullNow(ms = Date.now()): string {
+  const d = new Date(ms + 9 * 3_600_000);
+  const yyyy = d.getUTCFullYear();
+  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(d.getUTCDate()).padStart(2, "0");
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mi = String(d.getUTCMinutes()).padStart(2, "0");
+  const ss = String(d.getUTCSeconds()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss} KST`;
+}
+
+// 클라이언트 실제 접속 IP 추출 (Cloudflare > Real-IP > Forwarded-For > LoginClient)
+export function extractClientIp(req: Request): string {
+  const cf = (req.headers.get("cf-connecting-ip") || "").trim();
+  if (cf) return cf.slice(0, 64);
+  const xreal = (req.headers.get("x-real-ip") || "").trim();
+  if (xreal) return xreal.slice(0, 64);
+  const xff = (req.headers.get("x-forwarded-for") || "").trim();
+  if (xff) {
+    const first = xff.split(",")[0].trim().slice(0, 64);
+    if (first) return first;
+  }
+  return loginClient(req);
 }
 
 // 알림 본문. 호출하는 쪽은 그냥 글자를 넘기면 된다. (비밀값 가리기·이스케이프는 여기서)
@@ -1363,6 +1391,7 @@ function helpReply(): TgReply {
         "• `/stream` : 라이브 방송 시간 및 리방 안내 상태",
         "• `/status` : 시스템 실시간 상태 요약",
         "• `/diag` : 서버 6대 핵심 기능 정밀 진단 (`/check`, `/sever_maintance`)",
+        "• `/security` : 최근 보안 차단 및 침입 기록 조회 (`/audit`)",
         "",
         "🎁 **후원 관리**",
         "• `/pending` : 처리 대기 중인 후원을 버튼과 함께 다시 호출",
@@ -1549,42 +1578,104 @@ async function builtinButton(
 
 const securityAlertCache = new Map<string, number>();
 
+export const SECURITY_AUDIT_LOG_KEY = "security_audit_logs";
+const SECURITY_AUDIT_LOG_MAX = 100;
+
+export interface SecurityAuditRecord {
+  id: string;
+  timestamp: string;      // ISO 8601 UTC
+  kstTime: string;        // "2026-10-20 21:10:29 KST"
+  ip: string;             // Client IP
+  method: string;         // GET, POST 등
+  path: string;           // full request route: pathname + search (예: "/?ch=other_streamer")
+  host: string;           // Hostname
+  reason: string;         // 차단 사유
+  userAgent?: string;     // User Agent
+  channel?: string;       // 요청된 채널
+}
+
 /**
- * 비인가 도메인, 위조된 키, 타 채널 무단 접근 시 실시간으로 침입 시도를 차단하고
- * 관리자 텔레그램으로 즉각 보안 경보를 전송합니다 (5분 쿨다운 중복 방지).
+ * 저장소에 누적된 보안 차단 감사 로그 목록을 최신순으로 반환합니다.
  */
-export async function reportSecurityIncident(
+export async function readSecurityAuditLogs(blob: BlobStore): Promise<SecurityAuditRecord[]> {
+  const list = await blob.getJSON(SECURITY_AUDIT_LOG_KEY).catch(() => null);
+  return Array.isArray(list) ? (list as SecurityAuditRecord[]) : [];
+}
+
+/**
+ * 비인가 도메인, 위조된 키, 타 채널 무단 접근, 무차별 대입 공격 등 차단 발생 시
+ * 발생 시각(KST), 요청 경로, 접속자 IP를 영구 감사 로그에 저장하고
+ * 관리자 텔레그램으로 실시간 상세 경보를 전송합니다 (5분 쿨다운 중복 방지).
+ */
+export async function recordSecurityIncident(
   blob: BlobStore,
   url: URL,
   req: Request,
   reason: string,
-): Promise<void> {
-  if (!telegramReady()) return;
-  const ip = loginClient(req);
-  const ch = url.searchParams.get("ch") || "";
-  const host = url.hostname;
-  const path = url.pathname;
-
-  const dedupeKey = `${host}_${ch}_${ip}`;
+): Promise<SecurityAuditRecord> {
+  const ip = extractClientIp(req);
   const now = Date.now();
-  const lastAlert = securityAlertCache.get(dedupeKey) || 0;
-  if (now - lastAlert < 300_000) return; // 5분 이내 중복 알림 억제
-  securityAlertCache.set(dedupeKey, now);
-  if (securityAlertCache.size > 1000) securityAlertCache.clear();
+  const kstTime = kstFullNow(now);
+  const isoTime = new Date(now).toISOString();
+  const method = req.method;
+  const path = url.pathname + (url.search || "");
+  const host = url.hostname;
+  const ch = url.searchParams.get("ch") || "";
+  const ua = (req.headers.get("user-agent") || "").slice(0, 150);
 
-  const hashKey = (await sha256Hex(dedupeKey)).slice(0, 16);
-  await reportProblem(blob, `sec_intrusion_${hashKey}`, "🚨 [보안 위협 감지] 비인가 접근 차단", {
-    facts: [
-      `클라이언트 IP: ${ip}`,
-      `요청 채널: ${ch || "(없음)"}`,
-      `호스트: ${host}`,
-    ],
-    lines: [
-      "⚠️ <b>허가되지 않은 채널 또는 비인가 복제본의 접근이 실시간 차단되었습니다.</b>",
-      `• 요청 경로: <code>${path}</code>`,
-      `• 차단 사유: ${clean(reason)}`,
-      "• 저작권자: Stevenkyjin (All rights reserved)",
-    ],
-    hint: "시스템 보안 규칙(Channel Hard-Lock)에 의해 즉각 차단되었으며 시스템은 안전합니다.",
-  }, { level: "warning", remind: false }).catch(() => {});
+  const id = `${now}_${Math.random().toString(36).slice(2, 8)}`;
+  const record: SecurityAuditRecord = {
+    id,
+    timestamp: isoTime,
+    kstTime,
+    ip,
+    method,
+    path,
+    host,
+    reason,
+    userAgent: ua || undefined,
+    channel: ch || undefined,
+  };
+
+  // 1. 영구 Blob 저장소에 감사 기록 누적 (최신순 최대 100건 보관)
+  try {
+    const existing = await readSecurityAuditLogs(blob);
+    const updated = [record, ...existing.filter((r) => r && typeof r.id === "string")].slice(0, SECURITY_AUDIT_LOG_MAX);
+    await blob.setJSON(SECURITY_AUDIT_LOG_KEY, updated);
+  } catch (err) {
+    console.error("보안 감사 로그 저장 오류:", String(err));
+  }
+
+  // 2. 실시간 텔레그램 관리자 보안 경보 발송
+  if (telegramReady()) {
+    const dedupeKey = `${host}_${path}_${ip}`;
+    const lastAlert = securityAlertCache.get(dedupeKey) || 0;
+    if (now - lastAlert >= 300_000) { // 5분 이내 동일 경로/IP 중복 알림 억제
+      securityAlertCache.set(dedupeKey, now);
+      if (securityAlertCache.size > 1000) securityAlertCache.clear();
+
+      const hashKey = (await sha256Hex(dedupeKey)).slice(0, 16);
+      await reportProblem(blob, `sec_intrusion_${hashKey}`, "🚨 [보안 위협 감지] 비인가 접근 차단", {
+        facts: [
+          `🕒 시각: ${kstTime}`,
+          `📡 접속 IP: ${ip}`,
+          `🌐 경로: [${method}] ${path}`,
+        ],
+        lines: [
+          "⚠️ <b>비인가 접근 또는 위협이 실시간 차단되었습니다.</b>",
+          `• 발생 시각: <code>${kstTime}</code>`,
+          `• 접속 경로: <code>[${method}] ${clean(path)}</code>`,
+          `• 클라이언트 IP: <code>${ip}</code>`,
+          `• 차단 사유: <b>${clean(reason)}</b>`,
+          ua ? `• 브라우저/UA: <code>${clean(ua.slice(0, 80))}</code>` : "",
+          "• 저작권자: Stevenkyjin (All rights reserved)",
+        ].filter(Boolean),
+        hint: "시스템 보안 규칙(Security Guard)에 의해 즉각 차단되었으며 시스템은 안전합니다.",
+      }, { level: "warning", remind: false }).catch(() => {});
+    }
+  }
+
+  return record;
 }
+
+export const reportSecurityIncident = recordSecurityIncident;

@@ -222,6 +222,17 @@ export const ADMIN_SIDE_HTML = `<aside class="side" id="adminSide">
   </section>
 
   <section class="card" data-tab="settings">
+    <div class="card-title">🛡️ 최근 보안 차단 기록 <span class="card-hint" id="secLogsCount"></span>
+      <span class="head-btns">
+        <button class="icon-btn" id="secLogsRefreshBtn" type="button" aria-label="보안 기록 새로고침">${icon("refresh")}</button>
+      </span>
+    </div>
+    <p class="card-note" style="margin-top:0">비인가 채널 요청, 무단 복제 실행, 비밀키 불일치 등 실시간 차단된 내역(발생 시각, 요청 경로, 접속 IP)을 표시합니다.</p>
+    <div id="secLogsList" style="margin-top:8px;font-size:12px;display:flex;flex-direction:column;gap:6px"></div>
+    <p class="card-note" id="secLogsStatus"></p>
+  </section>
+
+  <section class="card" data-tab="settings">
     <p class="card-title">백업</p>
     <p class="card-note" style="margin-top:0">스택·기록·공지·설정·엑셀 장부를 파일 하나로 받아요. Nightbot·YouTube 로그인 정보는 빠지니, 복원한 뒤 Nightbot·YouTube만 다시 연결하면 돼요. 채널 key가 들어 있으니 파일은 안전하게 보관하세요.</p>
     <div class="btn-row">
@@ -328,6 +339,45 @@ async function telegramAction(action, btn, busyText, doneTitle, extra) {
 tgDetectBtn.onclick = () => telegramAction("detect", tgDetectBtn, "연결 번호를 확인하는 중이에요", "텔레그램을 연결했어요");
 tgTestBtn.onclick = () => telegramAction("test", tgTestBtn, "테스트 메시지를 보내는 중이에요", "테스트 메시지를 보냈어요");
 loadTelegram();
+
+async function loadSecurityLogs() {
+  const listEl = document.getElementById("secLogsList");
+  const countEl = document.getElementById("secLogsCount");
+  const statusEl = document.getElementById("secLogsStatus");
+  if (!listEl) return;
+  listEl.innerHTML = "<small style='color:var(--c-text-2)'>불러오는 중...</small>";
+  if (statusEl) statusEl.textContent = "";
+  try {
+    const res = await fetch("/admin/security-logs");
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    const logs = data.logs || [];
+    if (countEl) countEl.textContent = logs.length ? logs.length + "건" : "";
+    if (!logs.length) {
+      listEl.innerHTML = "<div style='color:var(--c-text-2);padding:6px 0'>감지된 보안 차단 기록이 없습니다. (시스템 정상)</div>";
+      return;
+    }
+    listEl.innerHTML = logs.slice(0, 20).map(r => 
+      '<div style="padding:8px 10px;border-radius:8px;background:var(--c-field);border:1px solid var(--c-border);display:flex;flex-direction:column;gap:3px">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center">' +
+          '<span style="font-weight:700;color:var(--c-accent)">🕒 ' + (r.kstTime || r.timestamp) + '</span>' +
+          '<code style="font-size:11px;background:rgba(255,255,255,0.08);padding:2px 6px;border-radius:4px">IP: ' + r.ip + '</code>' +
+        '</div>' +
+        '<div style="font-size:11px;word-break:break-all"><b>[' + r.method + ']</b> <code>' + r.path + '</code></div>' +
+        '<div style="font-size:11px;color:var(--c-text-2)">사유: ' + (r.reason || "비인가 접근 차단") + '</div>' +
+      '</div>'
+    ).join("");
+  } catch (err) {
+    listEl.innerHTML = "";
+    if (statusEl) statusEl.textContent = "보안 로그 조회 실패: " + err.message;
+  }
+}
+const secRefreshBtn = document.getElementById("secLogsRefreshBtn");
+if (secRefreshBtn) secRefreshBtn.onclick = loadSecurityLogs;
+document.querySelectorAll('[data-tab-btn="settings"]').forEach(btn => {
+  btn.addEventListener("click", () => setTimeout(loadSecurityLogs, 100));
+});
+loadSecurityLogs();
 `;
 
 
