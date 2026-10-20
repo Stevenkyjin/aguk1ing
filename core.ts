@@ -296,20 +296,24 @@ const RATE_WINDOW_MS = 10_000; // 10초
 const RATE_MAX_REQ = 40; // 10초 내 최대 40회 허용 (초당 4회 수준)
 const RATE_BLOCK_MS = 60_000; // 초과 시 1분간 일시 차단
 
-export function checkRateLimit(req: Request): { limited: boolean; retryAfter?: number } {
-  const ip = loginClient(req);
-  if (ip === "unknown") return { limited: false };
-  const now = Date.now();
-  const entry = rateLimitMap.get(ip);
+// 키 하나(IP 또는 채널+유저)에 대한 속도 제한 판정. 창·한도·차단시간을 받는다.
+function rateLimitHit(
+  id: string,
+  now: number,
+  windowMs: number,
+  maxReq: number,
+  blockMs: number,
+): { limited: boolean; retryAfter?: number } {
+  const entry = rateLimitMap.get(id);
   if (entry) {
     if (entry.blockedUntil && now < entry.blockedUntil) {
       return { limited: true, retryAfter: Math.ceil((entry.blockedUntil - now) / 1000) };
     }
-    if (now - entry.since < RATE_WINDOW_MS) {
+    if (now - entry.since < windowMs) {
       entry.count++;
-      if (entry.count > RATE_MAX_REQ) {
-        entry.blockedUntil = now + RATE_BLOCK_MS;
-        return { limited: true, retryAfter: Math.ceil(RATE_BLOCK_MS / 1000) };
+      if (entry.count > maxReq) {
+        entry.blockedUntil = now + blockMs;
+        return { limited: true, retryAfter: Math.ceil(blockMs / 1000) };
       }
     } else {
       entry.since = now;
@@ -319,12 +323,35 @@ export function checkRateLimit(req: Request): { limited: boolean; retryAfter?: n
   } else {
     if (rateLimitMap.size > 2000) {
       for (const [k, v] of rateLimitMap) {
-        if (now - v.since > RATE_WINDOW_MS * 2) rateLimitMap.delete(k);
+        if (now - v.since > windowMs * 2) rateLimitMap.delete(k);
       }
     }
-    rateLimitMap.set(ip, { since: now, count: 1 });
+    rateLimitMap.set(id, { since: now, count: 1 });
   }
   return { limited: false };
+}
+
+// IP 기준 속도 제한 (공개·비명령 엔드포인트용).
+export function checkRateLimit(req: Request): { limited: boolean; retryAfter?: number } {
+  const ip = loginClient(req);
+  if (ip === "unknown") return { limited: false };
+  return rateLimitHit(`ip:${ip}`, Date.now(), RATE_WINDOW_MS, RATE_MAX_REQ, RATE_BLOCK_MS);
+}
+
+// Nightbot 명령 전용 속도 제한. 모든 시청자 명령이 Nightbot 서버의 한 IP 로 들어오므로
+// IP 로 묶으면 붐비는 방송에서 전체 명령이 막힌다. 그래서 채널+유저(Nightbot-User)로 묶어
+// 한 사람의 폭주만 막고 다른 시청자는 영향받지 않게 한다. 유저를 못 찾으면 IP 로 되돌아간다.
+const CMD_WINDOW_MS = 10_000; // 10초
+const CMD_MAX_REQ = 12; // 한 사람이 10초에 12회까지 (사람이 정상적으로 넘기 어려움)
+const CMD_BLOCK_MS = 30_000; // 초과 시 30초 일시 차단
+export function checkCommandRateLimit(req: Request): { limited: boolean; retryAfter?: number } {
+  const user = nightbotUserName(req);
+  if (!user) return checkRateLimit(req); // 유저 식별 불가 시 IP 기준으로
+  let ch = "";
+  try {
+    ch = new URL(req.url).searchParams.get("ch")?.trim() || "";
+  } catch { /* 무시 */ }
+  return rateLimitHit(`cmd:${ch}:${user}`, Date.now(), CMD_WINDOW_MS, CMD_MAX_REQ, CMD_BLOCK_MS);
 }
 
 export function resetRateLimits(): void {
@@ -844,7 +871,7 @@ export function maskSensitive(text: string): string {
   if (!text) return "";
   return text
     .replace(/([?&](?:key|token|access_token|secret|password|auth|refresh_token)=)[^&\s)"']+/gi, "$1•••")
-    .replace(/(?:bot)?\d{8,11}:[A-Za-z0-9_-]{20,}/g, "bot•••")
+    .replace(/(?:bot)?\d{6,15}:[A-Za-z0-9_-]{20,}/g, "bot•••")
     .replace(/(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, "$1•••")
     .replace(/(Basic\s+)[A-Za-z0-9+/=]+/gi, "$1•••")
     .replace(/ghp_[A-Za-z0-9]{36}/g, "ghp_••••")

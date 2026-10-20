@@ -12,6 +12,7 @@ import {
   resetLoginLimits,
   sameOrigin,
   applyGlobalSecurityHeaders,
+  checkCommandRateLimit,
   checkRateLimit,
   GLOBAL_SECURITY_HEADERS,
   maskSensitive,
@@ -303,6 +304,42 @@ Deno.test("checkRateLimit: 10초 내 40회 초과 고속 플러딩(DDoS) 차단 
     resetRateLimits();
     if (checkRateLimit(makeReq()).limited) {
       throw new Error("resetRateLimits 후에도 차단이 유지되었습니다.");
+    }
+  } finally {
+    resetRateLimits();
+  }
+});
+
+Deno.test("checkCommandRateLimit: Nightbot 명령은 채널+유저 기준으로 제한하고 한 IP 로 묶지 않는다", () => {
+  resetRateLimits();
+  try {
+    // 모든 요청이 같은 Nightbot 서버 IP + 같은 채널로 들어오지만 유저가 다르다.
+    const cmdReq = (user: string) =>
+      new Request("https://aguking-stack.val.run/?ch=aguking", {
+        headers: {
+          "cf-connecting-ip": "203.0.113.50", // 전부 같은 IP (Nightbot 서버)
+          "nightbot-user": `name=${user}&displayName=${user}&userLevel=regular`,
+        },
+      });
+
+    // alice 가 한도(12/10초)를 초과해 차단되어도
+    let aliceBlocked = false;
+    for (let i = 0; i < 20; i++) {
+      if (checkCommandRateLimit(cmdReq("alice")).limited) aliceBlocked = true;
+    }
+    if (!aliceBlocked) throw new Error("한 유저의 명령 폭주가 차단되지 않았습니다.");
+
+    // 같은 IP·채널의 다른 유저 bob 은 영향을 받지 않아야 한다.
+    if (checkCommandRateLimit(cmdReq("bob")).limited) {
+      throw new Error("한 유저 차단이 같은 IP 의 다른 시청자까지 막았습니다.");
+    }
+
+    // Nightbot 유저 헤더가 없으면 IP 기준으로 되돌아간다. (낮은 한도가 아니라 공개 한도)
+    const noUser = new Request("https://aguking-stack.val.run/?ch=aguking", {
+      headers: { "cf-connecting-ip": "203.0.113.51" },
+    });
+    if (checkCommandRateLimit(noUser).limited) {
+      throw new Error("유저 헤더 없는 첫 요청이 곧바로 차단되었습니다.");
     }
   } finally {
     resetRateLimits();

@@ -51,6 +51,7 @@ import {
 } from "./monitor_drag.ts";
 import {
   applyGlobalSecurityHeaders,
+  checkCommandRateLimit,
   checkRateLimit,
   maskSensitive,
   AUTO_RESET_KEY,
@@ -1010,14 +1011,19 @@ export default async function (req: Request): Promise<Response> {
   }
 
   // 모니터링/크론/시스템 경로가 아닌 공개 엔드포인트에 대한 고속 플러딩(DDoS) 방어
+  // Nightbot 명령(ch 파라미터)은 모든 시청자가 Nightbot 서버의 한 IP 로 들어오므로
+  // IP 가 아니라 채널+유저로 제한한다. (안 그러면 붐비는 방송에서 전체 명령이 막힌다)
+  const isNightbotCmd = (url.pathname === "/" || !url.pathname.startsWith("/admin")) &&
+    url.searchParams.has("ch") && !url.pathname.startsWith("/api/");
   const isExempt = url.pathname === "/health" ||
     url.pathname === "/ping" ||
     url.pathname === "/sw.js" ||
     url.pathname === TELEGRAM_WEBHOOK_PATH ||
-    url.pathname === "/admin/announcement-run-due";
+    url.pathname === "/admin/announcement-run-due" ||
+    url.pathname === "/api/donation"; // 투네이션 중계(DONATION_API_SECRET 인증)는 한 IP 로 몰리므로 면제
 
   if (!isExempt) {
-    const rateCheck = checkRateLimit(req);
+    const rateCheck = isNightbotCmd ? checkCommandRateLimit(req) : checkRateLimit(req);
     if (rateCheck.limited) {
       reportSecurityIncident(
         blob,
