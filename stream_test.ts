@@ -1,6 +1,6 @@
 // 2026.10.19 stream_test.ts — 방송 시작/종료 감지 최적화 단위 테스트
 import { assertEquals, assertNotEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { markStreamOff, STREAM_CHECK_INTERVAL_MS } from "./announce.ts";
+import { buildStreamSettlement, markStreamOff, STREAM_CHECK_INTERVAL_MS } from "./announce.ts";
 
 Deno.test("STREAM_CHECK_INTERVAL_MS: 1분 크론마다 매번 실행될 수 있도록 50초 이하로 설정", () => {
   assertEquals(STREAM_CHECK_INTERVAL_MS, 50_000);
@@ -62,4 +62,39 @@ Deno.test("markStreamOff: endedAt 미제공 시(일시적 API 오류) 1회차는
   assertEquals(result2?.endIso, state.endedAt);
   assertEquals(state.endNotified, "vid_test_456");
   assertEquals(state.offSince, undefined);
+});
+
+Deno.test("buildStreamSettlement: 방송 시간·후원 합계·스택을 결산 카드로 모은다", () => {
+  const state = { startedAt: "2026-10-21T10:00:00.000Z", title: "테스트 방송" };
+  const endIso = "2026-10-21T13:30:00.000Z"; // 3시간 30분 방송
+  const donation = {
+    day: "2026-10-21",
+    count: 5,
+    won: 52000,
+    matched: 4,
+    pending: 1,
+    ignored: 0,
+    items: { "흡연": 3, "커피": 2 },
+  };
+  const stack = { "흡연": 12, "커피": 2 };
+  const card = buildStreamSettlement(state, endIso, donation, stack);
+  assertEquals(card.title, "방송 결산");
+  // 방송 시간, 후원 건수·합계, 적립 항목, 스택이 본문에 들어간다
+  const text = card.body.lines.join("\n");
+  if (!card.suffix || !text.includes("5건")) throw new Error("후원 건수 누락");
+  if (!text.includes("52,000원")) throw new Error("후원 합계 누락");
+  if (!text.includes("흡연")) throw new Error("적립 항목/스택 누락");
+  if (!card.body.facts.some((f) => f.includes("테스트 방송"))) throw new Error("방송 제목 누락");
+});
+
+Deno.test("buildStreamSettlement: 후원이 없어도 안전하게 결산한다", () => {
+  const card = buildStreamSettlement(
+    { startedAt: "2026-10-21T10:00:00.000Z" },
+    "2026-10-21T11:00:00.000Z",
+    { day: "2026-10-21", count: 0, won: 0, matched: 0, pending: 0, ignored: 0, items: {} },
+    {},
+  );
+  const text = card.body.lines.join("\n");
+  if (!text.includes("후원 0건")) throw new Error("0건 표기 안 됨");
+  if (!text.includes("적립한 것 없음")) throw new Error("빈 적립 안내 없음");
 });
