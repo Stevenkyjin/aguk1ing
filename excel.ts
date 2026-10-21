@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.20 Ver. 1.9.1
+// 2026.10.21 Ver. 1.9.2
 // excel.ts — 게스트 후원 엑셀 (SQLite 저장, 별도 HTTP 엔드포인트).
 //
 // 저장 구조

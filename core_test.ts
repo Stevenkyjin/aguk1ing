@@ -1,4 +1,4 @@
-// 2026.10.20 Ver. 1.9.1
+// 2026.10.21 Ver. 1.9.2
 // core_test.ts — KST 방송일 경계 및 자동 초기화 설정 안전성 회귀 테스트.
 import {
   broadcastDay,
@@ -14,6 +14,8 @@ import {
   applyGlobalSecurityHeaders,
   checkCommandRateLimit,
   checkRateLimit,
+  RATE_BLOCK_KEY,
+  syncRateBlocks,
   GLOBAL_SECURITY_HEADERS,
   maskSensitive,
   resetRateLimits,
@@ -341,6 +343,65 @@ Deno.test("checkCommandRateLimit: Nightbot 명령은 채널+유저 기준으로 
     if (checkCommandRateLimit(noUser).limited) {
       throw new Error("유저 헤더 없는 첫 요청이 곧바로 차단되었습니다.");
     }
+  } finally {
+    resetRateLimits();
+  }
+});
+
+Deno.test("syncRateBlocks: 차단을 인스턴스 간에 blob 으로 공유한다", async () => {
+  resetRateLimits();
+  // 간단한 메모리 blob 스텁
+  const store = new Map<string, unknown>();
+  const blob = {
+    getJSON: (k: string) => Promise.resolve(store.has(k) ? store.get(k) : null),
+    setJSON: (k: string, v: unknown) => {
+      store.set(k, JSON.parse(JSON.stringify(v)));
+      return Promise.resolve();
+    },
+  };
+  try {
+    // 인스턴스 A: 한 IP 를 한도 초과로 차단시킨다.
+    const reqA = new Request("https://aguking-stack.val.run/x", {
+      headers: { "cf-connecting-ip": "203.0.113.77" },
+    });
+    let blocked = false;
+    for (let i = 0; i < 45; i++) if (checkRateLimit(reqA).limited) blocked = true;
+    if (!blocked) throw new Error("한도 초과가 차단되지 않았습니다.");
+
+    // A 가 동기화하면 차단이 blob 에 올라간다.
+    await syncRateBlocks(blob);
+    const stored = store.get(RATE_BLOCK_KEY) as Record<string, number>;
+    if (!stored || !stored["ip:203.0.113.77"]) {
+      throw new Error("차단이 blob 에 공유되지 않았습니다.");
+    }
+
+    // 인스턴스 B(메모리 비움)가 동기화하면 같은 IP 를 바로 차단해야 한다.
+    resetRateLimits();
+    if (checkRateLimit(reqA).limited) throw new Error("동기화 전인데 이미 차단됨(상태 누수).");
+    await syncRateBlocks(blob);
+    if (!checkRateLimit(reqA).limited) {
+      throw new Error("blob 에서 가져온 차단이 다른 인스턴스에 적용되지 않았습니다.");
+    }
+  } finally {
+    resetRateLimits();
+  }
+});
+
+Deno.test("syncRateBlocks: 만료된 차단은 blob 에서 지워진다", async () => {
+  resetRateLimits();
+  const store = new Map<string, unknown>();
+  store.set(RATE_BLOCK_KEY, { "ip:1.2.3.4": Date.now() - 1000 }); // 이미 만료
+  const blob = {
+    getJSON: (k: string) => Promise.resolve(store.has(k) ? store.get(k) : null),
+    setJSON: (k: string, v: unknown) => {
+      store.set(k, JSON.parse(JSON.stringify(v)));
+      return Promise.resolve();
+    },
+  };
+  try {
+    await syncRateBlocks(blob);
+    const stored = store.get(RATE_BLOCK_KEY) as Record<string, number>;
+    if (stored["ip:1.2.3.4"]) throw new Error("만료된 차단이 남아 있습니다.");
   } finally {
     resetRateLimits();
   }

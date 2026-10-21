@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.20 Ver. 1.9.1
+// 2026.10.21 Ver. 1.9.2
 // core.ts — 모든 서버 파일이 같이 쓰는 기본 도구.
 //   관리자 인증 · API key · 응답 만들기 · 입력 검사 · 채널 key · 잠금(락)
 //
@@ -291,10 +291,23 @@ export function resetLoginLimits(): void {
   verifiedCache.clear();
 }
 // ── 공용 요청 속도 제한 (DDoS / 비정상 고속 요청 과부하 방어) ──────────────
+// 계수는 인스턴스별(메모리)이지만, "차단" 판정은 로그인 차단과 같은 방식으로 blob 에 공유해
+// 한 인스턴스가 막은 대상을 다른 인스턴스도 막는다. (checkHealth 주기에 syncRateBlocks 로 동기화)
 const rateLimitMap = new Map<string, { since: number; count: number; blockedUntil?: number }>();
 const RATE_WINDOW_MS = 10_000; // 10초
 const RATE_MAX_REQ = 40; // 10초 내 최대 40회 허용 (초당 4회 수준)
 const RATE_BLOCK_MS = 60_000; // 초과 시 1분간 일시 차단
+
+export const RATE_BLOCK_KEY = "ops_rate_blocks"; // { [id]: unblockUntil(ms) }
+const distributedRateBlocks = new Map<string, number>(); // id -> 해제 시각(ms)
+let rateBlocksDirty = false; // 새 차단이 생겨 blob 에 반영이 필요한지
+
+function markRateBlock(id: string, until: number): void {
+  if (until > (distributedRateBlocks.get(id) || 0)) {
+    distributedRateBlocks.set(id, until);
+    rateBlocksDirty = true;
+  }
+}
 
 // 키 하나(IP 또는 채널+유저)에 대한 속도 제한 판정. 창·한도·차단시간을 받는다.
 function rateLimitHit(
@@ -304,6 +317,12 @@ function rateLimitHit(
   maxReq: number,
   blockMs: number,
 ): { limited: boolean; retryAfter?: number } {
+  // 다른 인스턴스가 공유한 차단을 먼저 본다.
+  const distUntil = distributedRateBlocks.get(id);
+  if (distUntil) {
+    if (now < distUntil) return { limited: true, retryAfter: Math.ceil((distUntil - now) / 1000) };
+    distributedRateBlocks.delete(id);
+  }
   const entry = rateLimitMap.get(id);
   if (entry) {
     if (entry.blockedUntil && now < entry.blockedUntil) {
@@ -313,6 +332,7 @@ function rateLimitHit(
       entry.count++;
       if (entry.count > maxReq) {
         entry.blockedUntil = now + blockMs;
+        markRateBlock(id, entry.blockedUntil);
         return { limited: true, retryAfter: Math.ceil(blockMs / 1000) };
       }
     } else {
@@ -329,6 +349,36 @@ function rateLimitHit(
     rateLimitMap.set(id, { since: now, count: 1 });
   }
   return { limited: false };
+}
+
+// 속도 제한 차단 목록을 공용 blob 과 합치고 만료분을 지운다. checkHealth 주기(ops.ts)에서 부른다.
+// 새 차단이 있으면 blob 에 기록하고, blob 의 차단은 이 인스턴스 메모리로 가져온다. (최종 일관성)
+export async function syncRateBlocks(
+  blob: Pick<BlobStore, "getJSON" | "setJSON">,
+): Promise<void> {
+  const now = Date.now();
+  const hadLocal = rateBlocksDirty;
+  rateBlocksDirty = false;
+  const raw = await blob.getJSON(RATE_BLOCK_KEY).catch(() => null) as Record<string, unknown> | null;
+  let storedCount = 0;
+  if (raw && typeof raw === "object") {
+    for (const [k, v] of Object.entries(raw)) {
+      storedCount++;
+      const n = Number(v);
+      if (Number.isFinite(n) && n > now && n > (distributedRateBlocks.get(k) || 0)) {
+        distributedRateBlocks.set(k, n);
+      }
+    }
+  }
+  const merged: Record<string, number> = {};
+  for (const [k, v] of distributedRateBlocks) {
+    if (v > now) merged[k] = v;
+    else distributedRateBlocks.delete(k);
+  }
+  // 새 차단이 생겼거나, 저장본에 만료된 항목이 있으면 다시 쓴다.
+  if (hadLocal || Object.keys(merged).length !== storedCount) {
+    await blob.setJSON(RATE_BLOCK_KEY, merged).catch(() => {});
+  }
 }
 
 // IP 기준 속도 제한 (공개·비명령 엔드포인트용).
@@ -356,6 +406,8 @@ export function checkCommandRateLimit(req: Request): { limited: boolean; retryAf
 
 export function resetRateLimits(): void {
   rateLimitMap.clear();
+  distributedRateBlocks.clear();
+  rateBlocksDirty = false;
 }
 
 
