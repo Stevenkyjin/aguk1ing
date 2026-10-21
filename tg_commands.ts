@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.21 Ver. 1.9.6
+// 2026.10.21 Ver. 1.9.7
 // tg_commands.ts — 텔레그램 봇 명령 (알림을 받는 대화에서만. 판별·답장은 notify.ts, 여기는 내용만 만든다)
 //   보기   : /today 오늘 요약 · /stack [채널] · /excel [채널] · /stream
 //   후원   : /pending  처리 기다리는 후원(선택 대기 · 멈춘/실패한 후원)을 버튼과 함께 다시 보낸다 (소리 없이)
@@ -61,7 +61,16 @@ import {
 } from "./notify.ts";
 import { COPYRIGHT_OWNER } from "./integrity.ts";
 import { checkDailyMorningBriefing, runFullDiagnostics } from "./ops.ts";
-import { formatHighlightTimeline, readChatState } from "./ytchat.ts";
+import {
+  formatCmdStats,
+  formatHighlightTimeline,
+  formatVoteResult,
+  parseVoteSpec,
+  readChatState,
+  readCmdStats,
+  readVote,
+  VOTE_KEY,
+} from "./ytchat.ts";
 
 const PENDING_KEY_RE = /^donation_pending_(.+)_[0-9a-f]{32}$/;
 const PENDING_RESEND_MAX = 10;
@@ -214,6 +223,71 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
               "방송 시작 기준 시각이에요. VOD 다시보기에서 그 지점을 찾으면 됩니다.",
             ],
           },
+        };
+      }
+      case "vote": {
+        const spec = parseVoteSpec(args || "");
+        if (spec) {
+          await blob.setJSON(VOTE_KEY, {
+            active: true,
+            question: spec.question,
+            options: spec.options,
+            voters: {},
+            startedAt: new Date().toISOString(),
+          });
+          return {
+            level: "log",
+            title: "채팅 투표 시작",
+            body: {
+              lines: [
+                `**${spec.question}**`,
+                ...spec.options.map((o, i) => `${i + 1}. ${o}`),
+                "",
+                "시청자는 채팅에 번호(또는 보기 글자)를 치면 집계돼요. `/투표끝` 으로 마감합니다.",
+                "(채팅 읽기 YT_CHAT_ENABLED 가 켜져 있어야 집계됩니다)",
+              ],
+            },
+          };
+        }
+        // 인자가 없으면 현재 상태/결과
+        const vote = await readVote(blob);
+        if (!vote) {
+          return {
+            level: "log",
+            title: "채팅 투표",
+            body: {
+              lines: [
+                "진행 중인 투표가 없어요.",
+                "시작: `/투표 질문 | 보기1 | 보기2` (보기 2~6개)",
+              ],
+            },
+          };
+        }
+        return {
+          level: "log",
+          title: vote.active ? "투표 진행 중" : "지난 투표 결과",
+          body: { lines: formatVoteResult(vote) },
+        };
+      }
+      case "voteend": {
+        const vote = await readVote(blob);
+        if (!vote) {
+          return { level: "log", title: "채팅 투표", body: { lines: ["진행 중인 투표가 없어요."] } };
+        }
+        vote.active = false;
+        await blob.setJSON(VOTE_KEY, vote);
+        return { level: "log", title: "투표 결과", body: { lines: formatVoteResult(vote) } };
+      }
+      case "votecancel": {
+        await blob.delete(VOTE_KEY);
+        return { level: "log", title: "채팅 투표", body: { lines: ["투표를 취소했어요."] } };
+      }
+      case "chatstats": {
+        const stats = await readCmdStats(blob);
+        return {
+          level: "log",
+          title: "채팅 명령 통계",
+          body: { lines: formatCmdStats(stats) },
         };
       }
       case "briefing":

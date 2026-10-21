@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.21 Ver. 1.9.6
+// 2026.10.21 Ver. 1.9.7
 // announce.ts — Nightbot 공지 (즉시 전송 / 프리셋 / 예약 / 전송 로그 / 방송 시간 알림).
 // main.ts 가 80,000자 제한을 넘지 않도록 분리했다.
 // 공통 도구는 core.ts, 채팅 전송·기록은 stack.ts 에서 바로 가져온다.
@@ -55,7 +55,12 @@ import {
 import { type DonationToday, readDonationToday } from "./donation.ts";
 import { countYouTube } from "./usage.ts";
 import { pollLiveChat } from "./youtube_mod.ts";
-import { chatEnabled } from "./ytchat.ts";
+import {
+  chatEnabled,
+  formatModHits,
+  ingestChatConsumers,
+  moderationEnabled,
+} from "./ytchat.ts";
 
 const ANNOUNCE_GUARD_KEY = "announce_guard";
 const ANNOUNCE_RUN_LEASE_KEY = "announce_run_lease";
@@ -850,7 +855,19 @@ export async function handleAnnouncementRunDue(
               { videoId?: string; startedAt?: string; live?: boolean } | null
             >(blob, STREAM_REMINDER_STATE_KEY, null);
             if (st?.videoId && st.startedAt && st.live !== false) {
-              await pollLiveChat(blob, url, st);
+              const { messages } = await pollLiveChat(blob, url, st);
+              // 읽기 전용 소비자: 투표 집계 · 명령 통계 · 모더레이션 위반 감지
+              const hits = await ingestChatConsumers(blob, st.videoId, messages);
+              if (moderationEnabled()) {
+                if (hits.length) {
+                  await reportProblem(blob, "ytchat_mod", "⚠️ 채팅 위반 의심 감지", {
+                    lines: formatModHits(hits),
+                    hint: "자동 삭제는 하지 않았어요. 필요하면 `/ban` 으로 직접 조치하세요.",
+                  }, { level: "warning" });
+                } else {
+                  await reportResolved(blob, "ytchat_mod");
+                }
+              }
             }
           }
         } catch (err) {

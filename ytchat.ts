@@ -1,4 +1,4 @@
-// 2026.10.21 Ver. 1.9.6
+// 2026.10.21 Ver. 1.9.7
 // ytchat.ts — YouTube 라이브 채팅 리더 (기반) + #2 "채팅 폭발(ㅋㅋㅋ)" 하이라이트 타임라인.
 //
 // 설계
@@ -146,4 +146,179 @@ export async function readChatState(blob: Pick<BlobStore, "getJSON">): Promise<Y
 
 export function chatEnabled(): boolean {
   return (typeof Deno !== "undefined" ? Deno.env.get("YT_CHAT_ENABLED") : "")?.trim() === "1";
+}
+
+// ── 공통: 채팅 메시지 한 건 ──────────────────────────────────
+export type ChatMessage = { publishedAt: string; text: string; authorId: string };
+
+// ── #7 투표 (읽기 전용: 채팅으로 투표, 결과는 텔레그램) ──────────
+export const VOTE_KEY = "ytchat_vote";
+export type VoteState = {
+  active: boolean;
+  question: string;
+  options: string[];
+  voters: Record<string, number>; // 작성자 → 고른 번호(0-based). 마지막 투표가 유효.
+  startedAt?: string;
+};
+
+// "투표 질문 | 보기1 | 보기2" 를 파싱한다. 보기는 2~6개.
+export function parseVoteSpec(input: string): { question: string; options: string[] } | null {
+  const parts = input.split("|").map((s) => s.trim()).filter(Boolean);
+  if (parts.length < 3) return null; // 질문 + 보기 2개 이상
+  const question = parts[0];
+  const options = parts.slice(1, 7);
+  if (options.length < 2) return null;
+  return { question, options };
+}
+
+// 메시지가 어떤 보기에 투표하는지. 번호(1..N) 또는 보기 글자와 정확히 일치. 없으면 -1.
+export function parseVoteChoice(text: string, options: string[]): number {
+  const t = (text || "").trim();
+  const num = Number(t);
+  if (Number.isInteger(num) && num >= 1 && num <= options.length) return num - 1;
+  const lower = t.toLowerCase();
+  const idx = options.findIndex((o) => o.trim().toLowerCase() === lower);
+  return idx;
+}
+
+export function voteCounts(vote: VoteState): number[] {
+  const counts = vote.options.map(() => 0);
+  for (const idx of Object.values(vote.voters)) {
+    if (idx >= 0 && idx < counts.length) counts[idx]++;
+  }
+  return counts;
+}
+
+// 메시지들로 투표를 집계한다. (순수 함수 — voters 갱신)
+export function tallyVote(vote: VoteState, messages: ChatMessage[]): void {
+  if (!vote.active) return;
+  for (const m of messages) {
+    if (!m.authorId) continue;
+    const idx = parseVoteChoice(m.text, vote.options);
+    if (idx >= 0) vote.voters[m.authorId] = idx; // 마지막 선택이 유효
+  }
+}
+
+export function formatVoteResult(vote: VoteState): string[] {
+  const counts = voteCounts(vote);
+  const total = counts.reduce((a, b) => a + b, 0);
+  const max = Math.max(0, ...counts);
+  return [
+    `**${vote.question}**`,
+    `총 ${total}표`,
+    ...vote.options.map((o, i) => {
+      const n = counts[i];
+      const pct = total ? Math.round((n / total) * 100) : 0;
+      const win = n === max && n > 0 ? " 🏆" : "";
+      return `${i + 1}. ${o} — ${n}표 (${pct}%)${win}`;
+    }),
+  ];
+}
+
+// ── #5 명령/키워드 집계 (읽기 전용) ─────────────────────────
+export const CMD_STATS_KEY = "ytchat_cmdstats";
+export type CmdStats = { videoId?: string; commands: Record<string, number>; total: number };
+
+// 메시지에서 `!명령` 을 세어 stats 에 더한다. (순수 함수)
+export function countCommands(stats: CmdStats, messages: ChatMessage[]): void {
+  stats.commands = stats.commands ?? {};
+  for (const m of messages) {
+    const match = (m.text || "").trim().match(/^!([^\s!]{1,30})/);
+    if (!match) continue;
+    const cmd = match[1].toLowerCase();
+    stats.commands[cmd] = (stats.commands[cmd] || 0) + 1;
+    stats.total = (stats.total || 0) + 1;
+  }
+}
+
+export function formatCmdStats(stats: CmdStats): string[] {
+  const entries = Object.entries(stats.commands ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 12);
+  if (!entries.length) return ["아직 집계된 채팅 명령이 없어요. (`!명령` 형태)"];
+  return [
+    `이번 방송 채팅 명령 ${stats.total || 0}회`,
+    ...entries.map(([cmd, n], i) => `${i + 1}. \`!${cmd}\` — ${n}회`),
+  ];
+}
+
+// ── #6 자동 모더레이션 (읽기 전용: 위반 감지 → 신고만) ──────────
+export type ModHit = { authorId: string; text: string; reason: string };
+
+export function moderationEnabled(): boolean {
+  return (typeof Deno !== "undefined" ? Deno.env.get("YT_MOD_ENABLED") : "")?.trim() === "1";
+}
+
+export function bannedWords(): string[] {
+  const raw = (typeof Deno !== "undefined" ? Deno.env.get("YT_MOD_BANNED") : "") ?? "";
+  return raw.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+}
+
+// 위반 메시지를 찾는다. (순수 함수) 링크·금지어·과도한 도배(같은 글자 20회+) 감지.
+export function moderationHits(messages: ChatMessage[], banned: string[]): ModHit[] {
+  const hits: ModHit[] = [];
+  for (const m of messages) {
+    const text = m.text || "";
+    const lower = text.toLowerCase();
+    let reason = "";
+    if (/https?:\/\/|\b[\w-]+\.(?:com|net|kr|gg|io|xyz|link)\b/i.test(text)) reason = "링크/홍보 의심";
+    else {
+      const bad = banned.find((w) => w && lower.includes(w));
+      if (bad) reason = `금지어(${bad})`;
+      else if (/(.)\1{19,}/.test(text)) reason = "같은 글자 도배";
+    }
+    if (reason) hits.push({ authorId: m.authorId, text: text.slice(0, 120), reason });
+  }
+  return hits;
+}
+
+export function formatModHits(hits: ModHit[]): string[] {
+  const top = hits.slice(0, 10);
+  return [
+    `채팅 위반 의심 ${hits.length}건 감지 (자동 삭제는 하지 않았어요)`,
+    ...top.map((h) => `• [${h.reason}] ${h.text}`),
+    hits.length > top.length ? `…외 ${hits.length - top.length}건` : "",
+  ].filter(Boolean);
+}
+
+// ── blob 래퍼 & run-due 소비자 묶음 ───────────────────────────
+export async function readVote(blob: Pick<BlobStore, "getJSON">): Promise<VoteState | null> {
+  return await getJSONOr<VoteState | null>(blob, VOTE_KEY, null);
+}
+
+export async function readCmdStats(blob: Pick<BlobStore, "getJSON">): Promise<CmdStats> {
+  return (await getJSONOr<CmdStats | null>(blob, CMD_STATS_KEY, null)) ?? { commands: {}, total: 0 };
+}
+
+// run-due(1분) 안에서, 폴링한 메시지로 투표·명령통계를 갱신하고 모더레이션 위반을 돌려준다.
+// (모두 읽기 전용: YouTube 에 아무것도 쓰지 않는다)
+export async function ingestChatConsumers(
+  blob: BlobStore,
+  videoId: string | undefined,
+  messages: ChatMessage[],
+): Promise<ModHit[]> {
+  if (!messages.length) return [];
+  // 투표: 진행 중이면 집계
+  try {
+    const vote = await readVote(blob);
+    if (vote?.active) {
+      tallyVote(vote, messages);
+      await blob.setJSON(VOTE_KEY, vote);
+    }
+  } catch (err) {
+    console.error("투표 집계 오류:", String(err));
+  }
+  // 명령 통계: 방송 바뀌면 초기화
+  try {
+    const stats = await readCmdStats(blob);
+    if (videoId && stats.videoId !== videoId) {
+      stats.videoId = videoId;
+      stats.commands = {};
+      stats.total = 0;
+    }
+    countCommands(stats, messages);
+    await blob.setJSON(CMD_STATS_KEY, stats);
+  } catch (err) {
+    console.error("명령 통계 오류:", String(err));
+  }
+  // 모더레이션: 켜져 있으면 위반 목록 반환 (신고는 부르는 쪽에서)
+  return moderationEnabled() ? moderationHits(messages, bannedWords()) : [];
 }

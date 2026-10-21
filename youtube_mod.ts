@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.21 Ver. 1.9.6
+// 2026.10.21 Ver. 1.9.7
 // youtube_mod.ts — YouTube 생방송 채금/숨김 (liveChatBans) + OAuth 연결 관리.
 // main.ts 가 80,000자 제한을 넘지 않도록 분리했다. 패턴은 nightbot_oauth.ts 와 같다.
 //
@@ -1174,9 +1174,11 @@ export async function pollLiveChat(
   url: URL,
   stream: { videoId?: string; startedAt?: string },
   now = Date.now(),
-): Promise<{ polled: boolean; added: number }> {
-  if (!chatEnabled()) return { polled: false, added: 0 };
-  if (!stream?.videoId || !stream.startedAt) return { polled: false, added: 0 };
+): Promise<
+  { polled: boolean; added: number; messages: { publishedAt: string; text: string; authorId: string }[] }
+> {
+  if (!chatEnabled()) return { polled: false, added: 0, messages: [] };
+  if (!stream?.videoId || !stream.startedAt) return { polled: false, added: 0, messages: [] };
 
   const state = await readChatState(blob);
   // 새 방송이면 상태(채팅방 ID·페이지 토큰·버킷·하이라이트)를 초기화한다.
@@ -1198,7 +1200,7 @@ export async function pollLiveChat(
   }
 
   const params = new URLSearchParams({
-    part: "snippet",
+    part: "snippet,authorDetails",
     liveChatId: state.liveChatId,
     maxResults: "2000",
   });
@@ -1222,12 +1224,16 @@ export async function pollLiveChat(
   }
   const data = await res.json() as {
     nextPageToken?: string;
-    items?: { snippet?: { publishedAt?: string; displayMessage?: string } }[];
+    items?: {
+      snippet?: { publishedAt?: string; displayMessage?: string };
+      authorDetails?: { channelId?: string };
+    }[];
   };
   const messages = (data.items ?? [])
     .map((it) => ({
       publishedAt: it.snippet?.publishedAt || "",
       text: it.snippet?.displayMessage || "",
+      authorId: it.authorDetails?.channelId || "",
     }))
     .filter((m) => m.publishedAt);
   addMessages(state, messages);
@@ -1235,5 +1241,5 @@ export async function pollLiveChat(
   if (data.nextPageToken) state.pageToken = data.nextPageToken;
   state.updatedAt = new Date(now).toISOString();
   await blob.setJSON(YT_CHAT_STATE_KEY, state);
-  return { polled: true, added: messages.length };
+  return { polled: true, added: messages.length, messages };
 }

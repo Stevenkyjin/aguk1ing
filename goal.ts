@@ -1,4 +1,4 @@
-// 2026.10.21 Ver. 1.9.6
+// 2026.10.21 Ver. 1.9.7
 // goal.ts — 방송 화면용 "오늘 후원 목표 바" 오버레이.
 //   /goal?ch=채널            → OBS 브라우저 소스로 넣는 투명 배경 목표 바 (공개, 10초마다 /api/goal 읽음)
 //   GET  /api/goal?ch=채널   → { target, current, percent, day } (공개, 방송 화면이 읽는다)
