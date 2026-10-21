@@ -1003,6 +1003,10 @@ var init_notify = __esm({
         description: "\uCD5C\uADFC \uBCF4\uC548 \uCC28\uB2E8 \uAE30\uB85D (/security, /audit)"
       },
       {
+        command: "highlights",
+        description: "\uCC44\uD305 \uD558\uC774\uB77C\uC774\uD2B8 \uD0C0\uC784\uB77C\uC778 (/\uD558\uC774\uB77C\uC774\uD2B8)"
+      },
+      {
         command: "alerts",
         description: "\uC54C\uB9BC \uC885\uB958 \uCF1C\uACE0 \uB044\uAE30"
       },

@@ -2590,6 +2590,7 @@ function helpReply() {
         "\u2022 `/status` : \uC2DC\uC2A4\uD15C \uC2E4\uC2DC\uAC04 \uC0C1\uD0DC \uC694\uC57D",
         "\u2022 `/diag` : \uC11C\uBC84 6\uB300 \uD575\uC2EC \uAE30\uB2A5 \uC815\uBC00 \uC9C4\uB2E8 (`/check`, `/sever_maintance`)",
         "\u2022 `/security` : \uCD5C\uADFC \uBCF4\uC548 \uCC28\uB2E8 \uBC0F \uCE68\uC785 \uAE30\uB85D \uC870\uD68C (`/audit`)",
+        "\u2022 `/highlights` : \uCC44\uD305 \uD3ED\uBC1C\xB7\uBE75\uD130\uC9D0 \uAD6C\uAC04 \uD0C0\uC784\uB77C\uC778 (`/\uD558\uC774\uB77C\uC774\uD2B8`)",
         "\u200B",
         "\u{1F381} **\uD6C4\uC6D0 \uAD00\uB9AC**",
         "\u2022 `/pending` : \uCC98\uB9AC \uB300\uAE30 \uC911\uC778 \uD6C4\uC6D0\uC744 \uBC84\uD2BC\uACFC \uD568\uAED8 \uB2E4\uC2DC \uD638\uCD9C",
@@ -2947,6 +2948,10 @@ var init_notify = __esm({
         description: "\uCD5C\uADFC \uBCF4\uC548 \uCC28\uB2E8 \uAE30\uB85D (/security, /audit)"
       },
       {
+        command: "highlights",
+        description: "\uCC44\uD305 \uD558\uC774\uB77C\uC774\uD2B8 \uD0C0\uC784\uB77C\uC778 (/\uD558\uC774\uB77C\uC774\uD2B8)"
+      },
+      {
         command: "alerts",
         description: "\uC54C\uB9BC \uC885\uB958 \uCF1C\uACE0 \uB044\uAE30"
       },
@@ -2983,6 +2988,8 @@ var init_notify = __esm({
       \uCCB4\uD06C: "check",
       \uBCF4\uC548: "security",
       \uAC10\uC0AC: "security",
+      \uD558\uC774\uB77C\uC774\uD2B8: "highlights",
+      \uD0C0\uC784\uB77C\uC778: "highlights",
       \uBE0C\uB9AC\uD551: "briefing",
       \uBAA8\uB2DD: "briefing",
       \uB9AC\uD3EC\uD2B8: "briefing"
@@ -14761,6 +14768,124 @@ init_usage();
 init_core();
 init_notify();
 init_usage();
+
+// ytchat.ts
+init_core();
+var YT_CHAT_STATE_KEY = "ytchat_state";
+var BUCKET_MS = 3e4;
+var MIN_MSGS = 8;
+var SPIKE_FACTOR = 2;
+var LAUGH_PCT = 60;
+var RECENT_WINDOW = 10;
+var MAX_HIGHLIGHTS = 60;
+function isLaughMessage(text) {
+  if (!text) return false;
+  const kh = (text.match(/[ㅋㅎ]/g) || []).length;
+  if (kh >= 2) return true;
+  if (/[😂🤣]/u.test(text)) return true;
+  if (/\b(l+o+l+|lmao+|rofl)\b/i.test(text)) return true;
+  return false;
+}
+function clockFromMs(ms) {
+  const s = Math.max(0, Math.floor(ms / 1e3));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor(s % 3600 / 60);
+  const sec = s % 60;
+  const pad = (n) => String(n).padStart(2, "0");
+  return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${m}:${pad(sec)}`;
+}
+function median(nums) {
+  if (!nums.length) return 0;
+  const a = [
+    ...nums
+  ].sort((x, y) => x - y);
+  const mid = Math.floor(a.length / 2);
+  return a.length % 2 ? a[mid] : (a[mid - 1] + a[mid]) / 2;
+}
+function evaluateBucket(msgs, laughs, recent) {
+  if (msgs < MIN_MSGS) return null;
+  const laughPct = msgs > 0 ? Math.round(laughs / msgs * 100) : 0;
+  const base = Math.max(MIN_MSGS, median(recent) * SPIKE_FACTOR);
+  if (msgs >= base) return {
+    atMs: 0,
+    msgs,
+    laughPct,
+    kind: "burst"
+  };
+  if (laughPct >= LAUGH_PCT) return {
+    atMs: 0,
+    msgs,
+    laughPct,
+    kind: "laugh"
+  };
+  return null;
+}
+function finalizeBuckets(state, now) {
+  if (!state.startedAt) return;
+  const startMs = Date.parse(state.startedAt);
+  const curIdx = Math.floor((now - startMs) / BUCKET_MS);
+  const buckets = state.buckets ?? {};
+  const recent = state.recent ?? [];
+  const highlights = state.highlights ?? [];
+  const doneIdx = Object.keys(buckets).map(Number).filter((i) => i < curIdx).sort((a, b) => a - b);
+  for (const idx of doneIdx) {
+    const b = buckets[idx];
+    const hit = evaluateBucket(b.m, b.l, recent);
+    if (hit) {
+      hit.atMs = idx * BUCKET_MS + Math.floor(BUCKET_MS / 2);
+      highlights.push(hit);
+    }
+    recent.push(b.m);
+    while (recent.length > RECENT_WINDOW) recent.shift();
+    delete buckets[idx];
+  }
+  while (highlights.length > MAX_HIGHLIGHTS) highlights.shift();
+  state.buckets = buckets;
+  state.recent = recent;
+  state.highlights = highlights;
+}
+function addMessages(state, messages) {
+  if (!state.startedAt) return;
+  const startMs = Date.parse(state.startedAt);
+  const buckets = state.buckets ?? {};
+  for (const msg of messages) {
+    const rel = Date.parse(msg.publishedAt) - startMs;
+    if (!Number.isFinite(rel) || rel < 0) continue;
+    const idx = Math.floor(rel / BUCKET_MS);
+    const b = buckets[idx] ?? {
+      m: 0,
+      l: 0
+    };
+    b.m++;
+    if (isLaughMessage(msg.text)) b.l++;
+    buckets[idx] = b;
+  }
+  state.buckets = buckets;
+}
+function formatHighlightTimeline(highlights) {
+  if (!highlights.length) {
+    return [
+      "\uC544\uC9C1 \uAE30\uB85D\uB41C \uD558\uC774\uB77C\uC774\uD2B8\uAC00 \uC5C6\uC5B4\uC694.",
+      "\uBC29\uC1A1 \uC911 \uCC44\uD305\uC774 \uD3ED\uBC1C\uD558\uAC70\uB098 \uBE75 \uD130\uC9C4 \uAD6C\uAC04\uC774 \uC790\uB3D9\uC73C\uB85C \uC313\uC785\uB2C8\uB2E4."
+    ];
+  }
+  const top = [
+    ...highlights
+  ].sort((a, b) => a.atMs - b.atMs);
+  return top.map((h) => {
+    const icon2 = h.kind === "laugh" ? "\u{1F602}" : "\u{1F525}";
+    const tag = h.kind === "laugh" ? "\uBE75\uD130\uC9D0" : "\uCC44\uD305 \uD3ED\uBC1C";
+    return `${icon2} \`${clockFromMs(h.atMs)}\` ${tag} (${h.msgs}\uAC1C${h.laughPct ? `, \u314B ${h.laughPct}%` : ""})`;
+  });
+}
+async function readChatState(blob) {
+  return await getJSONOr(blob, YT_CHAT_STATE_KEY, null) ?? {};
+}
+function chatEnabled() {
+  return (typeof Deno !== "undefined" ? Deno.env.get("YT_CHAT_ENABLED") : "")?.trim() === "1";
+}
+
+// youtube_mod.ts
 var YT_TOKEN_KEY = "youtube_oauth_tokens";
 var YT_STATE_PREFIX = "youtube_oauth_state_";
 var YT_STATE_TTL_MS = 10 * 60 * 1e3;
@@ -15583,6 +15708,73 @@ function parseTimeoutArgs(args) {
     target,
     kind,
     seconds: Math.min(seconds || 300, 86400)
+  };
+}
+async function pollLiveChat(blob, url, stream, now = Date.now()) {
+  if (!chatEnabled()) return {
+    polled: false,
+    added: 0
+  };
+  if (!stream?.videoId || !stream.startedAt) return {
+    polled: false,
+    added: 0
+  };
+  const state = await readChatState(blob);
+  if (state.videoId !== stream.videoId) {
+    state.videoId = stream.videoId;
+    state.startedAt = stream.startedAt;
+    delete state.liveChatId;
+    delete state.pageToken;
+    state.buckets = {};
+    state.recent = [];
+    state.highlights = [];
+  }
+  if (!state.startedAt) state.startedAt = stream.startedAt;
+  const accessToken = await getYoutubeAccessToken(blob, url);
+  if (!state.liveChatId) {
+    const info = await getLiveChatId(blob, url);
+    state.liveChatId = info.liveChatId;
+  }
+  const params = new URLSearchParams({
+    part: "snippet",
+    liveChatId: state.liveChatId,
+    maxResults: "2000"
+  });
+  if (state.pageToken) params.set("pageToken", state.pageToken);
+  const res = await fetch("https://www.googleapis.com/youtube/v3/liveChat/messages?" + params, {
+    headers: {
+      authorization: `Bearer ${accessToken}`
+    },
+    signal: timeout2()
+  });
+  countYouTube(1);
+  if (res.status === 401) {
+    await res.body?.cancel?.().catch(() => {
+    });
+    await getYoutubeAccessToken(blob, url, true);
+    throw new Error("YouTube \uD1A0\uD070\uC744 \uAC31\uC2E0\uD588\uC2B5\uB2C8\uB2E4. \uB2E4\uC74C \uD3F4\uB9C1\uC5D0\uC11C \uC7AC\uC2DC\uB3C4\uD569\uB2C8\uB2E4.");
+  }
+  if (!res.ok) {
+    await res.body?.cancel?.().catch(() => {
+    });
+    if (res.status === 403 || res.status === 404) delete state.liveChatId;
+    await blob.setJSON(YT_CHAT_STATE_KEY, state).catch(() => {
+    });
+    throw new Error(`liveChat/messages ${res.status}`);
+  }
+  const data = await res.json();
+  const messages = (data.items ?? []).map((it) => ({
+    publishedAt: it.snippet?.publishedAt || "",
+    text: it.snippet?.displayMessage || ""
+  })).filter((m) => m.publishedAt);
+  addMessages(state, messages);
+  finalizeBuckets(state, now);
+  if (data.nextPageToken) state.pageToken = data.nextPageToken;
+  state.updatedAt = new Date(now).toISOString();
+  await blob.setJSON(YT_CHAT_STATE_KEY, state);
+  return {
+    polled: true,
+    added: messages.length
   };
 }
 
@@ -17270,6 +17462,16 @@ async function handleAnnouncementRunDue(req, url, blob) {
           level: "warning"
         });
       }
+      try {
+        if (chatEnabled()) {
+          const st = await getJSONOr(blob, STREAM_REMINDER_STATE_KEY, null);
+          if (st?.videoId && st.startedAt && st.live !== false) {
+            await pollLiveChat(blob, url, st);
+          }
+        }
+      } catch (err) {
+        console.error("\uB77C\uC774\uBE0C \uCC44\uD305 \uD3F4\uB9C1 \uC624\uB958:", String(err));
+      }
       return {
         ...result,
         reminderSent
@@ -17816,6 +18018,23 @@ function telegramCommands(blob, url) {
               logs.length > recent.length ? `\u2026\uC678 ${logs.length - recent.length}\uAC74 \uAE30\uB85D \uBCF4\uAD00 \uC911` : "",
               "\uC790\uC138\uD55C \uC804\uCCB4 \uB0B4\uC5ED\uC740 \uAD00\uB9AC \uD654\uBA74 \uB610\uB294 /diag \uC5D0\uC11C \uD655\uC778 \uAC00\uB2A5\uD569\uB2C8\uB2E4."
             ].filter(Boolean)
+          }
+        };
+      }
+      case "highlights":
+      case "timeline": {
+        const st = await readChatState(blob);
+        const lines = formatHighlightTimeline(st.highlights ?? []);
+        return {
+          level: "log",
+          title: "\uCC44\uD305 \uD558\uC774\uB77C\uC774\uD2B8 \uD0C0\uC784\uB77C\uC778",
+          suffix: st.highlights?.length ? `${st.highlights.length}\uAD6C\uAC04` : void 0,
+          body: {
+            lines: [
+              ...lines,
+              "",
+              "\uBC29\uC1A1 \uC2DC\uC791 \uAE30\uC900 \uC2DC\uAC01\uC774\uC5D0\uC694. VOD \uB2E4\uC2DC\uBCF4\uAE30\uC5D0\uC11C \uADF8 \uC9C0\uC810\uC744 \uCC3E\uC73C\uBA74 \uB429\uB2C8\uB2E4."
+            ]
           }
         };
       }
@@ -19133,7 +19352,7 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "1.9.5",
+        version: "1.9.6",
         latencyMs: Date.now() - start,
         timestamp: kstIso
       });
