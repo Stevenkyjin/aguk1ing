@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.21 Ver. 1.9.2
+// 2026.10.21 Ver. 1.9.3
 // restore_transaction.ts — 복원 작업의 실패·롤백 경로를 작은 함수로 분리한다.
 
 export async function runRestoreTransaction<T>(

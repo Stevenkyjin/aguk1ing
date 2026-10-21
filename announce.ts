@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.21 Ver. 1.9.2
+// 2026.10.21 Ver. 1.9.3
 // announce.ts — Nightbot 공지 (즉시 전송 / 프리셋 / 예약 / 전송 로그 / 방송 시간 알림).
 // main.ts 가 80,000자 제한을 넘지 않도록 분리했다.
 // 공통 도구는 core.ts, 채팅 전송·기록은 stack.ts 에서 바로 가져온다.
@@ -18,7 +18,7 @@
 //     (Cloudflare 크론과 관리자 "지금 보내기"가 겹쳐도 같은 예약을 두 번 보내지 않게)
 //   - 예약 상태를 바꿀 때는 항상 최신 목록을 다시 읽어 그 예약 하나만 고친다.
 //     (보내는 동안 관리자가 새로 넣은 예약을 옛 목록으로 덮어쓰지 않게)
-import { PRIMARY_CHANNEL, toNfc } from "./shared.ts";
+import { label, PRIMARY_CHANNEL, toNfc } from "./shared.ts";
 import {
   type BlobStore,
   checkAnnouncementCronKey,
@@ -38,8 +38,11 @@ import {
 } from "./core.ts";
 import {
   appendHistory,
+  formatStackForChat,
   HISTORY_RETENTION_MS,
   NIGHTBOT_MESSAGE_MAX,
+  readStack,
+  roundAmount,
   sendNightbotChat,
 } from "./stack.ts";
 import {
@@ -47,7 +50,9 @@ import {
   reportProblem,
   reportResolved,
   spanText,
+  won,
 } from "./notify.ts";
+import { type DonationToday, readDonationToday } from "./donation.ts";
 import { countYouTube } from "./usage.ts";
 
 const ANNOUNCE_GUARD_KEY = "announce_guard";
@@ -1134,6 +1139,55 @@ function notifyStreamEnd(
   }, { suffix: duration });
 }
 
+// 방송 결산 카드를 만든다. (데이터는 부르는 쪽이 읽어서 넘긴다 — 테스트하기 좋게 순수 함수로)
+export function buildStreamSettlement(
+  s: StreamReminderState,
+  endIso: string,
+  donation: DonationToday,
+  stack: Record<string, number>,
+): { title: string; suffix: string; body: { facts: string[]; lines: string[] } } {
+  const start = s.startedAt ?? endIso;
+  const duration = spanText(Date.parse(endIso) - Date.parse(start));
+  const items = Object.entries(donation.items).filter(([, n]) => n);
+  return {
+    title: "방송 결산",
+    suffix: duration,
+    body: {
+      facts: [`총 방송 시간: ${duration}`, s.title ? `🎬 ${s.title}` : "📺 YouTube Live"],
+      lines: [
+        `🕒 ${kstClock(start)} ~ ${kstClock(endIso, start)}`,
+        `💸 후원 ${donation.count}건 · ${won(donation.won)}` +
+          (donation.count
+            ? ` (바로 적립 ${donation.matched} · 선택 대기 ${donation.pending} · 단가 아님 ${donation.ignored})`
+            : ""),
+        items.length
+          ? `➕ 적립: ${items.map(([it, n]) => `${label(it)} +${roundAmount(n)}`).join(" · ")}`
+          : "➕ 후원으로 적립한 것 없음",
+        `📦 ${formatStackForChat(stack).replace(/^📢\s*/, "")}`,
+        "오늘도 방송 수고 많으셨습니다! 🎉",
+      ],
+    },
+  };
+}
+
+// 방송이 끝나면 오늘(방송일) 후원·스택을 모아 결산 카드를 텔레그램으로 보낸다.
+async function notifyStreamSettlement(
+  blob: BlobStore,
+  s: StreamReminderState,
+  endIso: string,
+): Promise<void> {
+  try {
+    const [donation, stack] = await Promise.all([
+      readDonationToday(blob, PRIMARY_CHANNEL),
+      readStack(blob, PRIMARY_CHANNEL),
+    ]);
+    const card = buildStreamSettlement(s, endIso, donation, stack);
+    await notifyEvent(blob, "stream", card.title, card.body, { suffix: card.suffix });
+  } catch (err) {
+    console.error("방송 결산 전송 실패:", String(err));
+  }
+}
+
 // 방송이 안 잡혔을 때: 종료 상태를 판별하여 종료 알림을 반환한다.
 // 저장은 부르는 쪽이 한다.
 export function markStreamOff(
@@ -1186,7 +1240,10 @@ export async function refreshStreamState(
     // 영상 ID·보낸 기록은 남겨 두고, 방송 중이 아니라는 것만 적는다.
     const ended = markStreamOff(state, videos, now);
     await blob.setJSON(STREAM_REMINDER_STATE_KEY, state);
-    if (ended) await notifyStreamEnd(blob, state, ended.endIso);
+    if (ended) {
+      await notifyStreamEnd(blob, state, ended.endIso);
+      await notifyStreamSettlement(blob, state, ended.endIso); // 종료 직후 오늘 결산 카드
+    }
     return null;
   }
   state.live = true;

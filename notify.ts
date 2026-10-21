@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.21 Ver. 1.9.2
+// 2026.10.21 Ver. 1.9.3
 // notify.ts — 텔레그램 알림 · 알림 버튼 · /status.
 //
 //   알림 모양 (Ver. 0.4.0)
