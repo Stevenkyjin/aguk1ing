@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.21 Ver. 1.9.4
+// 2026.10.21 Ver. 1.9.5
 // ui.ts — 공통 상수/검증, 모니터(방송 화면용) 화면.
 // 색·글꼴·부품은 ./theme.ts 에 있다.
 // Admin 화면은 ./admin_ui.ts, Admin 조각은 ./admin_parts.ts 로 분리했다.
