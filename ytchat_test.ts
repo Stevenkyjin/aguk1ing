@@ -1,4 +1,4 @@
-// 2026.10.21 Ver. 1.9.6
+// 2026.10.21 Ver. 1.9.7
 // ytchat_test.ts — YouTube 채팅 하이라이트(ytchat.ts) 순수 로직 테스트.
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
@@ -10,6 +10,13 @@ import {
   formatHighlightTimeline,
   isLaughMessage,
   type YtChatState,
+  parseVoteSpec,
+  tallyVote,
+  voteCounts,
+  formatVoteResult,
+  countCommands,
+  formatCmdStats,
+  moderationHits,
 } from "./ytchat.ts";
 
 Deno.test("isLaughMessage: ㅋㅋ·웃음 이모지·lol 을 웃음으로 본다", () => {
@@ -67,4 +74,51 @@ Deno.test("formatHighlightTimeline: 비어 있으면 안내, 있으면 시각순
   assert(lines[0].includes("0:30"));
   assert(lines[1].includes("2:00"));
   assert(lines.some((l) => l.includes("😂")) && lines.some((l) => l.includes("🔥")));
+});
+
+Deno.test("parseVoteSpec: 질문 | 보기... 파싱 (보기 2~6개)", () => {
+  const ok = parseVoteSpec("오늘 뭐할까 | 롤 | 발로 | 옵치");
+  assertEquals(ok?.question, "오늘 뭐할까");
+  assertEquals(ok?.options, ["롤", "발로", "옵치"]);
+  assertEquals(parseVoteSpec("질문만있음"), null); // 보기 없음
+  assertEquals(parseVoteSpec("질문 | 하나"), null); // 보기 1개
+});
+
+Deno.test("투표 집계: 번호/보기글자, 1인 1표(마지막 유효)", () => {
+  const vote = { active: true, question: "Q", options: ["A", "B"], voters: {} as Record<string, number> };
+  tallyVote(vote, [
+    { publishedAt: "", text: "1", authorId: "u1" },
+    { publishedAt: "", text: "B", authorId: "u2" },
+    { publishedAt: "", text: "2", authorId: "u1" }, // u1 가 마음 바꿈 → B
+    { publishedAt: "", text: "안녕", authorId: "u3" }, // 투표 아님
+  ]);
+  assertEquals(voteCounts(vote), [0, 2]); // A:0, B:2 (u1 최종 B, u2 B)
+  const lines = formatVoteResult(vote);
+  assert(lines.some((l) => l.includes("총 2표")));
+});
+
+Deno.test("countCommands: !명령 집계 상위 정렬", () => {
+  const stats = { commands: {}, total: 0 };
+  countCommands(stats, [
+    { publishedAt: "", text: "!스택", authorId: "a" },
+    { publishedAt: "", text: "!스택 흡연", authorId: "b" },
+    { publishedAt: "", text: "!호출", authorId: "c" },
+    { publishedAt: "", text: "그냥 채팅", authorId: "d" },
+  ]);
+  assertEquals(stats.total, 3);
+  assertEquals(stats.commands["스택"], 2);
+  assert(formatCmdStats(stats)[1].includes("스택"));
+});
+
+Deno.test("moderationHits: 링크·금지어·도배 감지 (읽기 전용)", () => {
+  const hits = moderationHits([
+    { publishedAt: "", text: "내 채널 봐주세요 https://spam.com", authorId: "a" },
+    { publishedAt: "", text: "정상 채팅", authorId: "b" },
+    { publishedAt: "", text: "이 바보야", authorId: "c" },
+    { publishedAt: "", text: "ㅋ".repeat(25), authorId: "d" },
+  ], ["바보"]);
+  assertEquals(hits.length, 3);
+  assert(hits.some((h) => h.reason.includes("링크")));
+  assert(hits.some((h) => h.reason.includes("금지어")));
+  assert(hits.some((h) => h.reason.includes("도배")));
 });

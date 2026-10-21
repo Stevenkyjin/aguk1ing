@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.21 Ver. 1.9.6
+// 2026.10.21 Ver. 1.9.7
 // notify.ts — 텔레그램 알림 · 알림 버튼 · /status.
 //
 //   알림 모양 (Ver. 0.4.0)
@@ -145,6 +145,8 @@ const BOT_COMMANDS = [
   { command: "unban", description: "YouTube 채금 해제 (/unban UC...)" },
   { command: "security", description: "최근 보안 차단 기록 (/security, /audit)" },
   { command: "highlights", description: "채팅 하이라이트 타임라인 (/하이라이트)" },
+  { command: "vote", description: "채팅 투표 시작/결과 (/투표, /투표끝)" },
+  { command: "chatstats", description: "채팅 명령 통계 (/채팅통계)" },
   { command: "alerts", description: "알림 종류 켜고 끄기" },
   { command: "status", description: "지금 상태 (크론·한도·문제)" },
   { command: "sever_maintance", description: "서버 종합 점검 테스트 (/diag, /check)" },
@@ -170,6 +172,11 @@ const KO_COMMANDS: Record<string, string> = {
   감사: "security",
   하이라이트: "highlights",
   타임라인: "highlights",
+  투표: "vote",
+  투표끝: "voteend",
+  투표결과: "voteend",
+  투표취소: "votecancel",
+  채팅통계: "chatstats",
   브리핑: "briefing",
   모닝: "briefing",
   리포트: "briefing",
@@ -1400,6 +1407,7 @@ function helpReply(): TgReply {
         "• `/diag` : 서버 6대 핵심 기능 정밀 진단 (`/check`, `/sever_maintance`)",
         "• `/security` : 최근 보안 차단 및 침입 기록 조회 (`/audit`)",
         "• `/highlights` : 채팅 폭발·빵터짐 구간 타임라인 (`/하이라이트`)",
+        "• `/vote` : 채팅 투표 `/투표 질문 | 보기1 | 보기2` · `/투표끝` · `/채팅통계`",
         "​",
         "🎁 **후원 관리**",
         "• `/pending` : 처리 대기 중인 후원을 버튼과 함께 다시 호출",

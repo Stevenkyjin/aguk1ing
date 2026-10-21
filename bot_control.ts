@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.21 Ver. 1.9.6
+// 2026.10.21 Ver. 1.9.7
 // bot_control.ts — 점검 모드 바꾸기. 관리 화면 스위치(main.ts) · 채팅 !스택 온/오프(main.ts) · 텔레그램 명령(tg_commands.ts)이 같이 쓴다.
 //   바꾼 뒤: 꺼진 봇의 Nightbot 타이머를 끄고(켜진 봇은 그때 끈 것만 다시 켜고), 텔레그램 "관리 변경"으로 알린다.
 //   notify=false 면 알리지 않는다. (텔레그램 명령은 그 대화에 바로 답하므로 따로 알리지 않는다)
