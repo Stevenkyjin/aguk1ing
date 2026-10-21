@@ -17473,6 +17473,42 @@ function notifyStreamEnd(blob, s, endIso) {
     suffix: duration
   });
 }
+function buildStreamSettlement(s, endIso, donation, stack) {
+  const start = s.startedAt ?? endIso;
+  const duration = spanText(Date.parse(endIso) - Date.parse(start));
+  const items = Object.entries(donation.items).filter(([, n]) => n);
+  return {
+    title: "\uBC29\uC1A1 \uACB0\uC0B0",
+    suffix: duration,
+    body: {
+      facts: [
+        `\uCD1D \uBC29\uC1A1 \uC2DC\uAC04: ${duration}`,
+        s.title ? `\u{1F3AC} ${s.title}` : "\u{1F4FA} YouTube Live"
+      ],
+      lines: [
+        `\u{1F552} ${kstClock2(start)} ~ ${kstClock2(endIso, start)}`,
+        `\u{1F4B8} \uD6C4\uC6D0 ${donation.count}\uAC74 \xB7 ${won(donation.won)}` + (donation.count ? ` (\uBC14\uB85C \uC801\uB9BD ${donation.matched} \xB7 \uC120\uD0DD \uB300\uAE30 ${donation.pending} \xB7 \uB2E8\uAC00 \uC544\uB2D8 ${donation.ignored})` : ""),
+        items.length ? `\u2795 \uC801\uB9BD: ${items.map(([it, n]) => `${label(it)} +${roundAmount(n)}`).join(" \xB7 ")}` : "\u2795 \uD6C4\uC6D0\uC73C\uB85C \uC801\uB9BD\uD55C \uAC83 \uC5C6\uC74C",
+        `\u{1F4E6} ${formatStackForChat(stack).replace(/^📢\s*/, "")}`,
+        "\uC624\uB298\uB3C4 \uBC29\uC1A1 \uC218\uACE0 \uB9CE\uC73C\uC168\uC2B5\uB2C8\uB2E4! \u{1F389}"
+      ]
+    }
+  };
+}
+async function notifyStreamSettlement(blob, s, endIso) {
+  try {
+    const [donation, stack] = await Promise.all([
+      readDonationToday(blob, PRIMARY_CHANNEL),
+      readStack(blob, PRIMARY_CHANNEL)
+    ]);
+    const card = buildStreamSettlement(s, endIso, donation, stack);
+    await notifyEvent(blob, "stream", card.title, card.body, {
+      suffix: card.suffix
+    });
+  } catch (err) {
+    console.error("\uBC29\uC1A1 \uACB0\uC0B0 \uC804\uC1A1 \uC2E4\uD328:", String(err));
+  }
+}
 function markStreamOff(state, videos, now) {
   const wasLive = state.live !== false;
   state.live = false;
@@ -17509,7 +17545,10 @@ async function refreshStreamState(blob, state, apiKey, now) {
   if (!live) {
     const ended = markStreamOff(state, videos, now);
     await blob.setJSON(STREAM_REMINDER_STATE_KEY, state);
-    if (ended) await notifyStreamEnd(blob, state, ended.endIso);
+    if (ended) {
+      await notifyStreamEnd(blob, state, ended.endIso);
+      await notifyStreamSettlement(blob, state, ended.endIso);
+    }
     return null;
   }
   state.live = true;
@@ -18882,7 +18921,7 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "1.9.2",
+        version: "1.9.3",
         latencyMs: Date.now() - start,
         timestamp: kstIso
       });
