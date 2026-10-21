@@ -895,6 +895,20 @@ function notifyTelegram(blob, title, detail = "", keyboard, opts = {}) {
     thread: opts.thread
   }));
 }
+async function clearLegacySecurityAlerts(blob) {
+  const alerts = await readAlerts(blob);
+  let removed = 0;
+  for (const k of Object.keys(alerts)) {
+    if (k.startsWith("sec_intrusion_")) {
+      delete alerts[k];
+      removed++;
+    }
+  }
+  if (removed > 0) {
+    await blob.setJSON(ALERTS_KEY, alerts);
+  }
+  return removed;
+}
 var TELEGRAM_API, SETTINGS_KEY, ALERTS_KEY, ALERTS_GUARD_KEY, LINK_CODE_TTL_MS, REMIND_MS, REMIND_MAX_MS, ACTIONS_KEY, ACTIONS_GUARD_KEY, ACTIONS_KEEP_MS, ACTIONS_MAX, ACTION_MSGS_MAX, WEBHOOK_KEY, TELEGRAM_WEBHOOK_PATH, WEBHOOK_REFRESH_MS, BOT_COMMANDS, DOT, LEVEL_BADGE, scrub, HOLD, noticeKey, botToken, telegramReady, NO_PREVIEW, MEMBER_CACHE_MS;
 var init_notify = __esm({
   "notify.ts"() {
@@ -1613,6 +1627,8 @@ async function checkHealth(blob) {
     await checkQuotas(blob);
     await checkToonationAlerts(blob);
     await checkCodeIntegrity(blob).catch((err) => console.error("\uCF54\uB4DC \uBB34\uACB0\uC131 \uD655\uC778 \uC624\uB958:", String(err)));
+    await clearLegacySecurityAlerts(blob).catch(() => {
+    });
     await checkDailyMorningBriefing(blob).catch((err) => console.error("\uC624\uC804 9\uC2DC \uC815\uAE30 \uBE0C\uB9AC\uD551 \uD655\uC778 \uC624\uB958:", String(err)));
   } catch (err) {
     console.error("\uC0C1\uD0DC \uC54C\uB9BC \uD655\uC778 \uC624\uB958:", String(err));
@@ -2008,7 +2024,10 @@ async function checkDailyMorningBriefing(blob, force = false) {
       if (parts.length) quotaLine = `\u{1F4CA} \uC77C\uC77C \uD55C\uB3C4: ${parts.join(" \xB7 ")}`;
     } catch {
     }
-    const activeAlerts = Object.values(await readAlerts(blob));
+    await clearLegacySecurityAlerts(blob).catch(() => {
+    });
+    const alertsObj = await readAlerts(blob);
+    const activeAlerts = Object.entries(alertsObj).filter(([k]) => !k.startsWith("sec_intrusion_")).map(([, a]) => a);
     const problemLines = activeAlerts.length ? activeAlerts.map((a) => `\u2022 \u{1F534} **${a.title}** (${durationText(a.since)}\uC9F8 \uC9C0\uC18D)`) : [
       "\u2022 \u{1F7E2} \uC9C4\uD589 \uC911\uC778 \uC2DC\uC2A4\uD15C \uC7A5\uC560 \uC5C6\uC74C (\uC57C\uAC04 \uBB34\uC7A5\uC560 \uD1B5\uACFC)"
     ];

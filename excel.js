@@ -676,6 +676,7 @@ __export(notify_exports, {
   channelTag: () => channelTag,
   choiceKeyboard: () => choiceKeyboard,
   choiceRows: () => choiceRows,
+  clearLegacySecurityAlerts: () => clearLegacySecurityAlerts,
   clearProblem: () => clearProblem,
   durationText: () => durationText,
   ensureWebhook: () => ensureWebhook,
@@ -1437,12 +1438,13 @@ async function telegramStatus(blob) {
   const env2 = (Deno.env.get("TELEGRAM_CHAT_ID") || "").trim();
   const saved = await readSettings(blob);
   const alerts = await readAlerts(blob);
+  const filteredAlerts = Object.entries(alerts).filter(([k]) => !k.startsWith("sec_intrusion_")).map(([, a]) => a);
   return {
     tokenSet: telegramReady(),
     chatSet: !!(env2 || saved),
     chatFromEnv: !!env2,
     name: env2 ? "" : saved?.name || "",
-    active: Object.values(alerts).map((a) => ({
+    active: filteredAlerts.map((a) => ({
       title: a.title,
       since: a.since,
       ...a.acked ? {
@@ -1914,7 +1916,10 @@ async function replyStatus(blob, chat, status) {
       ]
     };
   }
-  const alerts = Object.values(await readAlerts(blob));
+  await clearLegacySecurityAlerts(blob).catch(() => {
+  });
+  const alertsObj = await readAlerts(blob);
+  const alerts = Object.entries(alertsObj).filter(([k]) => !k.startsWith("sec_intrusion_")).map(([, a]) => a);
   const problems = alerts.length ? alerts.map((a) => `\u2022 ${DOT[a.level ?? "critical"]} **${a.title}** (${durationText(a.since)}\uC9F8 \uC9C0\uC18D${a.acked ? " \xB7 \uD655\uC778\uD568" : ""})`) : [
     "\u2022 \u{1F7E2} \uC9C4\uD589 \uC911\uC778 \uC2DC\uC2A4\uD15C \uC7A5\uC560 \uC5C6\uC74C"
   ];
@@ -2100,9 +2105,12 @@ async function recordSecurityIncident(blob, url, req, reason) {
         ],
         lines: [
           "\u26A0\uFE0F **\uBE44\uC778\uAC00 \uC811\uADFC \uB610\uB294 \uC704\uD611\uC774 \uC2E4\uC2DC\uAC04 \uCC28\uB2E8\uB418\uC5C8\uC2B5\uB2C8\uB2E4.**",
-          `\u2022 \uCC28\uB2E8 \uC0AC\uC720: **${clean(reason)}**`,
-          ua ? `\u2022 \uBE0C\uB77C\uC6B0\uC800/UA: ${clean(ua.slice(0, 80))}` : "",
-          "\u2022 \uC0C1\uC138 \uB0B4\uC5ED\uC740 /admin \uBCF4\uC548 \uAC10\uC0AC \uB85C\uADF8\uC5D0\uC11C \uD655\uC778\uD558\uC138\uC694."
+          `\u2022 \uBC1C\uC0DD \uC2DC\uAC01: <code>${kstTime2}</code>`,
+          `\u2022 \uC811\uC18D \uACBD\uB85C: <code>[${method}] ${clean(path)}</code>`,
+          `\u2022 \uD074\uB77C\uC774\uC5B8\uD2B8 IP: <code>${ip}</code>`,
+          `\u2022 \uCC28\uB2E8 \uC0AC\uC720: <b>${clean(reason)}</b>`,
+          ua ? `\u2022 \uBE0C\uB77C\uC6B0\uC800/UA: <code>${clean(ua.slice(0, 80))}</code>` : "",
+          "\u2022 \uC800\uC791\uAD8C\uC790: Stevenkyjin (All rights reserved)"
         ].filter(Boolean),
         hint: "\uC2DC\uC2A4\uD15C \uBCF4\uC548 \uADDC\uCE59(Security Guard)\uC5D0 \uC758\uD574 \uC989\uAC01 \uCC28\uB2E8\uB418\uC5C8\uC73C\uBA70 \uC2DC\uC2A4\uD15C\uC740 \uC548\uC804\uD569\uB2C8\uB2E4."
       });
@@ -2111,6 +2119,20 @@ async function recordSecurityIncident(blob, url, req, reason) {
     }
   }
   return record;
+}
+async function clearLegacySecurityAlerts(blob) {
+  const alerts = await readAlerts(blob);
+  let removed = 0;
+  for (const k of Object.keys(alerts)) {
+    if (k.startsWith("sec_intrusion_")) {
+      delete alerts[k];
+      removed++;
+    }
+  }
+  if (removed > 0) {
+    await blob.setJSON(ALERTS_KEY, alerts);
+  }
+  return removed;
 }
 var TELEGRAM_API, SETTINGS_KEY, ALERTS_KEY, ALERTS_GUARD_KEY, LINK_CODE_KEY, LINK_CODE_TTL_MS, LINK_CODE_DIGITS, LINK_HIT_KEY, REMIND_MS, REMIND_MAX_MS, ACTIONS_KEY, ACTIONS_GUARD_KEY, ACTIONS_KEEP_MS, ACTIONS_MAX, ACTION_MSGS_MAX, WEBHOOK_KEY, TELEGRAM_WEBHOOK_PATH, WEBHOOK_REFRESH_MS, BOT_COMMANDS, KO_COMMANDS, DOT, LEVEL_BADGE, scrub, HOLD, noticeKey, botToken, telegramReady, NO_PREVIEW, EVENTS_KEY, TG_EVENTS, EVENT_NAMES, VIEW_COMMANDS, MEMBER_CACHE_MS, memberCache, NOT_ALLOWED, securityAlertCache, secAlertWindowStart, secAlertBurst, secAlertLastAt, SEC_PER_IP_MS, SEC_WINDOW_MS, SEC_MAX_PER_WINDOW, SEC_MIN_GAP_MS, SECURITY_AUDIT_LOG_KEY, SECURITY_AUDIT_LOG_MAX, reportSecurityIncident;
 var init_notify = __esm({
