@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.21 Ver. 1.9.5
+// 2026.10.21 Ver. 1.9.6
 // youtube_mod.ts — YouTube 생방송 채금/숨김 (liveChatBans) + OAuth 연결 관리.
 // main.ts 가 80,000자 제한을 넘지 않도록 분리했다. 패턴은 nightbot_oauth.ts 와 같다.
 //
@@ -58,6 +58,13 @@ import {
   reportResolved,
 } from "./notify.ts";
 import { countYouTube } from "./usage.ts";
+import {
+  addMessages,
+  chatEnabled,
+  finalizeBuckets,
+  readChatState,
+  YT_CHAT_STATE_KEY,
+} from "./ytchat.ts";
 
 const YT_TOKEN_KEY = "youtube_oauth_tokens";
 const YT_STATE_PREFIX = "youtube_oauth_state_";
@@ -1158,4 +1165,75 @@ export function parseTimeoutArgs(
     return { error: "초는 1 이상 숫자로 적어주세요. 예) /tempchat 홍길동 600" };
   }
   return { target, kind, seconds: Math.min(seconds || 300, 86400) };
+}
+// ── 라이브 채팅 리더 (ytchat.ts 기반) ───────────────────────────
+// run-due(1분) 안에서 방송 중일 때만 호출한다. 새 메시지를 1회 읽어 하이라이트 버킷을 갱신한다.
+// stream 은 방송 상태(videoId·startedAt). 부르는 쪽이 넘긴다. (순환 import 방지)
+export async function pollLiveChat(
+  blob: BlobStore,
+  url: URL,
+  stream: { videoId?: string; startedAt?: string },
+  now = Date.now(),
+): Promise<{ polled: boolean; added: number }> {
+  if (!chatEnabled()) return { polled: false, added: 0 };
+  if (!stream?.videoId || !stream.startedAt) return { polled: false, added: 0 };
+
+  const state = await readChatState(blob);
+  // 새 방송이면 상태(채팅방 ID·페이지 토큰·버킷·하이라이트)를 초기화한다.
+  if (state.videoId !== stream.videoId) {
+    state.videoId = stream.videoId;
+    state.startedAt = stream.startedAt;
+    delete state.liveChatId;
+    delete state.pageToken;
+    state.buckets = {};
+    state.recent = [];
+    state.highlights = [];
+  }
+  if (!state.startedAt) state.startedAt = stream.startedAt;
+
+  const accessToken = await getYoutubeAccessToken(blob, url);
+  if (!state.liveChatId) {
+    const info = await getLiveChatId(blob, url); // 새 방송 때 1회만 (playlistItems+videos)
+    state.liveChatId = info.liveChatId;
+  }
+
+  const params = new URLSearchParams({
+    part: "snippet",
+    liveChatId: state.liveChatId,
+    maxResults: "2000",
+  });
+  if (state.pageToken) params.set("pageToken", state.pageToken);
+  const res = await fetch(
+    "https://www.googleapis.com/youtube/v3/liveChat/messages?" + params,
+    { headers: { authorization: `Bearer ${accessToken}` }, signal: timeout() },
+  );
+  countYouTube(1);
+  if (res.status === 401) {
+    await res.body?.cancel?.().catch(() => {});
+    await getYoutubeAccessToken(blob, url, true);
+    throw new Error("YouTube 토큰을 갱신했습니다. 다음 폴링에서 재시도합니다.");
+  }
+  if (!res.ok) {
+    await res.body?.cancel?.().catch(() => {});
+    // 채팅방이 끝났으면(403/404) 다음 방송에서 다시 잡도록 채팅방 ID 를 비운다.
+    if (res.status === 403 || res.status === 404) delete state.liveChatId;
+    await blob.setJSON(YT_CHAT_STATE_KEY, state).catch(() => {});
+    throw new Error(`liveChat/messages ${res.status}`);
+  }
+  const data = await res.json() as {
+    nextPageToken?: string;
+    items?: { snippet?: { publishedAt?: string; displayMessage?: string } }[];
+  };
+  const messages = (data.items ?? [])
+    .map((it) => ({
+      publishedAt: it.snippet?.publishedAt || "",
+      text: it.snippet?.displayMessage || "",
+    }))
+    .filter((m) => m.publishedAt);
+  addMessages(state, messages);
+  finalizeBuckets(state, now);
+  if (data.nextPageToken) state.pageToken = data.nextPageToken;
+  state.updatedAt = new Date(now).toISOString();
+  await blob.setJSON(YT_CHAT_STATE_KEY, state);
+  return { polled: true, added: messages.length };
 }

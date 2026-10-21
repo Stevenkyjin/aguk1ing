@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.21 Ver. 1.9.5
+// 2026.10.21 Ver. 1.9.6
 // announce.ts — Nightbot 공지 (즉시 전송 / 프리셋 / 예약 / 전송 로그 / 방송 시간 알림).
 // main.ts 가 80,000자 제한을 넘지 않도록 분리했다.
 // 공통 도구는 core.ts, 채팅 전송·기록은 stack.ts 에서 바로 가져온다.
@@ -54,6 +54,8 @@ import {
 } from "./notify.ts";
 import { type DonationToday, readDonationToday } from "./donation.ts";
 import { countYouTube } from "./usage.ts";
+import { pollLiveChat } from "./youtube_mod.ts";
+import { chatEnabled } from "./ytchat.ts";
 
 const ANNOUNCE_GUARD_KEY = "announce_guard";
 const ANNOUNCE_RUN_LEASE_KEY = "announce_run_lease";
@@ -840,6 +842,19 @@ export async function handleAnnouncementRunDue(
             quote: String(err),
             hint: "YOUTUBE_API_KEY와 YouTube API 하루 할당량을 확인해 주세요.",
           }, { level: "warning" });
+        }
+        // 라이브 채팅 하이라이트 수집 (YT_CHAT_ENABLED 켜졌고 방송 중일 때만). 실패해도 run-due 는 계속.
+        try {
+          if (chatEnabled()) {
+            const st = await getJSONOr<
+              { videoId?: string; startedAt?: string; live?: boolean } | null
+            >(blob, STREAM_REMINDER_STATE_KEY, null);
+            if (st?.videoId && st.startedAt && st.live !== false) {
+              await pollLiveChat(blob, url, st);
+            }
+          }
+        } catch (err) {
+          console.error("라이브 채팅 폴링 오류:", String(err));
         }
         return { ...result, reminderSent };
       },

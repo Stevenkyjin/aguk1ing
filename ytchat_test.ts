@@ -1,0 +1,70 @@
+// 2026.10.21 Ver. 1.9.6
+// ytchat_test.ts — YouTube 채팅 하이라이트(ytchat.ts) 순수 로직 테스트.
+import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
+import {
+  addMessages,
+  BUCKET_MS,
+  clockFromMs,
+  evaluateBucket,
+  finalizeBuckets,
+  formatHighlightTimeline,
+  isLaughMessage,
+  type YtChatState,
+} from "./ytchat.ts";
+
+Deno.test("isLaughMessage: ㅋㅋ·웃음 이모지·lol 을 웃음으로 본다", () => {
+  assert(isLaughMessage("ㅋㅋㅋㅋ"));
+  assert(isLaughMessage("아 ㅋㅋ 개웃기네"));
+  assert(isLaughMessage("😂😂"));
+  assert(isLaughMessage("lmao"));
+  assert(isLaughMessage("ㅎㅎ"));
+  assert(!isLaughMessage("ㅋ")); // 한 글자는 웃음 아님
+  assert(!isLaughMessage("안녕하세요"));
+  assert(!isLaughMessage(""));
+});
+
+Deno.test("clockFromMs: 방송 상대 시각을 H:MM:SS / M:SS 로", () => {
+  assertEquals(clockFromMs(0), "0:00");
+  assertEquals(clockFromMs(90_000), "1:30");
+  assertEquals(clockFromMs(3_661_000), "1:01:01");
+});
+
+Deno.test("evaluateBucket: 최소치 미만은 무시, 폭증은 burst, 웃음 비율 높으면 laugh", () => {
+  assertEquals(evaluateBucket(5, 5, [3, 2, 3]), null); // 최소 8 미만
+  const burst = evaluateBucket(30, 2, [5, 4, 6]); // 평균 대비 폭증
+  assert(burst && burst.kind === "burst");
+  const laugh = evaluateBucket(12, 9, [20, 22, 18]); // 물량은 평범해도 웃음 75%
+  assert(laugh && laugh.kind === "laugh");
+});
+
+Deno.test("addMessages + finalizeBuckets: 폭발 구간을 타임라인으로 기록한다", () => {
+  const start = Date.parse("2026-10-21T10:00:00.000Z");
+  const state: YtChatState = { startedAt: new Date(start).toISOString(), buckets: {}, recent: [], highlights: [] };
+  const at = (bucket: number, i: number) => new Date(start + bucket * BUCKET_MS + i).toISOString();
+
+  // 버킷 0~3: 평범(각 3개), 버킷 4: 폭발(40개)
+  const msgs: { publishedAt: string; text: string }[] = [];
+  for (let b = 0; b < 4; b++) for (let i = 0; i < 3; i++) msgs.push({ publishedAt: at(b, i), text: "ㅇㅇ" });
+  for (let i = 0; i < 40; i++) msgs.push({ publishedAt: at(4, i), text: i % 2 ? "ㅋㅋㅋ" : "대박" });
+  addMessages(state, msgs);
+
+  // 버킷 5 이후 시점에서 완료 처리 → 버킷 4 가 하이라이트로
+  finalizeBuckets(state, start + 6 * BUCKET_MS);
+  const hl = state.highlights ?? [];
+  assert(hl.length >= 1, "폭발 구간이 기록되지 않음");
+  const burst = hl.find((h) => h.msgs === 40);
+  assert(burst, "40개 버킷이 하이라이트에 없음");
+  assertEquals(burst!.atMs, 4 * BUCKET_MS + BUCKET_MS / 2);
+});
+
+Deno.test("formatHighlightTimeline: 비어 있으면 안내, 있으면 시각순 줄", () => {
+  assertEquals(formatHighlightTimeline([]).length >= 1, true);
+  const lines = formatHighlightTimeline([
+    { atMs: 120_000, msgs: 40, laughPct: 50, kind: "burst" },
+    { atMs: 30_000, msgs: 15, laughPct: 80, kind: "laugh" },
+  ]);
+  // 시각순 정렬: 0:30 이 먼저
+  assert(lines[0].includes("0:30"));
+  assert(lines[1].includes("2:00"));
+  assert(lines.some((l) => l.includes("😂")) && lines.some((l) => l.includes("🔥")));
+});

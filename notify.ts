@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.21 Ver. 1.9.5
+// 2026.10.21 Ver. 1.9.6
 // notify.ts — 텔레그램 알림 · 알림 버튼 · /status.
 //
 //   알림 모양 (Ver. 0.4.0)
@@ -144,6 +144,7 @@ const BOT_COMMANDS = [
   { command: "tempchat", description: "YouTube 채팅 시간제한 (/tempchat 닉네임 [초])" },
   { command: "unban", description: "YouTube 채금 해제 (/unban UC...)" },
   { command: "security", description: "최근 보안 차단 기록 (/security, /audit)" },
+  { command: "highlights", description: "채팅 하이라이트 타임라인 (/하이라이트)" },
   { command: "alerts", description: "알림 종류 켜고 끄기" },
   { command: "status", description: "지금 상태 (크론·한도·문제)" },
   { command: "sever_maintance", description: "서버 종합 점검 테스트 (/diag, /check)" },
@@ -167,6 +168,8 @@ const KO_COMMANDS: Record<string, string> = {
   체크: "check",
   보안: "security",
   감사: "security",
+  하이라이트: "highlights",
+  타임라인: "highlights",
   브리핑: "briefing",
   모닝: "briefing",
   리포트: "briefing",
@@ -1396,6 +1399,7 @@ function helpReply(): TgReply {
         "• `/status` : 시스템 실시간 상태 요약",
         "• `/diag` : 서버 6대 핵심 기능 정밀 진단 (`/check`, `/sever_maintance`)",
         "• `/security` : 최근 보안 차단 및 침입 기록 조회 (`/audit`)",
+        "• `/highlights` : 채팅 폭발·빵터짐 구간 타임라인 (`/하이라이트`)",
         "​",
         "🎁 **후원 관리**",
         "• `/pending` : 처리 대기 중인 후원을 버튼과 함께 다시 호출",
