@@ -11632,6 +11632,17 @@ var STACK_ACTIONS = [
 function isStackAction(value) {
   return STACK_ACTIONS.includes(value);
 }
+function milestoneStep() {
+  const raw = (typeof Deno !== "undefined" ? Deno.env.get("STACK_MILESTONE_STEP") : "") ?? "";
+  if (raw.trim() === "") return 10;
+  const v = Number(raw);
+  return Number.isFinite(v) && v >= 0 ? v : 10;
+}
+function milestoneReached(prev, next, step) {
+  if (step <= 0 || next <= prev) return null;
+  const m = Math.floor(next / step) * step;
+  return m > prev && m >= step ? m : null;
+}
 async function readStack(blob, channel) {
   return sanitizeStack(await getJSONOr(blob, `stack_${channel}`, null));
 }
@@ -11699,7 +11710,8 @@ async function applyStackActionInner(blob, channel, action, rawItem, rawAmount, 
     };
   }
   if (action === "\uCD94\uAC00") {
-    const next = roundAmount((stack[item] || 0) + amount);
+    const prev = stack[item] || 0;
+    const next = roundAmount(prev + amount);
     stack[item] = next;
     await writeStack(blob, channel, stack);
     await appendHistoryInner(blob, channel, {
@@ -11710,6 +11722,7 @@ async function applyStackActionInner(blob, channel, action, rawItem, rawAmount, 
       count: next,
       ...historyMeta
     });
+    const milestone = milestoneReached(prev, next, milestoneStep());
     return {
       ok: true,
       action,
@@ -11718,7 +11731,10 @@ async function applyStackActionInner(blob, channel, action, rawItem, rawAmount, 
       amount,
       count: next,
       stack,
-      message: `${label(item)} ${next}`
+      ...milestone ? {
+        milestone
+      } : {},
+      message: milestone ? `\u{1F389} ${label(item)} ${milestone} \uB2EC\uC131! (\uD604\uC7AC ${next})` : `${label(item)} ${next}`
     };
   }
   if (action === "\uCC28\uAC10") {
@@ -18921,7 +18937,7 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "1.9.3",
+        version: "1.9.4",
         latencyMs: Date.now() - start,
         timestamp: kstIso
       });
