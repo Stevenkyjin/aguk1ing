@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.21 Ver. 1.9.4
+// 2026.10.21 Ver. 1.9.5
 // integrity.ts — 소스코드 무결성 검증 및 비인가 변조(Tampering) 방지 모듈.
 //
 // 1. 핵심 파일들의 SHA-256 해시를 주기적으로 대조하여 코드 변조를 감지한다.

@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.21 Ver. 1.9.4
+// 2026.10.21 Ver. 1.9.5
 // main.ts — HTTP 진입점. 주소별로 알맞은 처리 함수에 넘긴다.
 //
 // 파일 구성 — 모든 파일은 같은 버전끼리 함께 배포할 것.
@@ -179,6 +179,14 @@ import {
   streamStatus,
 } from "./announce.ts";
 import { verifyDeploymentAuthorization } from "./integrity.ts";
+import {
+  goalSnapshot,
+  readGoalTarget,
+  renderGoalAdmin,
+  renderGoalOverlay,
+  sanitizeTarget,
+  writeGoalTarget,
+} from "./goal.ts";
 
 // 채널 key · 매일 초기화 목록을 바꿀 때 쓰는 잠금 (두 관리자가 동시에 바꿔도 덮어쓰지 않게)
 const SETTINGS_GUARD_KEY = "settings_guard";
@@ -1140,6 +1148,41 @@ async function route(
     // 방송 화면 설정 화면은 관리자 저장 버튼이 있어서 iframe 에 넣지 못하게 한다. (방송 화면 자체는 그대로)
     return htmlResponse(renderMonitorHtml(false), 200, NO_FRAME_HEADERS);
   }
+
+  // ── 후원 목표 바 (goal.ts) ──────────────────────────────────
+  // /goal?ch= : OBS 방송 화면용 투명 오버레이 (공개). 채널이 없거나 잘못되면 빈 페이지.
+  if (url.pathname === "/goal") {
+    const channel = getValidatedChannel(url.searchParams.get("ch"));
+    if (!channel) return htmlResponse("<!doctype html><title>후원 목표</title>", 200);
+    return htmlResponse(renderGoalOverlay(channel));
+  }
+  // /api/goal?ch= : 방송 화면이 10초마다 읽는 현재 모금액/목표 (공개, 읽기 전용)
+  if (url.pathname === "/api/goal") {
+    if (req.method !== "GET") {
+      return jsonResponse({ ok: false, error: "Method Not Allowed" }, 405, { Allow: "GET" });
+    }
+    const channel = getValidatedChannel(url.searchParams.get("ch"));
+    if (!channel) return jsonResponse({ ok: false, error: "유효하지 않은 채널명입니다." }, 400);
+    return jsonResponse({ ok: true, channel, ...(await goalSnapshot(blob, channel)) });
+  }
+  // /admin/goal : 목표 금액 설정 (관리자). GET=폼, POST=저장.
+  if (url.pathname === "/admin/goal") {
+    if (!(await getAuthenticatedAdminUser(req))) return unauthorizedResponse();
+    if (req.method === "GET") {
+      const channel = getValidatedChannel(url.searchParams.get("ch")) || PRIMARY_CHANNEL;
+      const target = await readGoalTarget(blob, channel);
+      return htmlResponse(renderGoalAdmin(channel, target), 200, NO_FRAME_HEADERS);
+    }
+    if (req.method !== "POST") {
+      return jsonResponse({ ok: false, error: "Method Not Allowed" }, 405, { Allow: "GET, POST" });
+    }
+    const body = await readJsonBody(req);
+    const channel = getValidatedChannel((body as { channel?: unknown })?.channel);
+    if (!channel) return jsonResponse({ ok: false, error: "유효하지 않은 채널명입니다." }, 400);
+    const target = sanitizeTarget((body as { target?: unknown })?.target);
+    await writeGoalTarget(blob, channel, target);
+    return jsonResponse({ ok: true, channel, target });
+  }
   // 짧은 주소 /m/<토큰>: 긴 주소와 같은 방송 화면. 페이지 안에도 채널 이름은 넣지 않는다.
   // 없는(바뀐) 토큰이면 방송에 아무것도 안 보이도록 빈 투명 페이지를 준다.
   const shortMatch = url.pathname.match(/^\/m\/([^/]+)\/?$/);
@@ -1220,7 +1263,7 @@ async function route(
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "1.9.4",
+        version: "1.9.5",
         latencyMs: Date.now() - start,
         timestamp: kstIso,
       });
