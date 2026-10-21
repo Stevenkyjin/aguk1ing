@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.21 Ver. 1.9.3
+// 2026.10.21 Ver. 1.9.4
 // stack.ts — 스택 장부 엔진 (읽기·쓰기·추가/차감/삭제/초기화), History, 점검 모드, Nightbot 채팅 전송.
 // main.ts · donation.ts · announce.ts 가 모두 여기서 바로 가져다 쓴다.
 //
@@ -298,7 +298,23 @@ export type ActionResult = {
   stack: Record<string, number>;
   message: string;
   error?: string;
+  milestone?: number; // 이번 추가로 넘어선 마일스톤 (예: 10, 20 …). 없으면 생략.
 };
+
+// 마일스톤 간격. STACK_MILESTONE_STEP(기본 10). 0 또는 음수면 축하 끔.
+function milestoneStep(): number {
+  const raw = (typeof Deno !== "undefined" ? Deno.env.get("STACK_MILESTONE_STEP") : "") ?? "";
+  if (raw.trim() === "") return 10;
+  const v = Number(raw);
+  return Number.isFinite(v) && v >= 0 ? v : 10;
+}
+
+// prev → next 로 늘어나면서 새로 넘어선 가장 큰 마일스톤(step 의 배수)을 돌려준다. 없으면 null.
+export function milestoneReached(prev: number, next: number, step: number): number | null {
+  if (step <= 0 || next <= prev) return null;
+  const m = Math.floor(next / step) * step;
+  return m > prev && m >= step ? m : null;
+}
 
 export async function readStack(
   blob: { getJSON: (k: string) => Promise<unknown> },
@@ -418,7 +434,8 @@ async function applyStackActionInner(
   }
 
   if (action === "추가") {
-    const next = roundAmount((stack[item] || 0) + amount);
+    const prev = stack[item] || 0;
+    const next = roundAmount(prev + amount);
     stack[item] = next;
     await writeStack(blob, channel, stack);
     await appendHistoryInner(blob, channel, {
@@ -429,6 +446,7 @@ async function applyStackActionInner(
       count: next,
       ...historyMeta,
     });
+    const milestone = milestoneReached(prev, next, milestoneStep());
     return {
       ok: true,
       action,
@@ -437,7 +455,10 @@ async function applyStackActionInner(
       amount,
       count: next,
       stack,
-      message: `${label(item)} ${next}`,
+      ...(milestone ? { milestone } : {}),
+      message: milestone
+        ? `🎉 ${label(item)} ${milestone} 달성! (현재 ${next})`
+        : `${label(item)} ${next}`,
     };
   }
 

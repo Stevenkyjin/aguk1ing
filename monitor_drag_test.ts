@@ -1,4 +1,4 @@
-// 2026.10.21 Ver. 1.9.3
+// 2026.10.21 Ver. 1.9.4
 // monitor_drag_test.ts — 방송 화면 배지 자리 저장(POST /api/monitor-pos) 권한 회귀 테스트.
 import { handleMonitorPos } from "./monitor_drag.ts";
 import { type BlobStore, resetLoginLimits } from "./core.ts";
