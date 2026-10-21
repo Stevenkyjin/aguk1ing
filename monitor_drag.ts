@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.21 Ver. 1.9.5
+// 2026.10.21 Ver. 1.9.6
 // monitor_drag.ts — 방송 화면 배지 끌어 옮기기 · 옮긴 자리 저장
 //
 // 방송 화면(/monitor?ch=채널, /m/<토큰>)의 배지를 마우스로 끌어 옮기고,

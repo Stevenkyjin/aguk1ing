@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.21 Ver. 1.9.5
+// 2026.10.21 Ver. 1.9.6
 // stack.ts — 스택 장부 엔진 (읽기·쓰기·추가/차감/삭제/초기화), History, 점검 모드, Nightbot 채팅 전송.
 // main.ts · donation.ts · announce.ts 가 모두 여기서 바로 가져다 쓴다.
 //

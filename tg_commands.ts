@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.21 Ver. 1.9.5
+// 2026.10.21 Ver. 1.9.6
 // tg_commands.ts — 텔레그램 봇 명령 (알림을 받는 대화에서만. 판별·답장은 notify.ts, 여기는 내용만 만든다)
 //   보기   : /today 오늘 요약 · /stack [채널] · /excel [채널] · /stream
 //   후원   : /pending  처리 기다리는 후원(선택 대기 · 멈춘/실패한 후원)을 버튼과 함께 다시 보낸다 (소리 없이)
@@ -61,6 +61,7 @@ import {
 } from "./notify.ts";
 import { COPYRIGHT_OWNER } from "./integrity.ts";
 import { checkDailyMorningBriefing, runFullDiagnostics } from "./ops.ts";
+import { formatHighlightTimeline, readChatState } from "./ytchat.ts";
 
 const PENDING_KEY_RE = /^donation_pending_(.+)_[0-9a-f]{32}$/;
 const PENDING_RESEND_MAX = 10;
@@ -195,6 +196,23 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
               logs.length > recent.length ? `…외 ${logs.length - recent.length}건 기록 보관 중` : "",
               "자세한 전체 내역은 관리 화면 또는 /diag 에서 확인 가능합니다.",
             ].filter(Boolean),
+          },
+        };
+      }
+      case "highlights":
+      case "timeline": {
+        const st = await readChatState(blob);
+        const lines = formatHighlightTimeline(st.highlights ?? []);
+        return {
+          level: "log",
+          title: "채팅 하이라이트 타임라인",
+          suffix: st.highlights?.length ? `${st.highlights.length}구간` : undefined,
+          body: {
+            lines: [
+              ...lines,
+              "",
+              "방송 시작 기준 시각이에요. VOD 다시보기에서 그 지점을 찾으면 됩니다.",
+            ],
           },
         };
       }
