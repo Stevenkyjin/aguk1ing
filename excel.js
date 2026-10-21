@@ -1847,6 +1847,7 @@ function helpReply() {
         "\u2022 `/diag` : \uC11C\uBC84 6\uB300 \uD575\uC2EC \uAE30\uB2A5 \uC815\uBC00 \uC9C4\uB2E8 (`/check`, `/sever_maintance`)",
         "\u2022 `/security` : \uCD5C\uADFC \uBCF4\uC548 \uCC28\uB2E8 \uBC0F \uCE68\uC785 \uAE30\uB85D \uC870\uD68C (`/audit`)",
         "\u2022 `/highlights` : \uCC44\uD305 \uD3ED\uBC1C\xB7\uBE75\uD130\uC9D0 \uAD6C\uAC04 \uD0C0\uC784\uB77C\uC778 (`/\uD558\uC774\uB77C\uC774\uD2B8`)",
+        "\u2022 `/vote` : \uCC44\uD305 \uD22C\uD45C `/\uD22C\uD45C \uC9C8\uBB38 | \uBCF4\uAE301 | \uBCF4\uAE302` \xB7 `/\uD22C\uD45C\uB05D` \xB7 `/\uCC44\uD305\uD1B5\uACC4`",
         "\u200B",
         "\u{1F381} **\uD6C4\uC6D0 \uAD00\uB9AC**",
         "\u2022 `/pending` : \uCC98\uB9AC \uB300\uAE30 \uC911\uC778 \uD6C4\uC6D0\uC744 \uBC84\uD2BC\uACFC \uD568\uAED8 \uB2E4\uC2DC \uD638\uCD9C",
@@ -2208,6 +2209,14 @@ var init_notify = __esm({
         description: "\uCC44\uD305 \uD558\uC774\uB77C\uC774\uD2B8 \uD0C0\uC784\uB77C\uC778 (/\uD558\uC774\uB77C\uC774\uD2B8)"
       },
       {
+        command: "vote",
+        description: "\uCC44\uD305 \uD22C\uD45C \uC2DC\uC791/\uACB0\uACFC (/\uD22C\uD45C, /\uD22C\uD45C\uB05D)"
+      },
+      {
+        command: "chatstats",
+        description: "\uCC44\uD305 \uBA85\uB839 \uD1B5\uACC4 (/\uCC44\uD305\uD1B5\uACC4)"
+      },
+      {
         command: "alerts",
         description: "\uC54C\uB9BC \uC885\uB958 \uCF1C\uACE0 \uB044\uAE30"
       },
@@ -2246,6 +2255,11 @@ var init_notify = __esm({
       \uAC10\uC0AC: "security",
       \uD558\uC774\uB77C\uC774\uD2B8: "highlights",
       \uD0C0\uC784\uB77C\uC778: "highlights",
+      \uD22C\uD45C: "vote",
+      \uD22C\uD45C\uB05D: "voteend",
+      \uD22C\uD45C\uACB0\uACFC: "voteend",
+      \uD22C\uD45C\uCDE8\uC18C: "votecancel",
+      \uCC44\uD305\uD1B5\uACC4: "chatstats",
       \uBE0C\uB9AC\uD551: "briefing",
       \uBAA8\uB2DD: "briefing",
       \uB9AC\uD3EC\uD2B8: "briefing"

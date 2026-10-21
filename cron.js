@@ -1007,6 +1007,14 @@ var init_notify = __esm({
         description: "\uCC44\uD305 \uD558\uC774\uB77C\uC774\uD2B8 \uD0C0\uC784\uB77C\uC778 (/\uD558\uC774\uB77C\uC774\uD2B8)"
       },
       {
+        command: "vote",
+        description: "\uCC44\uD305 \uD22C\uD45C \uC2DC\uC791/\uACB0\uACFC (/\uD22C\uD45C, /\uD22C\uD45C\uB05D)"
+      },
+      {
+        command: "chatstats",
+        description: "\uCC44\uD305 \uBA85\uB839 \uD1B5\uACC4 (/\uCC44\uD305\uD1B5\uACC4)"
+      },
+      {
         command: "alerts",
         description: "\uC54C\uB9BC \uC885\uB958 \uCF1C\uACE0 \uB044\uAE30"
       },

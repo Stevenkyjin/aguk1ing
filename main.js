@@ -2591,6 +2591,7 @@ function helpReply() {
         "\u2022 `/diag` : \uC11C\uBC84 6\uB300 \uD575\uC2EC \uAE30\uB2A5 \uC815\uBC00 \uC9C4\uB2E8 (`/check`, `/sever_maintance`)",
         "\u2022 `/security` : \uCD5C\uADFC \uBCF4\uC548 \uCC28\uB2E8 \uBC0F \uCE68\uC785 \uAE30\uB85D \uC870\uD68C (`/audit`)",
         "\u2022 `/highlights` : \uCC44\uD305 \uD3ED\uBC1C\xB7\uBE75\uD130\uC9D0 \uAD6C\uAC04 \uD0C0\uC784\uB77C\uC778 (`/\uD558\uC774\uB77C\uC774\uD2B8`)",
+        "\u2022 `/vote` : \uCC44\uD305 \uD22C\uD45C `/\uD22C\uD45C \uC9C8\uBB38 | \uBCF4\uAE301 | \uBCF4\uAE302` \xB7 `/\uD22C\uD45C\uB05D` \xB7 `/\uCC44\uD305\uD1B5\uACC4`",
         "\u200B",
         "\u{1F381} **\uD6C4\uC6D0 \uAD00\uB9AC**",
         "\u2022 `/pending` : \uCC98\uB9AC \uB300\uAE30 \uC911\uC778 \uD6C4\uC6D0\uC744 \uBC84\uD2BC\uACFC \uD568\uAED8 \uB2E4\uC2DC \uD638\uCD9C",
@@ -2952,6 +2953,14 @@ var init_notify = __esm({
         description: "\uCC44\uD305 \uD558\uC774\uB77C\uC774\uD2B8 \uD0C0\uC784\uB77C\uC778 (/\uD558\uC774\uB77C\uC774\uD2B8)"
       },
       {
+        command: "vote",
+        description: "\uCC44\uD305 \uD22C\uD45C \uC2DC\uC791/\uACB0\uACFC (/\uD22C\uD45C, /\uD22C\uD45C\uB05D)"
+      },
+      {
+        command: "chatstats",
+        description: "\uCC44\uD305 \uBA85\uB839 \uD1B5\uACC4 (/\uCC44\uD305\uD1B5\uACC4)"
+      },
+      {
         command: "alerts",
         description: "\uC54C\uB9BC \uC885\uB958 \uCF1C\uACE0 \uB044\uAE30"
       },
@@ -2990,6 +2999,11 @@ var init_notify = __esm({
       \uAC10\uC0AC: "security",
       \uD558\uC774\uB77C\uC774\uD2B8: "highlights",
       \uD0C0\uC784\uB77C\uC778: "highlights",
+      \uD22C\uD45C: "vote",
+      \uD22C\uD45C\uB05D: "voteend",
+      \uD22C\uD45C\uACB0\uACFC: "voteend",
+      \uD22C\uD45C\uCDE8\uC18C: "votecancel",
+      \uCC44\uD305\uD1B5\uACC4: "chatstats",
       \uBE0C\uB9AC\uD551: "briefing",
       \uBAA8\uB2DD: "briefing",
       \uB9AC\uD3EC\uD2B8: "briefing"
@@ -14884,6 +14898,146 @@ async function readChatState(blob) {
 function chatEnabled() {
   return (typeof Deno !== "undefined" ? Deno.env.get("YT_CHAT_ENABLED") : "")?.trim() === "1";
 }
+var VOTE_KEY = "ytchat_vote";
+function parseVoteSpec(input) {
+  const parts = input.split("|").map((s) => s.trim()).filter(Boolean);
+  if (parts.length < 3) return null;
+  const question = parts[0];
+  const options = parts.slice(1, 7);
+  if (options.length < 2) return null;
+  return {
+    question,
+    options
+  };
+}
+function parseVoteChoice(text, options) {
+  const t = (text || "").trim();
+  const num2 = Number(t);
+  if (Number.isInteger(num2) && num2 >= 1 && num2 <= options.length) return num2 - 1;
+  const lower = t.toLowerCase();
+  const idx = options.findIndex((o) => o.trim().toLowerCase() === lower);
+  return idx;
+}
+function voteCounts(vote) {
+  const counts = vote.options.map(() => 0);
+  for (const idx of Object.values(vote.voters)) {
+    if (idx >= 0 && idx < counts.length) counts[idx]++;
+  }
+  return counts;
+}
+function tallyVote(vote, messages) {
+  if (!vote.active) return;
+  for (const m of messages) {
+    if (!m.authorId) continue;
+    const idx = parseVoteChoice(m.text, vote.options);
+    if (idx >= 0) vote.voters[m.authorId] = idx;
+  }
+}
+function formatVoteResult(vote) {
+  const counts = voteCounts(vote);
+  const total = counts.reduce((a, b) => a + b, 0);
+  const max = Math.max(0, ...counts);
+  return [
+    `**${vote.question}**`,
+    `\uCD1D ${total}\uD45C`,
+    ...vote.options.map((o, i) => {
+      const n = counts[i];
+      const pct = total ? Math.round(n / total * 100) : 0;
+      const win = n === max && n > 0 ? " \u{1F3C6}" : "";
+      return `${i + 1}. ${o} \u2014 ${n}\uD45C (${pct}%)${win}`;
+    })
+  ];
+}
+var CMD_STATS_KEY = "ytchat_cmdstats";
+function countCommands(stats, messages) {
+  stats.commands = stats.commands ?? {};
+  for (const m of messages) {
+    const match = (m.text || "").trim().match(/^!([^\s!]{1,30})/);
+    if (!match) continue;
+    const cmd = match[1].toLowerCase();
+    stats.commands[cmd] = (stats.commands[cmd] || 0) + 1;
+    stats.total = (stats.total || 0) + 1;
+  }
+}
+function formatCmdStats(stats) {
+  const entries = Object.entries(stats.commands ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 12);
+  if (!entries.length) return [
+    "\uC544\uC9C1 \uC9D1\uACC4\uB41C \uCC44\uD305 \uBA85\uB839\uC774 \uC5C6\uC5B4\uC694. (`!\uBA85\uB839` \uD615\uD0DC)"
+  ];
+  return [
+    `\uC774\uBC88 \uBC29\uC1A1 \uCC44\uD305 \uBA85\uB839 ${stats.total || 0}\uD68C`,
+    ...entries.map(([cmd, n], i) => `${i + 1}. \`!${cmd}\` \u2014 ${n}\uD68C`)
+  ];
+}
+function moderationEnabled() {
+  return (typeof Deno !== "undefined" ? Deno.env.get("YT_MOD_ENABLED") : "")?.trim() === "1";
+}
+function bannedWords() {
+  const raw = (typeof Deno !== "undefined" ? Deno.env.get("YT_MOD_BANNED") : "") ?? "";
+  return raw.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+}
+function moderationHits(messages, banned) {
+  const hits = [];
+  for (const m of messages) {
+    const text = m.text || "";
+    const lower = text.toLowerCase();
+    let reason = "";
+    if (/https?:\/\/|\b[\w-]+\.(?:com|net|kr|gg|io|xyz|link)\b/i.test(text)) reason = "\uB9C1\uD06C/\uD64D\uBCF4 \uC758\uC2EC";
+    else {
+      const bad = banned.find((w) => w && lower.includes(w));
+      if (bad) reason = `\uAE08\uC9C0\uC5B4(${bad})`;
+      else if (/(.)\1{19,}/.test(text)) reason = "\uAC19\uC740 \uAE00\uC790 \uB3C4\uBC30";
+    }
+    if (reason) hits.push({
+      authorId: m.authorId,
+      text: text.slice(0, 120),
+      reason
+    });
+  }
+  return hits;
+}
+function formatModHits(hits) {
+  const top = hits.slice(0, 10);
+  return [
+    `\uCC44\uD305 \uC704\uBC18 \uC758\uC2EC ${hits.length}\uAC74 \uAC10\uC9C0 (\uC790\uB3D9 \uC0AD\uC81C\uB294 \uD558\uC9C0 \uC54A\uC558\uC5B4\uC694)`,
+    ...top.map((h) => `\u2022 [${h.reason}] ${h.text}`),
+    hits.length > top.length ? `\u2026\uC678 ${hits.length - top.length}\uAC74` : ""
+  ].filter(Boolean);
+}
+async function readVote(blob) {
+  return await getJSONOr(blob, VOTE_KEY, null);
+}
+async function readCmdStats(blob) {
+  return await getJSONOr(blob, CMD_STATS_KEY, null) ?? {
+    commands: {},
+    total: 0
+  };
+}
+async function ingestChatConsumers(blob, videoId, messages) {
+  if (!messages.length) return [];
+  try {
+    const vote = await readVote(blob);
+    if (vote?.active) {
+      tallyVote(vote, messages);
+      await blob.setJSON(VOTE_KEY, vote);
+    }
+  } catch (err) {
+    console.error("\uD22C\uD45C \uC9D1\uACC4 \uC624\uB958:", String(err));
+  }
+  try {
+    const stats = await readCmdStats(blob);
+    if (videoId && stats.videoId !== videoId) {
+      stats.videoId = videoId;
+      stats.commands = {};
+      stats.total = 0;
+    }
+    countCommands(stats, messages);
+    await blob.setJSON(CMD_STATS_KEY, stats);
+  } catch (err) {
+    console.error("\uBA85\uB839 \uD1B5\uACC4 \uC624\uB958:", String(err));
+  }
+  return moderationEnabled() ? moderationHits(messages, bannedWords()) : [];
+}
 
 // youtube_mod.ts
 var YT_TOKEN_KEY = "youtube_oauth_tokens";
@@ -15713,11 +15867,13 @@ function parseTimeoutArgs(args) {
 async function pollLiveChat(blob, url, stream, now = Date.now()) {
   if (!chatEnabled()) return {
     polled: false,
-    added: 0
+    added: 0,
+    messages: []
   };
   if (!stream?.videoId || !stream.startedAt) return {
     polled: false,
-    added: 0
+    added: 0,
+    messages: []
   };
   const state = await readChatState(blob);
   if (state.videoId !== stream.videoId) {
@@ -15736,7 +15892,7 @@ async function pollLiveChat(blob, url, stream, now = Date.now()) {
     state.liveChatId = info.liveChatId;
   }
   const params = new URLSearchParams({
-    part: "snippet",
+    part: "snippet,authorDetails",
     liveChatId: state.liveChatId,
     maxResults: "2000"
   });
@@ -15765,7 +15921,8 @@ async function pollLiveChat(blob, url, stream, now = Date.now()) {
   const data = await res.json();
   const messages = (data.items ?? []).map((it) => ({
     publishedAt: it.snippet?.publishedAt || "",
-    text: it.snippet?.displayMessage || ""
+    text: it.snippet?.displayMessage || "",
+    authorId: it.authorDetails?.channelId || ""
   })).filter((m) => m.publishedAt);
   addMessages(state, messages);
   finalizeBuckets(state, now);
@@ -15774,7 +15931,8 @@ async function pollLiveChat(blob, url, stream, now = Date.now()) {
   await blob.setJSON(YT_CHAT_STATE_KEY, state);
   return {
     polled: true,
-    added: messages.length
+    added: messages.length,
+    messages
   };
 }
 
@@ -17466,7 +17624,20 @@ async function handleAnnouncementRunDue(req, url, blob) {
         if (chatEnabled()) {
           const st = await getJSONOr(blob, STREAM_REMINDER_STATE_KEY, null);
           if (st?.videoId && st.startedAt && st.live !== false) {
-            await pollLiveChat(blob, url, st);
+            const { messages } = await pollLiveChat(blob, url, st);
+            const hits = await ingestChatConsumers(blob, st.videoId, messages);
+            if (moderationEnabled()) {
+              if (hits.length) {
+                await reportProblem(blob, "ytchat_mod", "\u26A0\uFE0F \uCC44\uD305 \uC704\uBC18 \uC758\uC2EC \uAC10\uC9C0", {
+                  lines: formatModHits(hits),
+                  hint: "\uC790\uB3D9 \uC0AD\uC81C\uB294 \uD558\uC9C0 \uC54A\uC558\uC5B4\uC694. \uD544\uC694\uD558\uBA74 `/ban` \uC73C\uB85C \uC9C1\uC811 \uC870\uCE58\uD558\uC138\uC694."
+                }, {
+                  level: "warning"
+                });
+              } else {
+                await reportResolved(blob, "ytchat_mod");
+              }
+            }
           }
         }
       } catch (err) {
@@ -18035,6 +18206,96 @@ function telegramCommands(blob, url) {
               "",
               "\uBC29\uC1A1 \uC2DC\uC791 \uAE30\uC900 \uC2DC\uAC01\uC774\uC5D0\uC694. VOD \uB2E4\uC2DC\uBCF4\uAE30\uC5D0\uC11C \uADF8 \uC9C0\uC810\uC744 \uCC3E\uC73C\uBA74 \uB429\uB2C8\uB2E4."
             ]
+          }
+        };
+      }
+      case "vote": {
+        const spec = parseVoteSpec(args || "");
+        if (spec) {
+          await blob.setJSON(VOTE_KEY, {
+            active: true,
+            question: spec.question,
+            options: spec.options,
+            voters: {},
+            startedAt: (/* @__PURE__ */ new Date()).toISOString()
+          });
+          return {
+            level: "log",
+            title: "\uCC44\uD305 \uD22C\uD45C \uC2DC\uC791",
+            body: {
+              lines: [
+                `**${spec.question}**`,
+                ...spec.options.map((o, i) => `${i + 1}. ${o}`),
+                "",
+                "\uC2DC\uCCAD\uC790\uB294 \uCC44\uD305\uC5D0 \uBC88\uD638(\uB610\uB294 \uBCF4\uAE30 \uAE00\uC790)\uB97C \uCE58\uBA74 \uC9D1\uACC4\uB3FC\uC694. `/\uD22C\uD45C\uB05D` \uC73C\uB85C \uB9C8\uAC10\uD569\uB2C8\uB2E4.",
+                "(\uCC44\uD305 \uC77D\uAE30 YT_CHAT_ENABLED \uAC00 \uCF1C\uC838 \uC788\uC5B4\uC57C \uC9D1\uACC4\uB429\uB2C8\uB2E4)"
+              ]
+            }
+          };
+        }
+        const vote = await readVote(blob);
+        if (!vote) {
+          return {
+            level: "log",
+            title: "\uCC44\uD305 \uD22C\uD45C",
+            body: {
+              lines: [
+                "\uC9C4\uD589 \uC911\uC778 \uD22C\uD45C\uAC00 \uC5C6\uC5B4\uC694.",
+                "\uC2DC\uC791: `/\uD22C\uD45C \uC9C8\uBB38 | \uBCF4\uAE301 | \uBCF4\uAE302` (\uBCF4\uAE30 2~6\uAC1C)"
+              ]
+            }
+          };
+        }
+        return {
+          level: "log",
+          title: vote.active ? "\uD22C\uD45C \uC9C4\uD589 \uC911" : "\uC9C0\uB09C \uD22C\uD45C \uACB0\uACFC",
+          body: {
+            lines: formatVoteResult(vote)
+          }
+        };
+      }
+      case "voteend": {
+        const vote = await readVote(blob);
+        if (!vote) {
+          return {
+            level: "log",
+            title: "\uCC44\uD305 \uD22C\uD45C",
+            body: {
+              lines: [
+                "\uC9C4\uD589 \uC911\uC778 \uD22C\uD45C\uAC00 \uC5C6\uC5B4\uC694."
+              ]
+            }
+          };
+        }
+        vote.active = false;
+        await blob.setJSON(VOTE_KEY, vote);
+        return {
+          level: "log",
+          title: "\uD22C\uD45C \uACB0\uACFC",
+          body: {
+            lines: formatVoteResult(vote)
+          }
+        };
+      }
+      case "votecancel": {
+        await blob.delete(VOTE_KEY);
+        return {
+          level: "log",
+          title: "\uCC44\uD305 \uD22C\uD45C",
+          body: {
+            lines: [
+              "\uD22C\uD45C\uB97C \uCDE8\uC18C\uD588\uC5B4\uC694."
+            ]
+          }
+        };
+      }
+      case "chatstats": {
+        const stats = await readCmdStats(blob);
+        return {
+          level: "log",
+          title: "\uCC44\uD305 \uBA85\uB839 \uD1B5\uACC4",
+          body: {
+            lines: formatCmdStats(stats)
           }
         };
       }
@@ -19352,7 +19613,7 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "1.9.6",
+        version: "1.9.7",
         latencyMs: Date.now() - start,
         timestamp: kstIso
       });
