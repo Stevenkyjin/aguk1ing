@@ -670,7 +670,21 @@ function noteLoginFailure(client, now) {
     count: 1
   };
 }
+function markRateBlock(id, until) {
+  if (until > (distributedRateBlocks.get(id) || 0)) {
+    distributedRateBlocks.set(id, until);
+    rateBlocksDirty = true;
+  }
+}
 function rateLimitHit(id, now, windowMs, maxReq, blockMs) {
+  const distUntil = distributedRateBlocks.get(id);
+  if (distUntil) {
+    if (now < distUntil) return {
+      limited: true,
+      retryAfter: Math.ceil((distUntil - now) / 1e3)
+    };
+    distributedRateBlocks.delete(id);
+  }
   const entry = rateLimitMap.get(id);
   if (entry) {
     if (entry.blockedUntil && now < entry.blockedUntil) {
@@ -683,6 +697,7 @@ function rateLimitHit(id, now, windowMs, maxReq, blockMs) {
       entry.count++;
       if (entry.count > maxReq) {
         entry.blockedUntil = now + blockMs;
+        markRateBlock(id, entry.blockedUntil);
         return {
           limited: true,
           retryAfter: Math.ceil(blockMs / 1e3)
@@ -707,6 +722,31 @@ function rateLimitHit(id, now, windowMs, maxReq, blockMs) {
   return {
     limited: false
   };
+}
+async function syncRateBlocks(blob) {
+  const now = Date.now();
+  const hadLocal = rateBlocksDirty;
+  rateBlocksDirty = false;
+  const raw = await blob.getJSON(RATE_BLOCK_KEY).catch(() => null);
+  let storedCount = 0;
+  if (raw && typeof raw === "object") {
+    for (const [k, v] of Object.entries(raw)) {
+      storedCount++;
+      const n = Number(v);
+      if (Number.isFinite(n) && n > now && n > (distributedRateBlocks.get(k) || 0)) {
+        distributedRateBlocks.set(k, n);
+      }
+    }
+  }
+  const merged = {};
+  for (const [k, v] of distributedRateBlocks) {
+    if (v > now) merged[k] = v;
+    else distributedRateBlocks.delete(k);
+  }
+  if (hadLocal || Object.keys(merged).length !== storedCount) {
+    await blob.setJSON(RATE_BLOCK_KEY, merged).catch(() => {
+    });
+  }
 }
 function checkRateLimit(req) {
   const ip = loginClient(req);
@@ -1250,7 +1290,7 @@ function setMaintenance(blob, scope, on, channel) {
     };
   });
 }
-var DAY_MS, BROADCAST_DAY_SHIFT_MS, encoder, LOGOUT_USER, PBKDF2_MIN_ITERATIONS, PBKDF2_MAX_ITERATIONS, VERIFIED_CACHE_MS, VERIFIED_CACHE_MAX, verifiedCache, LOGIN_WINDOW_MS, LOGIN_MAX_PER_CLIENT, LOGIN_GLOBAL_WINDOW_MS, LOGIN_MAX_GLOBAL, LOGIN_CLIENTS_MAX, loginFailures, distributedBlockedClients, loginGlobal, rateLimitMap, RATE_WINDOW_MS, RATE_MAX_REQ, RATE_BLOCK_MS, CMD_WINDOW_MS, CMD_MAX_REQ, CMD_BLOCK_MS, AUTH_FAIL_KEY, AUTH_FAIL_WINDOW_MS, AUTH_FAIL_FLUSH_MS, AUTH_FAIL_BURST_FLUSH_MS, AUTH_FAIL_BURST, authFailPending, authFailFlushedAt, authFailFlushing, env, REQUIRED_SECRETS, SEPARATE_SECRETS, checkStackApiKey, checkNightbotApiKey, checkDonationApiKey, checkAnnouncementCronKey, checkExcelApiKey, CHANNEL_KEYS_KEY, AUTO_RESET_KEY, KEY_LENGTH, KEY_GROUPS, MAX_JSON_BODY_BYTES, EDIT_LEVELS, TOGGLE_LEVELS, GLOBAL_SECURITY_HEADERS, BASE_HEADERS, NO_FRAME_HEADERS, BASIC_AUTH_CHALLENGE, heldLocks, localQueues, LockBusyError, MAINTENANCE_KEY, MAINTENANCE_GUARD_KEY;
+var DAY_MS, BROADCAST_DAY_SHIFT_MS, encoder, LOGOUT_USER, PBKDF2_MIN_ITERATIONS, PBKDF2_MAX_ITERATIONS, VERIFIED_CACHE_MS, VERIFIED_CACHE_MAX, verifiedCache, LOGIN_WINDOW_MS, LOGIN_MAX_PER_CLIENT, LOGIN_GLOBAL_WINDOW_MS, LOGIN_MAX_GLOBAL, LOGIN_CLIENTS_MAX, loginFailures, distributedBlockedClients, loginGlobal, rateLimitMap, RATE_WINDOW_MS, RATE_MAX_REQ, RATE_BLOCK_MS, RATE_BLOCK_KEY, distributedRateBlocks, rateBlocksDirty, CMD_WINDOW_MS, CMD_MAX_REQ, CMD_BLOCK_MS, AUTH_FAIL_KEY, AUTH_FAIL_WINDOW_MS, AUTH_FAIL_FLUSH_MS, AUTH_FAIL_BURST_FLUSH_MS, AUTH_FAIL_BURST, authFailPending, authFailFlushedAt, authFailFlushing, env, REQUIRED_SECRETS, SEPARATE_SECRETS, checkStackApiKey, checkNightbotApiKey, checkDonationApiKey, checkAnnouncementCronKey, checkExcelApiKey, CHANNEL_KEYS_KEY, AUTO_RESET_KEY, KEY_LENGTH, KEY_GROUPS, MAX_JSON_BODY_BYTES, EDIT_LEVELS, TOGGLE_LEVELS, GLOBAL_SECURITY_HEADERS, BASE_HEADERS, NO_FRAME_HEADERS, BASIC_AUTH_CHALLENGE, heldLocks, localQueues, LockBusyError, MAINTENANCE_KEY, MAINTENANCE_GUARD_KEY;
 var init_core = __esm({
   "core.ts"() {
     init_shared();
@@ -1278,6 +1318,9 @@ var init_core = __esm({
     RATE_WINDOW_MS = 1e4;
     RATE_MAX_REQ = 40;
     RATE_BLOCK_MS = 6e4;
+    RATE_BLOCK_KEY = "ops_rate_blocks";
+    distributedRateBlocks = /* @__PURE__ */ new Map();
+    rateBlocksDirty = false;
     CMD_WINDOW_MS = 1e4;
     CMD_MAX_REQ = 12;
     CMD_BLOCK_MS = 3e4;
@@ -13482,6 +13525,8 @@ async function checkHealth(blob) {
       }
     }
     await checkAuthFailures(blob);
+    await syncRateBlocks(blob).catch(() => {
+    });
     await checkSecurityConfig(blob);
     await notifyExpiredChoices(blob);
     await notifyStuckDonations(blob);
@@ -18837,7 +18882,7 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "1.9.1",
+        version: "1.9.2",
         latencyMs: Date.now() - start,
         timestamp: kstIso
       });

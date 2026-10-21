@@ -114,6 +114,31 @@ function legacyAdminAccounts() {
     ...getAdminAccounts()
   ].filter(([, stored]) => !stored.startsWith("pbkdf2$")).map(([name]) => name);
 }
+async function syncRateBlocks(blob) {
+  const now = Date.now();
+  const hadLocal = rateBlocksDirty;
+  rateBlocksDirty = false;
+  const raw = await blob.getJSON(RATE_BLOCK_KEY).catch(() => null);
+  let storedCount = 0;
+  if (raw && typeof raw === "object") {
+    for (const [k, v] of Object.entries(raw)) {
+      storedCount++;
+      const n = Number(v);
+      if (Number.isFinite(n) && n > now && n > (distributedRateBlocks.get(k) || 0)) {
+        distributedRateBlocks.set(k, n);
+      }
+    }
+  }
+  const merged = {};
+  for (const [k, v] of distributedRateBlocks) {
+    if (v > now) merged[k] = v;
+    else distributedRateBlocks.delete(k);
+  }
+  if (hadLocal || Object.keys(merged).length !== storedCount) {
+    await blob.setJSON(RATE_BLOCK_KEY, merged).catch(() => {
+    });
+  }
+}
 function readAuthFailures(value, now = Date.now()) {
   const v = value && typeof value === "object" ? value : {};
   const since = Number(v.since);
@@ -248,7 +273,7 @@ async function withBlobMark(blob, key, task, options = {}) {
 function withBlobGuard(blob, key, task, options = {}) {
   return withLocalLock(key, () => withBlobMark(blob, key, task, options));
 }
-var DAY_MS, BROADCAST_DAY_SHIFT_MS, encoder, LOGOUT_USER, VERIFIED_CACHE_MS, LOGIN_WINDOW_MS, distributedBlockedClients, AUTH_FAIL_KEY, AUTH_FAIL_WINDOW_MS, env, REQUIRED_SECRETS, SEPARATE_SECRETS, AUTO_RESET_KEY, MAX_JSON_BODY_BYTES, GLOBAL_SECURITY_HEADERS, BASE_HEADERS, heldLocks, localQueues, LockBusyError;
+var DAY_MS, BROADCAST_DAY_SHIFT_MS, encoder, LOGOUT_USER, VERIFIED_CACHE_MS, LOGIN_WINDOW_MS, distributedBlockedClients, RATE_BLOCK_KEY, distributedRateBlocks, rateBlocksDirty, AUTH_FAIL_KEY, AUTH_FAIL_WINDOW_MS, env, REQUIRED_SECRETS, SEPARATE_SECRETS, AUTO_RESET_KEY, MAX_JSON_BODY_BYTES, GLOBAL_SECURITY_HEADERS, BASE_HEADERS, heldLocks, localQueues, LockBusyError;
 var init_core = __esm({
   "core.ts"() {
     init_shared();
@@ -259,6 +284,9 @@ var init_core = __esm({
     VERIFIED_CACHE_MS = 5 * 60 * 1e3;
     LOGIN_WINDOW_MS = 10 * 6e4;
     distributedBlockedClients = /* @__PURE__ */ new Map();
+    RATE_BLOCK_KEY = "ops_rate_blocks";
+    distributedRateBlocks = /* @__PURE__ */ new Map();
+    rateBlocksDirty = false;
     AUTH_FAIL_KEY = "ops_auth_failures";
     AUTH_FAIL_WINDOW_MS = 15 * 60 * 1e3;
     env = (name) => (Deno.env.get(name) || "").trim();
@@ -1621,6 +1649,8 @@ async function checkHealth(blob) {
       }
     }
     await checkAuthFailures(blob);
+    await syncRateBlocks(blob).catch(() => {
+    });
     await checkSecurityConfig(blob);
     await notifyExpiredChoices(blob);
     await notifyStuckDonations(blob);
