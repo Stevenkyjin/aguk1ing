@@ -18210,6 +18210,148 @@ async function toggleReply(blob, url, name, args, who) {
   };
 }
 
+// goal.ts
+init_core();
+init_notify();
+var GOAL_KEY_PREFIX = "goal_";
+function goalKey(channel) {
+  return `${GOAL_KEY_PREFIX}${channel}`;
+}
+function sanitizeTarget(raw) {
+  const n = Math.floor(Number(raw));
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(n, 1e9);
+}
+async function readGoalTarget(blob, channel) {
+  const cfg = await getJSONOr(blob, goalKey(channel), null);
+  return sanitizeTarget(cfg?.target);
+}
+async function writeGoalTarget(blob, channel, target) {
+  await blob.setJSON(goalKey(channel), {
+    target: sanitizeTarget(target),
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  });
+}
+async function goalSnapshot(blob, channel) {
+  const [target, today] = await Promise.all([
+    readGoalTarget(blob, channel),
+    readDonationToday(blob, channel)
+  ]);
+  const current = Math.max(0, Math.floor(today.won || 0));
+  const percent = target > 0 ? Math.min(100, Math.round(current / target * 100)) : 0;
+  return {
+    target,
+    current,
+    percent,
+    day: today.day
+  };
+}
+function renderGoalOverlay(channel) {
+  const chJson = JSON.stringify(channel);
+  return `<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>\uD6C4\uC6D0 \uBAA9\uD45C</title>
+<style>
+  :root { color-scheme: light dark; }
+  html, body { margin: 0; padding: 0; background: transparent; }
+  #wrap {
+    font-family: Pretendard, system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    padding: 10px 14px; color: #fff;
+    text-shadow: 0 1px 2px rgba(0,0,0,.65), 0 0 1px rgba(0,0,0,.9);
+  }
+  #row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
+    font-size: 18px; font-weight: 700; margin-bottom: 6px; }
+  #pct { font-variant-numeric: tabular-nums; }
+  #bar { position: relative; height: 18px; border-radius: 999px;
+    background: rgba(0,0,0,.38); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.55); overflow: hidden; }
+  #fill { height: 100%; width: 0%; border-radius: 999px;
+    background: linear-gradient(90deg, #ffb020, #ff5f6d); transition: width .6s ease; }
+  #hidden { display: none; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="row"><span id="label">\uC624\uB298 \uD6C4\uC6D0</span><span id="pct"></span></div>
+  <div id="bar"><div id="fill"></div></div>
+</div>
+<script>
+  var CH = ${chJson};
+  var wrap = document.getElementById("wrap");
+  var label = document.getElementById("label");
+  var pct = document.getElementById("pct");
+  var fill = document.getElementById("fill");
+  function won(n){ try { return Number(n).toLocaleString("ko-KR") + "\uC6D0"; } catch(_) { return n + "\uC6D0"; } }
+  async function load(){
+    try {
+      var res = await fetch("/api/goal?ch=" + encodeURIComponent(CH), { cache: "no-store" });
+      if (!res.ok) return;
+      var d = await res.json();
+      if (!d || !d.ok) return;
+      if (!d.target || d.target <= 0) { wrap.style.display = "none"; return; } // \uBAA9\uD45C \uBBF8\uC124\uC815\uC774\uBA74 \uC228\uAE40
+      wrap.style.display = "";
+      label.textContent = "\uC624\uB298 \uD6C4\uC6D0 " + won(d.current) + " / " + won(d.target);
+      pct.textContent = d.percent + "%";
+      fill.style.width = Math.min(100, d.percent) + "%";
+    } catch(_) {}
+  }
+  load();
+  setInterval(load, 10000);
+<\/script>
+</body>
+</html>`;
+}
+function renderGoalAdmin(channel, target) {
+  const ch = escapeHtml(channel);
+  return `<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>\uD6C4\uC6D0 \uBAA9\uD45C \uC124\uC815</title>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; max-width: 460px; margin: 40px auto; padding: 0 16px; }
+  h1 { font-size: 20px; } label { display:block; margin: 14px 0 6px; font-weight: 600; }
+  input { width: 100%; padding: 10px; font-size: 16px; box-sizing: border-box; }
+  button { margin-top: 16px; padding: 10px 16px; font-size: 16px; cursor: pointer; }
+  .hint { color: #666; font-size: 13px; margin-top: 8px; }
+  .url { background:#f4f4f5; padding:8px; border-radius:6px; word-break: break-all; font-size: 13px; }
+  #msg { margin-top: 12px; font-weight: 600; }
+</style>
+</head>
+<body>
+  <h1>\uD6C4\uC6D0 \uBAA9\uD45C \uC124\uC815 \xB7 ${ch}</h1>
+  <label for="target">\uC624\uB298 \uBAA9\uD45C \uAE08\uC561 (\uC6D0)</label>
+  <input id="target" type="number" min="0" step="1000" value="${target || ""}" placeholder="\uC608: 100000 (0 \uB610\uB294 \uBE44\uC6B0\uBA74 \uB054)">
+  <button id="save">\uC800\uC7A5</button>
+  <p id="msg"></p>
+  <p class="hint">\uBC29\uC1A1 \uD654\uBA74(OBS) \uBE0C\uB77C\uC6B0\uC800 \uC18C\uC2A4\uC5D0 \uB123\uC744 \uC8FC\uC18C:</p>
+  <p class="url" id="overlayUrl"></p>
+  <p class="hint">\uBAA9\uD45C\uB97C 0 \uB610\uB294 \uBE44\uC6CC \uC800\uC7A5\uD558\uBA74 \uBC29\uC1A1 \uD654\uBA74\uC5D0\uC11C \uBAA9\uD45C \uBC14\uAC00 \uC228\uACA8\uC9D1\uB2C8\uB2E4. \uC9C4\uD589\uB3C4\uB294 \uC624\uB298(06\uC2DC \uAE30\uC900) \uD6C4\uC6D0 \uD569\uACC4\uC785\uB2C8\uB2E4.</p>
+<script>
+  var CH = ${JSON.stringify(channel)};
+  document.getElementById("overlayUrl").textContent = location.origin + "/goal?ch=" + encodeURIComponent(CH);
+  document.getElementById("save").addEventListener("click", async function(){
+    var msg = document.getElementById("msg");
+    var target = Number(document.getElementById("target").value) || 0;
+    msg.textContent = "\uC800\uC7A5 \uC911\u2026";
+    try {
+      var res = await fetch("/admin/goal", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-requested-with": "aguking-admin" },
+        body: JSON.stringify({ channel: CH, target: target })
+      });
+      var d = await res.json().catch(function(){ return null; });
+      msg.textContent = (res.ok && d && d.ok) ? ("\uC800\uC7A5\uB410\uC5B4\uC694. \uD604\uC7AC \uBAA9\uD45C: " + (d.target ? d.target.toLocaleString("ko-KR") + "\uC6D0" : "\uC5C6\uC74C")) : ("\uC800\uC7A5 \uC2E4\uD328: " + ((d && d.error) || res.status));
+    } catch(e) { msg.textContent = "\uC800\uC7A5 \uC2E4\uD328: " + e; }
+  });
+<\/script>
+</body>
+</html>`;
+}
+
 // main.ts
 var SETTINGS_GUARD_KEY = "settings_guard";
 function adminLoginPage(loggedOut) {
@@ -18880,6 +19022,60 @@ async function route(req, url, blob) {
     }
     return htmlResponse(renderMonitorHtml(false), 200, NO_FRAME_HEADERS);
   }
+  if (url.pathname === "/goal") {
+    const channel = getValidatedChannel(url.searchParams.get("ch"));
+    if (!channel) return htmlResponse("<!doctype html><title>\uD6C4\uC6D0 \uBAA9\uD45C</title>", 200);
+    return htmlResponse(renderGoalOverlay(channel));
+  }
+  if (url.pathname === "/api/goal") {
+    if (req.method !== "GET") {
+      return jsonResponse({
+        ok: false,
+        error: "Method Not Allowed"
+      }, 405, {
+        Allow: "GET"
+      });
+    }
+    const channel = getValidatedChannel(url.searchParams.get("ch"));
+    if (!channel) return jsonResponse({
+      ok: false,
+      error: "\uC720\uD6A8\uD558\uC9C0 \uC54A\uC740 \uCC44\uB110\uBA85\uC785\uB2C8\uB2E4."
+    }, 400);
+    return jsonResponse({
+      ok: true,
+      channel,
+      ...await goalSnapshot(blob, channel)
+    });
+  }
+  if (url.pathname === "/admin/goal") {
+    if (!await getAuthenticatedAdminUser(req)) return unauthorizedResponse();
+    if (req.method === "GET") {
+      const channel2 = getValidatedChannel(url.searchParams.get("ch")) || PRIMARY_CHANNEL;
+      const target2 = await readGoalTarget(blob, channel2);
+      return htmlResponse(renderGoalAdmin(channel2, target2), 200, NO_FRAME_HEADERS);
+    }
+    if (req.method !== "POST") {
+      return jsonResponse({
+        ok: false,
+        error: "Method Not Allowed"
+      }, 405, {
+        Allow: "GET, POST"
+      });
+    }
+    const body = await readJsonBody(req);
+    const channel = getValidatedChannel(body?.channel);
+    if (!channel) return jsonResponse({
+      ok: false,
+      error: "\uC720\uD6A8\uD558\uC9C0 \uC54A\uC740 \uCC44\uB110\uBA85\uC785\uB2C8\uB2E4."
+    }, 400);
+    const target = sanitizeTarget(body?.target);
+    await writeGoalTarget(blob, channel, target);
+    return jsonResponse({
+      ok: true,
+      channel,
+      target
+    });
+  }
   const shortMatch = url.pathname.match(/^\/m\/([^/]+)\/?$/);
   if (shortMatch) {
     const token = shortMatch[1];
@@ -18937,7 +19133,7 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "1.9.4",
+        version: "1.9.5",
         latencyMs: Date.now() - start,
         timestamp: kstIso
       });
