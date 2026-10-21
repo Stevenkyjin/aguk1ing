@@ -1,8 +1,16 @@
-# 외부 Workers (Cloudflare, 레포 밖에 있음)
+# 외부 Workers (Cloudflare)
 
-Val Town 코드와 함께 도는 Cloudflare Workers 3개. 코드는 Cloudflare 대시보드에만 있고
-레포에는 없다. 장애 대응·인수인계용으로 동작 계약만 정리한다.
-(예제 코드: `cf-worker.example.js` — announce-cron 기준)
+Val Town 코드와 함께 도는 Cloudflare Workers. 장애 대응·인수인계용으로 동작 계약만 정리한다.
+현재 가동 워커는 3개다 (2026-10 기준):
+
+1. **aguking-announce-cron** — 1분 크론 (핵심)
+2. **toonation-listener** — 후원 중계 (핵심)
+3. **aguking-health-monitor** — 외부 교차 감시 (안전망)
+
+- `aguking-announce-cron` 코드는 이제 GitHub 저장소 **`Steven-J-KY/aguk1ing_cloudflare`** 에 연결돼 있다.
+  (예전엔 대시보드에만 있었다. 예제: 이 레포의 `cf-worker.example.js`)
+- 정리된 워커: **`aguking-notice`**(구 올인원, announce-cron 과 중복)와 **`aguking-youtube-check`**(시간 기준 운영으로 전환 후 폐기)는
+  삭제되어 더 이상 없다. (대시보드에서 사라짐 확인 — 2026-10)
 
 ## 1. aguking-announce-cron (1분 크론, 핵심)
 
@@ -48,34 +56,19 @@ Val Town 코드와 함께 도는 Cloudflare Workers 3개. 코드는 Cloudflare �
 - 레포의 `toonation-listener/src/index.js` 스텁은 지웠다. Builds가 돌아도 진입 파일이 없어
   배포가 실패하므로 실배포가 스텁으로 덮이지 않는다. (배포는 번들로 수동만)
 
-## 3. aguking-notice (크론, 구 올인원 — 정리 대상)
+## 3. aguking-health-monitor (1분 크론, 외부 교차 감시 — 안전망)
 
-- 주소: https://aguking-notice.qscesz0102.workers.dev/
-- 확인된 동작: `GET /` → "aguking cron worker is running" (수동 실행 없음).
-  1분 크론마다 두 가지를 한다 (사용자 제공 코드 기준):
-  1. `POST /admin/announcement-run-due` (헤더 `x-announcement-key`)
-     ← **aguking-announce-cron(§1)과 완전 중복**
-  2. KST 06:00 정각이면 `POST /api/stack { channel: 기본 채널 고정, action: "초기화", trigger: "daily-reset" }`
-     (헤더 `x-stack-key`) ← **Val Town cron.ts와 중복**
-- 중복되어도 이중 실행은 안 된다 (서버 쪽 방어):
-  - 예약 공지는 `withBlobLease`로 한 번에 하나만 돈다 (`announce.ts`). 겹친 쪽은 `skipped: true`
-  - 06시 초기화는 History 기준 1시간 dedupe (`main.ts` DAILY_RESET_DEDUPE_MS)
-- 그래도 남는 피해:
-  - `countWorker()`가 호출마다 쌓여서 **Cloudflare 사용량 추정치가 약 2배로 뻥튀기**된다
-    (`main.ts`, API 토큰 없을 때). 한도 경고가 실제보다 일찍 울릴 수 있음
-  - 엑셀 자동 타이머·상태 점검이 분당 2회씩 돈다 (락으로 직렬화되지만 낭비)
-  - 초기화 대상이 기본 채널로 하드코딩이라, 설정에서 추가한 자동 초기화 채널은
-    이 워커가 커버하지 않는다 (Val Town cron.ts는 전체 채널 순회)
-- 권장: 분리 구조(announce-cron + Val Town cron.ts)가 최신이므로
-  **aguking-notice의 Triggers를 끄거나 삭제**한다. (배포 12일 전 — 분리 전 구형)
-
-## 4. aguking-youtube-check (크론, 사용 안 함 — 정리 대상)
-
-- 주소: https://aguking-youtube-check.qscesz0102.workers.dev/
-- 확인된 동작: `GET /` → "This worker only responds to scheduled cron triggers."
-  (수동 실행 인터페이스 없음)
-- 시간 기준 운영(매일 06시 초기화)으로 바뀌면서 Val Town 쪽 YouTube 연동은 폐기됐다.
-  `/youtube-check`·`/youtube-webhook*`은 410 Gone으로 응답한다 (`main.ts`).
-  방송 시간 알림(리방)은 run-due 안의 YouTube API 직접 조회로 대체됐다 (`announce.ts`).
-- 아직 크론이 돌고 있다면 Val Town 로그에 410만 쌓인다. Triggers를 끄거나
-  워커를 삭제하는 쪽으로 정리할 것. (삭제 전 대시보드의 마지막 실행 시각 확인)
+- 주소: https://aguking-health-monitor.qscesz0102.workers.dev/
+- 역할: Val Town 밖에서 1분마다 세 곳을 핑해 장애를 외부에서 감지한다. (Val Town 자체가 죽어도 알림이 온다)
+  1. Val Town `GET /health` (`HEALTH_CHECK_URL`, 기본 https://aguking-stack.val.run/health) — JSON 응답
+  2. 투네이션 중계기 `GET /health` (`TOONATION_HEALTH_URL`) — `connected === true` 인지 검증 (웹소켓 끊김 감지)
+  3. announce-cron `GET /` (`CRON_HEALTH_URL`)
+- 판정: 각 대상 5초 타임아웃. **3회 연속 실패** 시 텔레그램 🔴 경보(대상별 30분 쿨다운),
+  실패 상태에서 복구되면 🟢 정상화 알림. (`MAX_CONSECUTIVE_FAILS=3`, `ALERT_COOLDOWN_MS=30분`)
+- `GET /` → 세 서비스 점검 결과 JSON (모두 정상 200, 하나라도 실패 503). 수동 점검용.
+- 환경 변수: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (없으면 경보만 안 가고 점검은 돈다).
+  선택: `HEALTH_CHECK_URL`·`TOONATION_HEALTH_URL`·`CRON_HEALTH_URL` 로 대상 주소 덮어쓰기,
+  서비스 바인딩 `TOONATION_LISTENER`·`ANNOUNCE_CRON` (있으면 바인딩으로, 없으면 공개 fetch 로 호출).
+- Val Town 안의 `ops.ts checkHealth` 와 역할이 다르다: 이쪽은 **Val Town 밖에서** 보는 교차 감시라
+  Val Town 전체가 멈춰도 알림이 온다. (ops.ts 는 Val Town 안에서 도는 자가 점검)
+- 멈춰도 봇 기능 자체에는 영향 없다. 외부 감시만 쉰다.
