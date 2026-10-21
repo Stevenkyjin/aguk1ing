@@ -1,7 +1,8 @@
-// 2026.10.21 Ver. 1.9.3
+// 2026.10.21 Ver. 1.9.4
 // stack_test.ts — 스택 장부 엔진 및 shared 유틸리티 단위 테스트.
 import {
   applyStackAction,
+  milestoneReached,
   parsePositiveAmount,
   readStack,
   roundAmount,
@@ -104,4 +105,32 @@ Deno.test("스택 추가 / 차감 / 삭제 / 초기화 생명주기 검증", asy
   if (!init.ok) throw new Error("초기화 실패");
   const current4 = await readStack(blob, channel);
   if (Object.keys(current4).length !== 0) throw new Error("초기화 후 잔여 항목 존재");
+});
+
+
+Deno.test("milestoneReached: prev→next 로 새로 넘어선 마일스톤만 돌려준다", () => {
+  const eq = (a: number | null, b: number | null, msg: string) => {
+    if (a !== b) throw new Error(`${msg}: ${a} !== ${b}`);
+  };
+  eq(milestoneReached(8, 12, 10), 10, "8→12 은 10 달성");
+  eq(milestoneReached(10, 12, 10), null, "이미 지난 10 은 다시 안 침");
+  eq(milestoneReached(18, 23, 10), 20, "18→23 은 20 달성");
+  eq(milestoneReached(19, 31, 10), 30, "여러 개 넘으면 가장 큰 것");
+  eq(milestoneReached(0, 5, 10), null, "아직 10 못 넘음");
+  eq(milestoneReached(5, 5, 10), null, "변화 없음");
+  eq(milestoneReached(8, 12, 0), null, "step 0 이면 끔");
+});
+
+Deno.test("applyStackAction: 추가로 마일스톤을 넘으면 축하 메시지가 나온다", async () => {
+  const blob = createMockBlob();
+  const ch = "테스트채널";
+  await applyStackAction(blob, ch, "추가", "흡연", 9); // 0 → 9
+  const hit = await applyStackAction(blob, ch, "추가", "흡연", 2); // 9 → 11, 10 달성
+  if (hit.milestone !== 10) throw new Error("마일스톤 10 미감지");
+  if (!hit.message.includes("🎉") || !hit.message.includes("10 달성")) {
+    throw new Error("축하 메시지 누락: " + hit.message);
+  }
+  const plain = await applyStackAction(blob, ch, "추가", "흡연", 1); // 11 → 12, 마일스톤 아님
+  if (plain.milestone) throw new Error("마일스톤 오탐");
+  if (plain.message.includes("🎉")) throw new Error("축하 메시지 오탐");
 });
