@@ -62,6 +62,7 @@ import {
   choiceKeyboard,
   choiceRows,
   clearProblem,
+  clearLegacySecurityAlerts,
   durationText,
   heldKeyboard,
   heldRows,
@@ -232,6 +233,7 @@ export async function checkHealth(blob: BlobStore): Promise<void> {
     await checkCodeIntegrity(blob).catch((err) =>
       console.error("코드 무결성 확인 오류:", String(err))
     );
+    await clearLegacySecurityAlerts(blob).catch(() => {});
     await checkDailyMorningBriefing(blob).catch((err) =>
       console.error("오전 9시 정기 브리핑 확인 오류:", String(err))
     );
@@ -981,8 +983,12 @@ export async function checkDailyMorningBriefing(
       if (parts.length) quotaLine = `📊 일일 한도: ${parts.join(" · ")}`;
     } catch {}
 
-    // 7. 진행 중인 장애 현황
-    const activeAlerts = Object.values(await readAlerts(blob));
+    // 7. 진행 중인 장애 현황 (보안 차단 기록은 시스템 장애가 아닌 정상 방어 이벤트이므로 분리)
+    await clearLegacySecurityAlerts(blob).catch(() => {});
+    const alertsObj = await readAlerts(blob);
+    const activeAlerts = Object.entries(alertsObj)
+      .filter(([k]) => !k.startsWith("sec_intrusion_"))
+      .map(([, a]) => a);
     const problemLines = activeAlerts.length
       ? activeAlerts.map((a) => `• 🔴 **${a.title}** (${durationText(a.since)}째 지속)`)
       : ["• 🟢 진행 중인 시스템 장애 없음 (야간 무장애 통과)"];

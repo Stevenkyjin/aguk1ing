@@ -1013,12 +1013,15 @@ async function telegramStatus(blob: BlobStore) {
   const env = (Deno.env.get("TELEGRAM_CHAT_ID") || "").trim();
   const saved = await readSettings(blob);
   const alerts = await readAlerts(blob);
+  const filteredAlerts = Object.entries(alerts)
+    .filter(([k]) => !k.startsWith("sec_intrusion_"))
+    .map(([, a]) => a);
   return {
     tokenSet: telegramReady(),
     chatSet: !!(env || saved),
     chatFromEnv: !!env,
     name: env ? "" : saved?.name || "",
-    active: Object.values(alerts).map((a) => ({
+    active: filteredAlerts.map((a) => ({
       title: a.title,
       since: a.since,
       ...(a.acked ? { acked: true } : {}),
@@ -1459,7 +1462,11 @@ async function replyStatus(blob: BlobStore, chat: number, status?: TgStatusHook)
     console.error("텔레그램 상태 만들기 실패:", String(err));
     body = { lines: ["상태 일부를 불러오지 못했어요."] };
   }
-  const alerts = Object.values(await readAlerts(blob));
+  await clearLegacySecurityAlerts(blob).catch(() => {});
+  const alertsObj = await readAlerts(blob);
+  const alerts = Object.entries(alertsObj)
+    .filter(([k]) => !k.startsWith("sec_intrusion_"))
+    .map(([, a]) => a);
   const problems = alerts.length
     ? alerts.map((a) =>
       `• ${DOT[a.level ?? "critical"]} **${a.title}** (${durationText(a.since)}째 지속${a.acked ? " · 확인함" : ""})`
@@ -1678,9 +1685,12 @@ export async function recordSecurityIncident(
         facts: [`🕒 ${kstTime}`, `📡 ${ip}`, `[${method}] ${clean(path)}`],
         lines: [
           "⚠️ **비인가 접근 또는 위협이 실시간 차단되었습니다.**",
-          `• 차단 사유: **${clean(reason)}**`,
-          ua ? `• 브라우저/UA: ${clean(ua.slice(0, 80))}` : "",
-          "• 상세 내역은 /admin 보안 감사 로그에서 확인하세요.",
+          `• 발생 시각: <code>${kstTime}</code>`,
+          `• 접속 경로: <code>[${method}] ${clean(path)}</code>`,
+          `• 클라이언트 IP: <code>${ip}</code>`,
+          `• 차단 사유: <b>${clean(reason)}</b>`,
+          ua ? `• 브라우저/UA: <code>${clean(ua.slice(0, 80))}</code>` : "",
+          "• 저작권자: Stevenkyjin (All rights reserved)",
         ].filter(Boolean),
         hint: "시스템 보안 규칙(Security Guard)에 의해 즉각 차단되었으며 시스템은 안전합니다.",
       });
@@ -1689,6 +1699,25 @@ export async function recordSecurityIncident(
   }
 
   return record;
+}
+
+/**
+ * 과거 등록된 일회성 비인가 차단 경보(sec_intrusion_*)를 telegram_alerts 에서 정리합니다.
+ * (보안 차단은 성공적 방어 이벤트이며, 시스템 지속 장애가 아니므로 장애 모니터링 목록에서 분리)
+ */
+export async function clearLegacySecurityAlerts(blob: BlobStore): Promise<number> {
+  const alerts = await readAlerts(blob);
+  let removed = 0;
+  for (const k of Object.keys(alerts)) {
+    if (k.startsWith("sec_intrusion_")) {
+      delete alerts[k];
+      removed++;
+    }
+  }
+  if (removed > 0) {
+    await blob.setJSON(ALERTS_KEY, alerts);
+  }
+  return removed;
 }
 
 export const reportSecurityIncident = recordSecurityIncident;

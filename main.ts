@@ -130,6 +130,7 @@ import {
   handleTelegram,
   handleTelegramWebhook,
   notifyEvent,
+  clearLegacySecurityAlerts,
   readSecurityAuditLogs,
   reportProblem,
   reportResolved,
@@ -1358,12 +1359,14 @@ async function route(
 
   // GET /api/diag → 종합 점검 실행 및 보안 감사 결과 반환
   if (url.pathname === "/api/diag" || url.pathname === "/admin/diag") {
+    await clearLegacySecurityAlerts(blob).catch(() => {});
     const diag = await runFullDiagnostics(blob);
     // 보안 감사: 저장소 내 활성 채널 및 설정 점검
     const stackKeys = await listBlobKeys(blob, "stack_");
     const channels = stackKeys.map((k) => k.key.replace(/^stack_/, ""));
     const autoReset = await blob.getJSON("auto_reset_channels").catch(() => ({})) || {};
     const alerts = await blob.getJSON("telegram_alerts").catch(() => ({})) || {};
+    const activeAlertKeys = Object.keys(alerts).filter((k) => !k.startsWith("sec_intrusion_"));
     const monitorTokens = await blob.getJSON("monitor_tokens").catch(() => ({})) || {};
     const securityLogs = await readSecurityAuditLogs(blob).catch(() => []);
     return jsonResponse({
@@ -1373,7 +1376,7 @@ async function route(
         activeChannels: channels,
         autoResetChannels: autoReset,
         monitorTokensCount: Object.keys(monitorTokens).length,
-        activeAlerts: Object.keys(alerts),
+        activeAlerts: activeAlertKeys,
         recentIncidents: securityLogs.slice(0, 10),
       },
     });
