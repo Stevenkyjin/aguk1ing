@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.22 Ver. 1.9.9
+// 2026.10.22 Ver. 1.9.10
 // youtube_mod.ts — YouTube 생방송 채금/숨김 (liveChatBans) + OAuth 연결 관리.
 // main.ts 가 80,000자 제한을 넘지 않도록 분리했다. 패턴은 nightbot_oauth.ts 와 같다.
 //
@@ -1247,4 +1247,53 @@ export async function pollLiveChat(
   state.updatedAt = new Date(now).toISOString();
   await blob.setJSON(YT_CHAT_STATE_KEY, state);
   return { polled: true, added: messages.length, messages };
+}
+
+// 방송 종료 후 VOD 에 하이라이트 타임라인을 댓글로 작성한다. (스패너=모더레이터 계정)
+//  - commentThreads.insert 는 영상 주인이 아니어도 force-ssl 스코프면 쓸 수 있다.
+//  - 댓글은 연결된 계정 이름으로 달린다. 영상에 댓글이 꺼져 있으면 403 이 난다. (쿼터 ~50단위)
+export async function postVodComment(
+  blob: BlobStore,
+  url: URL,
+  videoId: string,
+  text: string,
+): Promise<{ ok: true; commentId: string }> {
+  const accessToken = await getYoutubeAccessToken(blob, url);
+  const body = {
+    snippet: {
+      videoId,
+      topLevelComment: { snippet: { textOriginal: text } },
+    },
+  };
+  const res = await fetch(
+    "https://www.googleapis.com/youtube/v3/commentThreads?part=snippet",
+    {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+      signal: timeout(),
+    },
+  );
+  countYouTube(50); // commentThreads.insert 는 약 50단위
+  const resText = await res.text();
+  if (res.status === 401) {
+    await getYoutubeAccessToken(blob, url, true);
+    throw new Error("YouTube 토큰을 갱신했습니다. 다음에 다시 시도합니다.");
+  }
+  if (!res.ok) {
+    if (res.status === 403) {
+      throw new Error(
+        `댓글 권한 없음/댓글 꺼짐 (403): 영상에 댓글이 허용돼 있는지 확인해주세요. ${resText.slice(0, 200)}`,
+      );
+    }
+    throw new Error(`VOD 댓글 작성 실패 ${res.status}: ${resText.slice(0, 300)}`);
+  }
+  let commentId = "";
+  try {
+    commentId = (JSON.parse(resText) as { id?: unknown }).id as string || "";
+  } catch { /* 무시 */ }
+  return { ok: true, commentId };
 }
