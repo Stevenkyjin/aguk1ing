@@ -1433,6 +1433,7 @@ __export(notify_exports, {
   kstClockNow: () => kstClockNow,
   kstDateNow: () => kstDateNow,
   kstFullNow: () => kstFullNow,
+  notifyAlert: () => notifyAlert,
   notifyEvent: () => notifyEvent,
   notifyTelegram: () => notifyTelegram,
   readAlerts: () => readAlerts,
@@ -2160,6 +2161,26 @@ function notifyEvent(blob, kind, title, detail = "", opts = {}) {
     });
   });
 }
+function notifyAlert(blob, level, title, detail = "", opts = {}) {
+  if (!telegramReady()) return Promise.resolve();
+  return safely(async () => {
+    const d = !detail ? {} : typeof detail === "string" ? {
+      lines: [
+        detail
+      ]
+    } : detail;
+    const bodyWithTime = {
+      ...d,
+      facts: [
+        `\u{1F552} ${kstDateNow()}`,
+        ...d.facts ?? []
+      ]
+    };
+    await deliver(blob, renderCard(level, title, bodyWithTime, {
+      suffix: opts.suffix
+    }), void 0, {});
+  });
+}
 function actorFact(source, name) {
   const who = clean(name);
   if (source === "admin") return who ? `\uAD00\uB9AC\uC790 ${who}` : "\uAD00\uB9AC\uC790";
@@ -2592,6 +2613,7 @@ function helpReply() {
         "\u2022 `/security` : \uCD5C\uADFC \uBCF4\uC548 \uCC28\uB2E8 \uBC0F \uCE68\uC785 \uAE30\uB85D \uC870\uD68C (`/audit`)",
         "\u2022 `/highlights` : \uCC44\uD305 \uD3ED\uBC1C\xB7\uBE75\uD130\uC9D0 \uAD6C\uAC04 \uD0C0\uC784\uB77C\uC778 (`/\uD558\uC774\uB77C\uC774\uD2B8`)",
         "\u2022 `/vote` : \uCC44\uD305 \uD22C\uD45C `/\uD22C\uD45C \uC9C8\uBB38 | \uBCF4\uAE301 | \uBCF4\uAE302` \xB7 `/\uD22C\uD45C\uB05D` \xB7 `/\uCC44\uD305\uD1B5\uACC4`",
+        "\u2022 `/reports` : \uC2DC\uCCAD\uC790 \uC2E0\uACE0(`!\uC2E0\uACE0 \uB300\uC0C1`) \uC811\uC218 \uBAA9\uB85D (`/\uC2E0\uACE0\uBAA9\uB85D`)",
         "\u200B",
         "\u{1F381} **\uD6C4\uC6D0 \uAD00\uB9AC**",
         "\u2022 `/pending` : \uCC98\uB9AC \uB300\uAE30 \uC911\uC778 \uD6C4\uC6D0\uC744 \uBC84\uD2BC\uACFC \uD568\uAED8 \uB2E4\uC2DC \uD638\uCD9C",
@@ -2961,6 +2983,10 @@ var init_notify = __esm({
         description: "\uCC44\uD305 \uBA85\uB839 \uD1B5\uACC4 (/\uCC44\uD305\uD1B5\uACC4)"
       },
       {
+        command: "reports",
+        description: "\uC2DC\uCCAD\uC790 \uC2E0\uACE0 \uC811\uC218 \uBAA9\uB85D (/\uC2E0\uACE0\uBAA9\uB85D)"
+      },
+      {
         command: "alerts",
         description: "\uC54C\uB9BC \uC885\uB958 \uCF1C\uACE0 \uB044\uAE30"
       },
@@ -3004,6 +3030,8 @@ var init_notify = __esm({
       \uD22C\uD45C\uACB0\uACFC: "voteend",
       \uD22C\uD45C\uCDE8\uC18C: "votecancel",
       \uCC44\uD305\uD1B5\uACC4: "chatstats",
+      \uC2E0\uACE0\uBAA9\uB85D: "reports",
+      \uC2E0\uACE0: "reports",
       \uBE0C\uB9AC\uD551: "briefing",
       \uBAA8\uB2DD: "briefing",
       \uB9AC\uD3EC\uD2B8: "briefing"
@@ -6412,6 +6440,7 @@ var MONITOR_SETUP_BODY = `<body class="setup-page">
 <main class="app setup">
 <h1>\uBC29\uC1A1 \uD654\uBA74\uC5D0 \uB744\uC6B0\uAE30</h1>
 <p class="lead">\uC2A4\uD0DD \uC22B\uC790\uB97C \uBC29\uC1A1 \uD654\uBA74 \uC704\uC5D0 \uB744\uC6CC\uC694. \uC8FC\uC18C\uB294 \uD55C \uBC88\uB9CC \uB123\uACE0, \uBAA8\uC591\uC740 \uC5EC\uAE30\uC11C \uBC14\uAFBC \uB4A4 \uC801\uC6A9\uD558\uBA74 \uBC29\uC1A1 \uD654\uBA74\uC5D0 \uBC14\uB85C \uBC18\uC601\uB3FC\uC694.</p>
+<p class="lead" style="margin-top:-6px"><a href="/admin/goal">\u{1F4B0} \uD6C4\uC6D0 \uBAA9\uD45C \uBC14 \uC124\uC815 \u2192</a> \xB7 \uC624\uB298 \uD6C4\uC6D0/\uBAA9\uD45C \uC9C4\uD589 \uBC14\uB97C \uBC29\uC1A1 \uD654\uBA74\uC5D0 \uB744\uC6B0\uAE30</p>
 <section class="card">
   <div>
     <label class="field-label" for="ch">\uCC44\uB110</label>
@@ -14898,6 +14927,78 @@ async function readChatState(blob) {
 function chatEnabled() {
   return (typeof Deno !== "undefined" ? Deno.env.get("YT_CHAT_ENABLED") : "")?.trim() === "1";
 }
+var REPORTS_KEY = "ytchat_reports";
+function reportMin() {
+  const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_MIN") : "") || "");
+  return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 1;
+}
+function parseReport(text) {
+  const m = (text || "").trim().match(/^!(?:신고|report)\s+(.+)/i);
+  if (!m) return null;
+  const target = m[1].trim().replace(/\s+/g, " ").slice(0, 60);
+  return target || null;
+}
+function tallyReports(state, messages, min) {
+  state.targets = state.targets ?? {};
+  for (const m of messages) {
+    const target = parseReport(m.text);
+    if (!target || !m.authorId) continue;
+    const key = target.toLowerCase();
+    const t = state.targets[key] ?? {
+      target,
+      reporters: {},
+      alerted: 0
+    };
+    t.reporters[m.authorId] = m.author || m.authorId.slice(0, 8);
+    t.target = target;
+    state.targets[key] = t;
+  }
+  const keys = Object.keys(state.targets);
+  if (keys.length > 200) {
+    keys.sort((a, b) => Object.keys(state.targets[a].reporters).length - Object.keys(state.targets[b].reporters).length);
+    for (const k of keys.slice(0, keys.length - 200)) delete state.targets[k];
+  }
+  const alerts = [];
+  for (const t of Object.values(state.targets)) {
+    const count = Object.keys(t.reporters).length;
+    if (count >= min && count > t.alerted) {
+      alerts.push({
+        target: t.target,
+        reporters: Object.values(t.reporters),
+        count
+      });
+      t.alerted = count;
+    }
+  }
+  return alerts;
+}
+function formatReportAlert(alert) {
+  const names = alert.reporters.slice(0, 10).join(", ");
+  const more = alert.reporters.length > 10 ? ` \uC678 ${alert.reporters.length - 10}\uBA85` : "";
+  return [
+    `\u{1F6A8} \uC2E0\uACE0 \uB300\uC0C1: **${alert.target}**`,
+    `\uC2E0\uACE0\uC790 ${alert.count}\uBA85: ${names}${more}`,
+    "\uD544\uC694\uD558\uBA74 `/ban \uB300\uC0C1` \uC73C\uB85C \uC870\uCE58\uD558\uC138\uC694. (\uC790\uB3D9 \uCC28\uB2E8\uC740 \uD558\uC9C0 \uC54A\uC558\uC5B4\uC694)"
+  ];
+}
+function formatReportList(state) {
+  const rows = Object.values(state.targets ?? {}).map((t) => ({
+    target: t.target,
+    count: Object.keys(t.reporters).length
+  })).filter((r) => r.count > 0).sort((a, b) => b.count - a.count).slice(0, 15);
+  if (!rows.length) return [
+    "\uC811\uC218\uB41C \uC2DC\uCCAD\uC790 \uC2E0\uACE0\uAC00 \uC5C6\uC5B4\uC694. (\uCC44\uD305\uC5D0 `!\uC2E0\uACE0 \uB300\uC0C1`)"
+  ];
+  return [
+    "\uC774\uBC88 \uBC29\uC1A1 \uC2E0\uACE0 \uC811\uC218",
+    ...rows.map((r, i) => `${i + 1}. ${r.target} \u2014 ${r.count}\uBA85`)
+  ];
+}
+async function readReports(blob) {
+  return await getJSONOr(blob, REPORTS_KEY, null) ?? {
+    targets: {}
+  };
+}
 var VOTE_KEY = "ytchat_vote";
 function parseVoteSpec(input) {
   const parts = input.split("|").map((s) => s.trim()).filter(Boolean);
@@ -15014,7 +15115,10 @@ async function readCmdStats(blob) {
   };
 }
 async function ingestChatConsumers(blob, videoId, messages) {
-  if (!messages.length) return [];
+  if (!messages.length) return {
+    modHits: [],
+    reports: []
+  };
   try {
     const vote = await readVote(blob);
     if (vote?.active) {
@@ -15036,7 +15140,23 @@ async function ingestChatConsumers(blob, videoId, messages) {
   } catch (err) {
     console.error("\uBA85\uB839 \uD1B5\uACC4 \uC624\uB958:", String(err));
   }
-  return moderationEnabled() ? moderationHits(messages, bannedWords()) : [];
+  let reports = [];
+  try {
+    const rs = await readReports(blob);
+    if (videoId && rs.videoId !== videoId) {
+      rs.videoId = videoId;
+      rs.targets = {};
+    }
+    reports = tallyReports(rs, messages, reportMin());
+    await blob.setJSON(REPORTS_KEY, rs);
+  } catch (err) {
+    console.error("\uC2DC\uCCAD\uC790 \uC2E0\uACE0 \uC9D1\uACC4 \uC624\uB958:", String(err));
+  }
+  const modHits = moderationEnabled() ? moderationHits(messages, bannedWords()) : [];
+  return {
+    modHits,
+    reports
+  };
 }
 
 // youtube_mod.ts
@@ -15922,7 +16042,8 @@ async function pollLiveChat(blob, url, stream, now = Date.now()) {
   const messages = (data.items ?? []).map((it) => ({
     publishedAt: it.snippet?.publishedAt || "",
     text: it.snippet?.displayMessage || "",
-    authorId: it.authorDetails?.channelId || ""
+    authorId: it.authorDetails?.channelId || "",
+    author: it.authorDetails?.displayName || ""
   })).filter((m) => m.publishedAt);
   addMessages(state, messages);
   finalizeBuckets(state, now);
@@ -17625,11 +17746,11 @@ async function handleAnnouncementRunDue(req, url, blob) {
           const st = await getJSONOr(blob, STREAM_REMINDER_STATE_KEY, null);
           if (st?.videoId && st.startedAt && st.live !== false) {
             const { messages } = await pollLiveChat(blob, url, st);
-            const hits = await ingestChatConsumers(blob, st.videoId, messages);
+            const { modHits, reports } = await ingestChatConsumers(blob, st.videoId, messages);
             if (moderationEnabled()) {
-              if (hits.length) {
+              if (modHits.length) {
                 await reportProblem(blob, "ytchat_mod", "\u26A0\uFE0F \uCC44\uD305 \uC704\uBC18 \uC758\uC2EC \uAC10\uC9C0", {
-                  lines: formatModHits(hits),
+                  lines: formatModHits(modHits),
                   hint: "\uC790\uB3D9 \uC0AD\uC81C\uB294 \uD558\uC9C0 \uC54A\uC558\uC5B4\uC694. \uD544\uC694\uD558\uBA74 `/ban` \uC73C\uB85C \uC9C1\uC811 \uC870\uCE58\uD558\uC138\uC694."
                 }, {
                   level: "warning"
@@ -17637,6 +17758,11 @@ async function handleAnnouncementRunDue(req, url, blob) {
               } else {
                 await reportResolved(blob, "ytchat_mod");
               }
+            }
+            for (const r of reports) {
+              await notifyAlert(blob, "warning", "\u{1F6A8} \uC2DC\uCCAD\uC790 \uC2E0\uACE0 \uC811\uC218", {
+                lines: formatReportAlert(r)
+              });
             }
           }
         }
@@ -18296,6 +18422,16 @@ function telegramCommands(blob, url) {
           title: "\uCC44\uD305 \uBA85\uB839 \uD1B5\uACC4",
           body: {
             lines: formatCmdStats(stats)
+          }
+        };
+      }
+      case "reports": {
+        const rs = await readReports(blob);
+        return {
+          level: "log",
+          title: "\uC2DC\uCCAD\uC790 \uC2E0\uACE0 \uC811\uC218",
+          body: {
+            lines: formatReportList(rs)
           }
         };
       }
@@ -19613,7 +19749,7 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "1.9.7",
+        version: "1.9.8",
         latencyMs: Date.now() - start,
         timestamp: kstIso
       });

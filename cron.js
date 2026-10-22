@@ -1015,6 +1015,10 @@ var init_notify = __esm({
         description: "\uCC44\uD305 \uBA85\uB839 \uD1B5\uACC4 (/\uCC44\uD305\uD1B5\uACC4)"
       },
       {
+        command: "reports",
+        description: "\uC2DC\uCCAD\uC790 \uC2E0\uACE0 \uC811\uC218 \uBAA9\uB85D (/\uC2E0\uACE0\uBAA9\uB85D)"
+      },
+      {
         command: "alerts",
         description: "\uC54C\uB9BC \uC885\uB958 \uCF1C\uACE0 \uB044\uAE30"
       },
