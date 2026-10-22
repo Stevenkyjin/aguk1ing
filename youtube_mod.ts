@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.22 Ver. 1.9.10
+// 2026.10.22 Ver. 1.9.11
 // youtube_mod.ts — YouTube 생방송 채금/숨김 (liveChatBans) + OAuth 연결 관리.
 // main.ts 가 80,000자 제한을 넘지 않도록 분리했다. 패턴은 nightbot_oauth.ts 와 같다.
 //

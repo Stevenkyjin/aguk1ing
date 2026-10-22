@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.22 Ver. 1.9.10
+// 2026.10.22 Ver. 1.9.11
 // admin_parts.ts — 관리자 전용 탭·패널 HTML/JS 조각.
 // 탭: 스택 / 기록 / 공지 / 봇(Nightbot) / 설정. 폰은 아래 탭 바, PC 는 왼쪽 메뉴.
 // 색·부품·확인 시트(uiSheet, uiConfirm)는 ./theme.ts 에 있다. 모든 파일은 같은 버전끼리 배포할 것.

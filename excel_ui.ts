@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.22 Ver. 1.9.10
+// 2026.10.22 Ver. 1.9.11
 // excel_ui.ts — 게스트 후원 엑셀 관리 화면. (excel.ts 가 80,000자 제한을 넘지 않도록 분리)
 //
 // 스택 관리 화면과 같은 디자인(./theme.ts)과 같은 틀을 쓴다.

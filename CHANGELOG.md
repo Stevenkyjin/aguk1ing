@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.9.11] - 2026-10-22
+
+### Changed
+- **하이라이트 보관 수 60 → 100 (`ytchat.ts`)**: 한 방송에서 기록·표시하는 하이라이트(`MAX_HIGHLIGHTS`)를
+  최대 100개로 늘림. 긴 방송에서 뒷부분 하이라이트가 밀려 사라지던 것을 완화. (VOD 댓글·`/하이라이트` 동일 적용)
+
 ## [1.9.10] - 2026-10-22
 
 ### Added
