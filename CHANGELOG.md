@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.9.12] - 2026-10-22
+
+### Added
+- **`!신고` 악용 방지 (`ytchat.ts`)**: 장난·도배 신고를 거르는 4중 방어.
+  - ② 보호 대상 목록 `YT_REPORT_IGNORE`(쉼표 구분)에 든 이름은 신고해도 무시. 자기 자신(표시 이름) 신고도 무시.
+  - ③ 신고자별 대상 수 상한 `YT_REPORT_MAX_PER_USER`(기본 5) — 한 사람이 한 방송에서 신고할 수 있는 서로 다른 대상 수 제한.
+  - ④ `parseReport` 형식 검증 — 한 글자·링크/도메인·또 다른 명령 모양의 대상은 무시.
+  - (① 운영: `YT_REPORT_MIN`을 올리면 서로 다른 N명이 신고해야 알림. 자동 채금은 계속 `YT_AUTO_TIMEOUT`로 옵트인.)
+
 ## [1.9.11] - 2026-10-22
 
 ### Changed

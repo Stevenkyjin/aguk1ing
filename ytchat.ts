@@ -1,4 +1,4 @@
-// 2026.10.22 Ver. 1.9.11
+// 2026.10.22 Ver. 1.9.12
 // ytchat.ts — YouTube 라이브 채팅 리더 (기반) + #2 "채팅 폭발(ㅋㅋㅋ)" 하이라이트 타임라인.
 //
 // 설계
@@ -196,6 +196,19 @@ export function reportMin(): number {
   return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 1;
 }
 
+// ② 보호 대상: 신고해도 무시할 이름 목록(소문자). 스트리머·매니저·봇 등. 쉼표로 구분. (YT_REPORT_IGNORE)
+export function reportIgnore(): string[] {
+  const raw = (typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_IGNORE") : "") ?? "";
+  return raw.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+}
+
+// ③ 한 신고자가 한 방송에서 신고할 수 있는 서로 다른 대상 수 상한. 기본 5. (YT_REPORT_MAX_PER_USER)
+//   이 수를 넘으면 그 신고자의 새 대상 신고는 무시한다. ("아무나 다 신고" 도배 차단)
+export function reportMaxPerUser(): number {
+  const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_MAX_PER_USER") : "") || "");
+  return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 5;
+}
+
 // 자동 채금: YT_AUTO_TIMEOUT=1 이면 켜짐. 신고 YT_REPORT_TIMEOUT_AT명(기본 3) 누적 시
 // YT_REPORT_TIMEOUT_SEC초(기본 300=5분) 채팅 금지. (실제 채금은 youtube_mod.banUser)
 export function autoTimeoutEnabled(): boolean {
@@ -211,21 +224,41 @@ export function timeoutSeconds(): number {
 }
 
 // "!신고 대상" 또는 "!report 대상" 에서 대상을 뽑는다. 없으면 null.
+// ④ 형식 검증: 너무 짧거나(1글자) 링크·또 다른 명령 모양이면 무시한다. (장난·도배 차단)
 export function parseReport(text: string): string | null {
   const m = (text || "").trim().match(/^!(?:신고|report)\s+(.+)/i);
   if (!m) return null;
   const target = m[1].trim().replace(/\s+/g, " ").slice(0, 60);
-  return target || null;
+  if (target.length < 2) return null; // 한 글자·빈 값
+  if (/^!/.test(target)) return null; // "!신고 !스택" 같은 또 다른 명령
+  if (/https?:\/\/|www\.|[\w-]+\.(?:com|net|kr|gg|io|xyz|link|tv|me)\b/i.test(target)) return null; // 링크/홍보
+  return target;
 }
 
 // 메시지로 신고를 집계하고, 새로 기준을 넘은 대상의 알림 목록을 돌려준다. (순수 함수)
 export function tallyReports(state: ReportsState, messages: ChatMessage[], min: number): ReportAlert[] {
   state.targets = state.targets ?? {};
+  const ignore = reportIgnore(); // ② 보호 대상
+  const cap = reportMaxPerUser(); // ③ 신고자별 대상 수 상한
+  // 신고자별로 이미 신고한 서로 다른 대상 수 (상한 판정용)
+  const perUser: Record<string, number> = Object.create(null);
+  for (const t of Object.values(state.targets)) {
+    for (const rid of Object.keys(t.reporters)) perUser[rid] = (perUser[rid] || 0) + 1;
+  }
   for (const m of messages) {
     const target = parseReport(m.text);
     if (!target || !m.authorId) continue;
     const key = target.toLowerCase();
-    const t = state.targets[key] ?? { target, reporters: {}, alerted: 0 };
+    if (ignore.includes(key)) continue; // ② 보호 대상은 무시
+    if (key === String(m.author || "").trim().toLowerCase()) continue; // 자기 자신 신고 무시
+    const existing = state.targets[key];
+    const already = !!existing && Object.hasOwn(existing.reporters, m.authorId);
+    if (!already) {
+      // ③ 이 신고자가 새 대상을 신고하려는데 이미 상한을 채웠으면 무시
+      if ((perUser[m.authorId] || 0) >= cap) continue;
+      perUser[m.authorId] = (perUser[m.authorId] || 0) + 1;
+    }
+    const t = existing ?? { target, reporters: {}, alerted: 0 };
     t.reporters[m.authorId] = m.author || m.authorId.slice(0, 8);
     t.target = target;
     state.targets[key] = t;

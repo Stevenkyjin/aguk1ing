@@ -1,4 +1,4 @@
-// 2026.10.22 Ver. 1.9.11
+// 2026.10.22 Ver. 1.9.12
 // ytchat_test.ts — YouTube 채팅 하이라이트(ytchat.ts) 순수 로직 테스트.
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
@@ -147,6 +147,42 @@ Deno.test("parseReport: !신고 대상 에서 대상 추출", () => {
   assertEquals(parseReport("!report BadGuy"), "BadGuy");
   assertEquals(parseReport("!신고"), null); // 대상 없음
   assertEquals(parseReport("그냥 채팅"), null);
+});
+
+Deno.test("parseReport: ④ 한 글자·링크·명령 모양은 무시", () => {
+  assertEquals(parseReport("!신고 X"), null); // 한 글자
+  assertEquals(parseReport("!신고 http://spam.com"), null); // 링크
+  assertEquals(parseReport("!신고 spam.gg/abc"), null); // 도메인 모양
+  assertEquals(parseReport("!신고 !스택"), null); // 또 다른 명령
+  assertEquals(parseReport("!신고 정상유저"), "정상유저"); // 정상은 통과
+});
+
+Deno.test("tallyReports: ② 보호 대상·자기 신고 무시, ③ 신고자 대상 상한", () => {
+  Deno.env.set("YT_REPORT_IGNORE", "아구킹,매니저");
+  Deno.env.set("YT_REPORT_MAX_PER_USER", "2");
+  try {
+    const state = { targets: {} as Record<string, { target: string; reporters: Record<string, string>; alerted: number }> };
+    // ② 보호 대상은 아무리 신고해도 집계 안 됨
+    tallyReports(state, [
+      { publishedAt: "", text: "!신고 아구킹", authorId: "u1", author: "트롤" },
+      { publishedAt: "", text: "!신고 매니저", authorId: "u2", author: "트롤2" },
+    ], 1);
+    assertEquals(Object.keys(state.targets).length, 0);
+    // 자기 자신(표시 이름) 신고 무시
+    tallyReports(state, [{ publishedAt: "", text: "!신고 홍길동", authorId: "u3", author: "홍길동" }], 1);
+    assertEquals(state.targets["홍길동"], undefined);
+    // ③ 한 신고자(u9)는 서로 다른 대상 2명까지만
+    tallyReports(state, [
+      { publishedAt: "", text: "!신고 대상가", authorId: "u9", author: "도배" },
+      { publishedAt: "", text: "!신고 대상나", authorId: "u9", author: "도배" },
+      { publishedAt: "", text: "!신고 대상다", authorId: "u9", author: "도배" }, // 상한 초과 → 무시
+    ], 1);
+    assert(state.targets["대상가"] && state.targets["대상나"]);
+    assertEquals(state.targets["대상다"], undefined);
+  } finally {
+    Deno.env.delete("YT_REPORT_IGNORE");
+    Deno.env.delete("YT_REPORT_MAX_PER_USER");
+  }
 });
 
 Deno.test("tallyReports: 같은 대상 중복 신고자 1명으로, 기준 넘으면 알림(중복 안 함)", () => {
