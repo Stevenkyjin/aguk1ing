@@ -1,4 +1,4 @@
-// 2026.10.21 Ver. 1.9.7
+// 2026.10.22 Ver. 1.9.8
 // ytchat.ts — YouTube 라이브 채팅 리더 (기반) + #2 "채팅 폭발(ㅋㅋㅋ)" 하이라이트 타임라인.
 //
 // 설계
@@ -149,7 +149,85 @@ export function chatEnabled(): boolean {
 }
 
 // ── 공통: 채팅 메시지 한 건 ──────────────────────────────────
-export type ChatMessage = { publishedAt: string; text: string; authorId: string };
+export type ChatMessage = { publishedAt: string; text: string; authorId: string; author?: string };
+
+// ── 시청자 신고 (!신고 대상): 읽기 전용, 텔레그램 알림만 ─────────
+export const REPORTS_KEY = "ytchat_reports";
+export type ReportsState = {
+  videoId?: string;
+  // 대상(소문자) → { 표기용 대상, 신고자ID→이름, 이미 알린 신고자 수 }
+  targets: Record<string, { target: string; reporters: Record<string, string>; alerted: number }>;
+};
+export type ReportAlert = { target: string; reporters: string[]; count: number };
+
+// 몇 명이 같은 대상을 신고하면 알릴지. 기본 1(첫 신고부터). 많게 잡으면 장난 신고를 거른다.
+export function reportMin(): number {
+  const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_MIN") : "") || "");
+  return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 1;
+}
+
+// "!신고 대상" 또는 "!report 대상" 에서 대상을 뽑는다. 없으면 null.
+export function parseReport(text: string): string | null {
+  const m = (text || "").trim().match(/^!(?:신고|report)\s+(.+)/i);
+  if (!m) return null;
+  const target = m[1].trim().replace(/\s+/g, " ").slice(0, 60);
+  return target || null;
+}
+
+// 메시지로 신고를 집계하고, 새로 기준을 넘은 대상의 알림 목록을 돌려준다. (순수 함수)
+export function tallyReports(state: ReportsState, messages: ChatMessage[], min: number): ReportAlert[] {
+  state.targets = state.targets ?? {};
+  for (const m of messages) {
+    const target = parseReport(m.text);
+    if (!target || !m.authorId) continue;
+    const key = target.toLowerCase();
+    const t = state.targets[key] ?? { target, reporters: {}, alerted: 0 };
+    t.reporters[m.authorId] = m.author || m.authorId.slice(0, 8);
+    t.target = target;
+    state.targets[key] = t;
+  }
+  // 대상이 너무 많아지지 않게 (오래된 소량 신고부터 정리)
+  const keys = Object.keys(state.targets);
+  if (keys.length > 200) {
+    keys.sort((a, b) =>
+      Object.keys(state.targets[a].reporters).length - Object.keys(state.targets[b].reporters).length
+    );
+    for (const k of keys.slice(0, keys.length - 200)) delete state.targets[k];
+  }
+  const alerts: ReportAlert[] = [];
+  for (const t of Object.values(state.targets)) {
+    const count = Object.keys(t.reporters).length;
+    if (count >= min && count > t.alerted) {
+      alerts.push({ target: t.target, reporters: Object.values(t.reporters), count });
+      t.alerted = count;
+    }
+  }
+  return alerts;
+}
+
+export function formatReportAlert(alert: ReportAlert): string[] {
+  const names = alert.reporters.slice(0, 10).join(", ");
+  const more = alert.reporters.length > 10 ? ` 외 ${alert.reporters.length - 10}명` : "";
+  return [
+    `🚨 신고 대상: **${alert.target}**`,
+    `신고자 ${alert.count}명: ${names}${more}`,
+    "필요하면 `/ban 대상` 으로 조치하세요. (자동 차단은 하지 않았어요)",
+  ];
+}
+
+export function formatReportList(state: ReportsState): string[] {
+  const rows = Object.values(state.targets ?? {})
+    .map((t) => ({ target: t.target, count: Object.keys(t.reporters).length }))
+    .filter((r) => r.count > 0)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 15);
+  if (!rows.length) return ["접수된 시청자 신고가 없어요. (채팅에 `!신고 대상`)"];
+  return ["이번 방송 신고 접수", ...rows.map((r, i) => `${i + 1}. ${r.target} — ${r.count}명`)];
+}
+
+export async function readReports(blob: Pick<BlobStore, "getJSON">): Promise<ReportsState> {
+  return (await getJSONOr<ReportsState | null>(blob, REPORTS_KEY, null)) ?? { targets: {} };
+}
 
 // ── #7 투표 (읽기 전용: 채팅으로 투표, 결과는 텔레그램) ──────────
 export const VOTE_KEY = "ytchat_vote";
@@ -294,8 +372,8 @@ export async function ingestChatConsumers(
   blob: BlobStore,
   videoId: string | undefined,
   messages: ChatMessage[],
-): Promise<ModHit[]> {
-  if (!messages.length) return [];
+): Promise<{ modHits: ModHit[]; reports: ReportAlert[] }> {
+  if (!messages.length) return { modHits: [], reports: [] };
   // 투표: 진행 중이면 집계
   try {
     const vote = await readVote(blob);
@@ -319,6 +397,20 @@ export async function ingestChatConsumers(
   } catch (err) {
     console.error("명령 통계 오류:", String(err));
   }
-  // 모더레이션: 켜져 있으면 위반 목록 반환 (신고는 부르는 쪽에서)
-  return moderationEnabled() ? moderationHits(messages, bannedWords()) : [];
+  // 시청자 신고(!신고 대상): 기준 넘은 대상 알림 목록
+  let reports: ReportAlert[] = [];
+  try {
+    const rs = await readReports(blob);
+    if (videoId && rs.videoId !== videoId) {
+      rs.videoId = videoId;
+      rs.targets = {};
+    }
+    reports = tallyReports(rs, messages, reportMin());
+    await blob.setJSON(REPORTS_KEY, rs);
+  } catch (err) {
+    console.error("시청자 신고 집계 오류:", String(err));
+  }
+  // 모더레이션: 켜져 있으면 위반 목록 (신고 발송은 부르는 쪽에서)
+  const modHits = moderationEnabled() ? moderationHits(messages, bannedWords()) : [];
+  return { modHits, reports };
 }

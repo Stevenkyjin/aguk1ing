@@ -1,4 +1,4 @@
-// 2026.10.21 Ver. 1.9.7
+// 2026.10.22 Ver. 1.9.8
 // ytchat_test.ts — YouTube 채팅 하이라이트(ytchat.ts) 순수 로직 테스트.
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
@@ -17,6 +17,8 @@ import {
   countCommands,
   formatCmdStats,
   moderationHits,
+  parseReport,
+  tallyReports,
 } from "./ytchat.ts";
 
 Deno.test("isLaughMessage: ㅋㅋ·웃음 이모지·lol 을 웃음으로 본다", () => {
@@ -121,4 +123,31 @@ Deno.test("moderationHits: 링크·금지어·도배 감지 (읽기 전용)", ()
   assert(hits.some((h) => h.reason.includes("링크")));
   assert(hits.some((h) => h.reason.includes("금지어")));
   assert(hits.some((h) => h.reason.includes("도배")));
+});
+
+Deno.test("parseReport: !신고 대상 에서 대상 추출", () => {
+  assertEquals(parseReport("!신고 악성유저"), "악성유저");
+  assertEquals(parseReport("!report BadGuy"), "BadGuy");
+  assertEquals(parseReport("!신고"), null); // 대상 없음
+  assertEquals(parseReport("그냥 채팅"), null);
+});
+
+Deno.test("tallyReports: 같은 대상 중복 신고자 1명으로, 기준 넘으면 알림(중복 안 함)", () => {
+  const state = { targets: {} as Record<string, { target: string; reporters: Record<string, string>; alerted: number }> };
+  // min=2: 서로 다른 2명이 신고해야 알림
+  const a1 = tallyReports(state, [
+    { publishedAt: "", text: "!신고 트롤", authorId: "u1", author: "홍길동" },
+    { publishedAt: "", text: "!신고 트롤", authorId: "u1", author: "홍길동" }, // 같은 사람 중복
+  ], 2);
+  assertEquals(a1.length, 0); // 아직 1명
+  const a2 = tallyReports(state, [
+    { publishedAt: "", text: "!신고 트롤", authorId: "u2", author: "철수" },
+  ], 2);
+  assertEquals(a2.length, 1); // 2명 → 알림
+  assertEquals(a2[0].target, "트롤");
+  assertEquals(a2[0].count, 2);
+  assert(a2[0].reporters.includes("홍길동") && a2[0].reporters.includes("철수"));
+  // 더 쌓이지 않으면 다시 알리지 않음
+  const a3 = tallyReports(state, [{ publishedAt: "", text: "안녕", authorId: "u3", author: "영희" }], 2);
+  assertEquals(a3.length, 0);
 });
