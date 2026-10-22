@@ -1,4 +1,4 @@
-// 2026.10.22 Ver. 1.9.10
+// 2026.10.22 Ver. 1.9.11
 // ytchat.ts — YouTube 라이브 채팅 리더 (기반) + #2 "채팅 폭발(ㅋㅋㅋ)" 하이라이트 타임라인.
 //
 // 설계
@@ -19,7 +19,7 @@ const MIN_MSGS = 8; // 버킷이 하이라이트가 되려면 최소 메시지 �
 const SPIKE_FACTOR = 2; // 최근 평균 대비 이 배수 이상이면 폭발
 const LAUGH_PCT = 60; // 웃음 비율(%) 이 이상이면 "빵 터진" 구간
 const RECENT_WINDOW = 10; // 평균 계산에 쓰는 최근 버킷 수
-const MAX_HIGHLIGHTS = 60; // 보관하는 하이라이트 최대 수
+const MAX_HIGHLIGHTS = 100; // 보관하는 하이라이트 최대 수
 
 export type Highlight = {
   atMs: number; // 방송 시작 기준 경과(ms)

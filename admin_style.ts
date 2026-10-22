@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.22 Ver. 1.9.10
+// 2026.10.22 Ver. 1.9.11
 // admin_style.ts — 관리 화면(/admin) 전용 CSS. 공통 색·부품은 ./theme.ts 의 THEME_CSS.
 //   틀(위쪽 채널 칸) · 공통 조각 · 스택 · 기록 · 공지 · 봇 · 설정 순서.
 
