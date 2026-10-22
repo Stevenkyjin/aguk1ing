@@ -14953,6 +14953,14 @@ function reportMin() {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_MIN") : "") || "");
   return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 1;
 }
+function reportIgnore() {
+  const raw = (typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_IGNORE") : "") ?? "";
+  return raw.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+}
+function reportMaxPerUser() {
+  const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_MAX_PER_USER") : "") || "");
+  return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 5;
+}
 function autoTimeoutEnabled() {
   return (typeof Deno !== "undefined" ? Deno.env.get("YT_AUTO_TIMEOUT") : "")?.trim() === "1";
 }
@@ -14968,15 +14976,32 @@ function parseReport(text) {
   const m = (text || "").trim().match(/^!(?:신고|report)\s+(.+)/i);
   if (!m) return null;
   const target = m[1].trim().replace(/\s+/g, " ").slice(0, 60);
-  return target || null;
+  if (target.length < 2) return null;
+  if (/^!/.test(target)) return null;
+  if (/https?:\/\/|www\.|[\w-]+\.(?:com|net|kr|gg|io|xyz|link|tv|me)\b/i.test(target)) return null;
+  return target;
 }
 function tallyReports(state, messages, min) {
   state.targets = state.targets ?? {};
+  const ignore = reportIgnore();
+  const cap = reportMaxPerUser();
+  const perUser = /* @__PURE__ */ Object.create(null);
+  for (const t of Object.values(state.targets)) {
+    for (const rid of Object.keys(t.reporters)) perUser[rid] = (perUser[rid] || 0) + 1;
+  }
   for (const m of messages) {
     const target = parseReport(m.text);
     if (!target || !m.authorId) continue;
     const key = target.toLowerCase();
-    const t = state.targets[key] ?? {
+    if (ignore.includes(key)) continue;
+    if (key === String(m.author || "").trim().toLowerCase()) continue;
+    const existing = state.targets[key];
+    const already = !!existing && Object.hasOwn(existing.reporters, m.authorId);
+    if (!already) {
+      if ((perUser[m.authorId] || 0) >= cap) continue;
+      perUser[m.authorId] = (perUser[m.authorId] || 0) + 1;
+    }
+    const t = existing ?? {
       target,
       reporters: {},
       alerted: 0
