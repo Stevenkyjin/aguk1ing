@@ -1,4 +1,4 @@
-// 2026.10.22 Ver. 1.9.9
+// 2026.10.22 Ver. 1.9.10
 // ytchat_test.ts — YouTube 채팅 하이라이트(ytchat.ts) 순수 로직 테스트.
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
@@ -7,6 +7,7 @@ import {
   clockFromMs,
   evaluateBucket,
   finalizeBuckets,
+  formatHighlightComment,
   formatHighlightTimeline,
   isLaughMessage,
   type YtChatState,
@@ -77,6 +78,21 @@ Deno.test("formatHighlightTimeline: 비어 있으면 안내, 있으면 시각순
   assert(lines[0].includes("0:30"));
   assert(lines[1].includes("2:00"));
   assert(lines.some((l) => l.includes("😂")) && lines.some((l) => l.includes("🔥")));
+});
+
+Deno.test("formatHighlightComment: VOD 댓글용 — 시각순·클릭형 시각·마크다운 없음", () => {
+  const text = formatHighlightComment([
+    { atMs: 3_750_000, msgs: 40, laughPct: 50, kind: "burst" }, // 1:02:30
+    { atMs: 30_000, msgs: 15, laughPct: 80, kind: "laugh" }, // 0:30
+  ]);
+  const lines = text.split("\n");
+  // 유튜브가 자동 링크로 거는 H:MM:SS / M:SS 형태가 줄 앞에 있어야 한다
+  assert(lines.some((l) => l.startsWith("0:30 ")));
+  assert(lines.some((l) => l.startsWith("1:02:30 ")));
+  // 0:30 이 1:02:30 보다 먼저 (시각순)
+  assert(text.indexOf("0:30 ") < text.indexOf("1:02:30 "));
+  // 텔레그램용 마크다운(백틱·**)을 쓰지 않는다 (유튜브 댓글은 평문)
+  assert(!text.includes("`") && !text.includes("**"));
 });
 
 Deno.test("parseVoteSpec: 질문 | 보기... 파싱 (보기 2~6개)", () => {

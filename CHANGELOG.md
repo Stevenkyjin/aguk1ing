@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.9.10] - 2026-10-22
+
+### Added
+- **방송 종료 후 VOD 에 하이라이트 타임라인 자동 댓글 (`ytchat.ts`, `youtube_mod.ts`, `announce.ts`)**:
+  `YT_VOD_COMMENT=1` 이면 방송이 끝날 때(종료 알림 시점) 그날 채팅 하이라이트를 다시보기 영상에
+  `commentThreads.insert` 로 댓글 1회 작성. 영상 설명 편집(`videos.update`, 주인 계정 필요)과 달리
+  댓글은 **스패너(모더레이터) 계정**(force-ssl)으로 가능. 댓글 속 `H:MM:SS` 는 유튜브가 클릭 이동 링크로 만든다.
+  영상당 1회만 시도(중복·매분 재시도 방지), 성공/실패 텔레그램 알림. 기본 꺼짐(옵트인), 영상에 댓글 허용 필요.
+
 ## [1.9.9] - 2026-10-22
 
 ### Added

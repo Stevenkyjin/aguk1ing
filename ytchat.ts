@@ -1,4 +1,4 @@
-// 2026.10.22 Ver. 1.9.9
+// 2026.10.22 Ver. 1.9.10
 // ytchat.ts — YouTube 라이브 채팅 리더 (기반) + #2 "채팅 폭발(ㅋㅋㅋ)" 하이라이트 타임라인.
 //
 // 설계
@@ -36,6 +36,7 @@ export type YtChatState = {
   buckets?: Record<string, { m: number; l: number }>; // 열려 있는 버킷 (idx → 수)
   recent?: number[]; // 최근 완료된 버킷의 메시지 수 (평균용)
   highlights?: Highlight[];
+  commentedVideoId?: string; // 하이라이트를 VOD 댓글로 이미 올린 방송 ID (중복 방지)
   updatedAt?: string;
 };
 
@@ -146,6 +147,32 @@ export async function readChatState(blob: Pick<BlobStore, "getJSON">): Promise<Y
 
 export function chatEnabled(): boolean {
   return (typeof Deno !== "undefined" ? Deno.env.get("YT_CHAT_ENABLED") : "")?.trim() === "1";
+}
+
+// 방송 종료 후 VOD 에 하이라이트 타임라인을 "스패너(모더레이터) 계정 댓글" 로 올릴지. (기본 꺼짐)
+//   영상 설명 편집(videos.update)은 영상 주인만 가능하지만, 댓글(commentThreads.insert)은
+//   force-ssl 스코프면 주인이 아니어도 쓸 수 있어서 스패너 계정으로 가능하다.
+export function vodCommentEnabled(): boolean {
+  return (typeof Deno !== "undefined" ? Deno.env.get("YT_VOD_COMMENT") : "")?.trim() === "1";
+}
+
+// VOD 댓글용 하이라이트 타임라인 (일반 텍스트). 유튜브가 "H:MM:SS" 를 자동으로 클릭 이동 링크로 만든다.
+// (텔레그램 카드용 formatHighlightTimeline 과 달리 백틱·** 같은 마크다운을 쓰지 않는다)
+export function formatHighlightComment(highlights: Highlight[]): string {
+  const top = [...highlights].sort((a, b) => a.atMs - b.atMs);
+  const lines = top.map((h) => {
+    const icon = h.kind === "laugh" ? "😂" : "🔥";
+    const tag = h.kind === "laugh" ? "빵터짐" : "채팅 폭발";
+    const extra = h.laughPct ? `, ㅋ ${h.laughPct}%` : "";
+    return `${clockFromMs(h.atMs)} ${icon} ${tag} (${h.msgs}개${extra})`;
+  });
+  return [
+    "📺 오늘 방송 하이라이트 타임라인",
+    "",
+    ...lines,
+    "",
+    "※ 채팅 반응을 보고 AguKing_Timeline_Bot이 자동으로 표시한 구간이에요. 시각을 누르면 그 장면으로 이동합니다.",
+  ].join("\n");
 }
 
 // ── 공통: 채팅 메시지 한 건 ──────────────────────────────────

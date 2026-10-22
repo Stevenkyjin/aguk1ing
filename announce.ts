@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.22 Ver. 1.9.9
+// 2026.10.22 Ver. 1.9.10
 // announce.ts — Nightbot 공지 (즉시 전송 / 프리셋 / 예약 / 전송 로그 / 방송 시간 알림).
 // main.ts 가 80,000자 제한을 넘지 않도록 분리했다.
 // 공통 도구는 core.ts, 채팅 전송·기록은 stack.ts 에서 바로 가져온다.
@@ -55,14 +55,18 @@ import {
 } from "./notify.ts";
 import { type DonationToday, readDonationToday } from "./donation.ts";
 import { countYouTube } from "./usage.ts";
-import { banUser, pollLiveChat } from "./youtube_mod.ts";
+import { banUser, pollLiveChat, postVodComment } from "./youtube_mod.ts";
 import {
   chatEnabled,
+  formatHighlightComment,
   formatModHits,
   formatReportAlert,
   ingestChatConsumers,
   moderationEnabled,
+  readChatState,
   timeoutSeconds,
+  vodCommentEnabled,
+  YT_CHAT_STATE_KEY,
 } from "./ytchat.ts";
 
 const ANNOUNCE_GUARD_KEY = "announce_guard";
@@ -915,6 +919,14 @@ export async function handleAnnouncementRunDue(
         } catch (err) {
           console.error("라이브 채팅 폴링 오류:", String(err));
         }
+        // 방송이 끝난 뒤 하이라이트를 VOD 댓글로 1회 작성 (YT_VOD_COMMENT=1 일 때만). 실패해도 계속.
+        try {
+          if (chatEnabled() && vodCommentEnabled()) {
+            await maybePostVodHighlightComment(blob, url);
+          }
+        } catch (err) {
+          console.error("VOD 하이라이트 댓글 오류:", String(err));
+        }
         return { ...result, reminderSent };
       },
     );
@@ -1259,6 +1271,50 @@ async function notifyStreamSettlement(
     await notifyEvent(blob, "stream", card.title, card.body, { suffix: card.suffix });
   } catch (err) {
     console.error("방송 결산 전송 실패:", String(err));
+  }
+}
+
+// 방송이 끝난 뒤(종료 알림까지 나간 방송) 하이라이트 타임라인을 VOD 댓글로 1회 작성한다.
+// 스패너(모더레이터) 계정으로 commentThreads.insert — 영상 주인이 아니어도 된다. YT_VOD_COMMENT=1 전용.
+async function maybePostVodHighlightComment(blob: BlobStore, url: URL): Promise<void> {
+  const state = await getJSONOr<StreamReminderState | null>(
+    blob,
+    STREAM_REMINDER_STATE_KEY,
+    null,
+  );
+  // 종료가 확정된 방송만 (지금 방송 중이 아니고, 종료 알림까지 보낸 그 영상)
+  if (!state || state.live !== false) return;
+  const videoId = state.videoId;
+  if (!videoId || state.endNotified !== videoId) return;
+
+  const chat = await readChatState(blob);
+  if (chat.videoId !== videoId) return; // 하이라이트가 이 방송 것이 아님
+  if (chat.commentedVideoId === videoId) return; // 이미 처리함
+  const highlights = chat.highlights ?? [];
+
+  // 먼저 "처리함" 으로 표시해 매분 재시도·중복 댓글을 막는다. (실패 시 수동으로 다시 올리면 됨)
+  chat.commentedVideoId = videoId;
+  await blob.setJSON(YT_CHAT_STATE_KEY, chat);
+  if (!highlights.length) return; // 하이라이트가 없으면 조용히 넘긴다
+
+  const text = formatHighlightComment(highlights);
+  try {
+    const r = await postVodComment(blob, url, videoId, text);
+    await notifyAlert(blob, "info", "📺 VOD 하이라이트 댓글 작성", {
+      lines: [
+        `방송 하이라이트 ${highlights.length}개를 다시보기 댓글로 올렸어요.`,
+        `https://youtu.be/${videoId}`,
+        r.commentId ? "댓글 속 시각을 누르면 그 장면으로 이동합니다." : "",
+      ].filter(Boolean),
+    });
+  } catch (err) {
+    await notifyAlert(blob, "warning", "VOD 하이라이트 댓글 실패", {
+      lines: [
+        `방송: https://youtu.be/${videoId}`,
+        `사유: ${String(err).slice(0, 160)}`,
+        "영상에 댓글이 허용돼 있는지, 스패너 계정 토큰이 유효한지 확인해주세요.",
+      ],
+    });
   }
 }
 
