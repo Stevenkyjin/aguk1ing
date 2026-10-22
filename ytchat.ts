@@ -171,7 +171,7 @@ export function formatHighlightComment(highlights: Highlight[]): string {
     "",
     ...lines,
     "",
-    "※ 채팅 반응을 보고 아구킹 봇이 자동으로 표시한 구간이에요. 시각을 누르면 그 장면으로 이동합니다.",
+    "※ 채팅 반응을 보고 AguKing_Timeline_Bot이 자동으로 표시한 구간이에요. 시각을 누르면 그 장면으로 이동합니다.",
   ].join("\n");
 }
 
