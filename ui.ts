@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.21 Ver. 1.9.7
+// 2026.10.22 Ver. 1.9.8
 // ui.ts — 공통 상수/검증, 모니터(방송 화면용) 화면.
 // 색·글꼴·부품은 ./theme.ts 에 있다.
 // Admin 화면은 ./admin_ui.ts, Admin 조각은 ./admin_parts.ts 로 분리했다.
@@ -696,6 +696,7 @@ const MONITOR_SETUP_BODY = `<body class="setup-page">
 <main class="app setup">
 <h1>방송 화면에 띄우기</h1>
 <p class="lead">스택 숫자를 방송 화면 위에 띄워요. 주소는 한 번만 넣고, 모양은 여기서 바꾼 뒤 적용하면 방송 화면에 바로 반영돼요.</p>
+<p class="lead" style="margin-top:-6px"><a href="/admin/goal">💰 후원 목표 바 설정 →</a> · 오늘 후원/목표 진행 바를 방송 화면에 띄우기</p>
 <section class="card">
   <div>
     <label class="field-label" for="ch">채널</label>

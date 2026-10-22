@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.21 Ver. 1.9.7
+// 2026.10.22 Ver. 1.9.8
 // notify.ts — 텔레그램 알림 · 알림 버튼 · /status.
 //
 //   알림 모양 (Ver. 0.4.0)
@@ -147,6 +147,7 @@ const BOT_COMMANDS = [
   { command: "highlights", description: "채팅 하이라이트 타임라인 (/하이라이트)" },
   { command: "vote", description: "채팅 투표 시작/결과 (/투표, /투표끝)" },
   { command: "chatstats", description: "채팅 명령 통계 (/채팅통계)" },
+  { command: "reports", description: "시청자 신고 접수 목록 (/신고목록)" },
   { command: "alerts", description: "알림 종류 켜고 끄기" },
   { command: "status", description: "지금 상태 (크론·한도·문제)" },
   { command: "sever_maintance", description: "서버 종합 점검 테스트 (/diag, /check)" },
@@ -177,6 +178,8 @@ const KO_COMMANDS: Record<string, string> = {
   투표결과: "voteend",
   투표취소: "votecancel",
   채팅통계: "chatstats",
+  신고목록: "reports",
+  신고: "reports",
   브리핑: "briefing",
   모닝: "briefing",
   리포트: "briefing",
@@ -997,6 +1000,23 @@ export function notifyEvent(
   });
 }
 
+// 이벤트 구독 토글과 상관없이 보내는 1회성 알림. (시청자 신고 등 바로 알려야 하는 것)
+// reportProblem 과 달리 상태를 저장하지 않아, 서로 다른 알림이 쌓이지 않고 매번 전달된다.
+export function notifyAlert(
+  blob: BlobStore,
+  level: TgLevel,
+  title: string,
+  detail: TgDetail = "",
+  opts: { suffix?: string } = {},
+): Promise<void> {
+  if (!telegramReady()) return Promise.resolve();
+  return safely(async () => {
+    const d: TgBody = !detail ? {} : typeof detail === "string" ? { lines: [detail] } : detail;
+    const bodyWithTime: TgBody = { ...d, facts: [`🕒 ${kstDateNow()}`, ...(d.facts ?? [])] };
+    await deliver(blob, renderCard(level, title, bodyWithTime, { suffix: opts.suffix }), undefined, {});
+  });
+}
+
 // 누가 했는지 한 토막: 관리자 · 채팅 닉네임 · API key
 export function actorFact(source: "admin" | "chat" | "api" | "telegram", name?: string | null): string {
   const who = clean(name);
@@ -1408,6 +1428,7 @@ function helpReply(): TgReply {
         "• `/security` : 최근 보안 차단 및 침입 기록 조회 (`/audit`)",
         "• `/highlights` : 채팅 폭발·빵터짐 구간 타임라인 (`/하이라이트`)",
         "• `/vote` : 채팅 투표 `/투표 질문 | 보기1 | 보기2` · `/투표끝` · `/채팅통계`",
+        "• `/reports` : 시청자 신고(`!신고 대상`) 접수 목록 (`/신고목록`)",
         "​",
         "🎁 **후원 관리**",
         "• `/pending` : 처리 대기 중인 후원을 버튼과 함께 다시 호출",

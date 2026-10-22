@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.21 Ver. 1.9.7
+// 2026.10.22 Ver. 1.9.8
 // youtube_mod.ts — YouTube 생방송 채금/숨김 (liveChatBans) + OAuth 연결 관리.
 // main.ts 가 80,000자 제한을 넘지 않도록 분리했다. 패턴은 nightbot_oauth.ts 와 같다.
 //
@@ -1175,7 +1175,11 @@ export async function pollLiveChat(
   stream: { videoId?: string; startedAt?: string },
   now = Date.now(),
 ): Promise<
-  { polled: boolean; added: number; messages: { publishedAt: string; text: string; authorId: string }[] }
+  {
+    polled: boolean;
+    added: number;
+    messages: { publishedAt: string; text: string; authorId: string; author: string }[];
+  }
 > {
   if (!chatEnabled()) return { polled: false, added: 0, messages: [] };
   if (!stream?.videoId || !stream.startedAt) return { polled: false, added: 0, messages: [] };
@@ -1226,7 +1230,7 @@ export async function pollLiveChat(
     nextPageToken?: string;
     items?: {
       snippet?: { publishedAt?: string; displayMessage?: string };
-      authorDetails?: { channelId?: string };
+      authorDetails?: { channelId?: string; displayName?: string };
     }[];
   };
   const messages = (data.items ?? [])
@@ -1234,6 +1238,7 @@ export async function pollLiveChat(
       publishedAt: it.snippet?.publishedAt || "",
       text: it.snippet?.displayMessage || "",
       authorId: it.authorDetails?.channelId || "",
+      author: it.authorDetails?.displayName || "",
     }))
     .filter((m) => m.publishedAt);
   addMessages(state, messages);
