@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.22 Ver. 1.9.8
+// 2026.10.22 Ver. 1.9.9
 // admin_panels.ts — 관리 화면 탭별 화면 조각 (스택 / 공지 / 봇 / API / 설정). 기록 탭은 admin_ui.ts.
 // 각 조각은 data-tab 속성으로 어느 탭에 보일지 정한다. 동작은 admin_parts.ts 의 ADMIN_SIDE_JS.
 // id 는 스크립트가 찾아 쓰므로 바꾸면 admin_parts.ts 도 같이 바꿀 것.

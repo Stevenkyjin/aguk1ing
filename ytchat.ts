@@ -1,4 +1,4 @@
-// 2026.10.22 Ver. 1.9.8
+// 2026.10.22 Ver. 1.9.9
 // ytchat.ts — YouTube 라이브 채팅 리더 (기반) + #2 "채팅 폭발(ㅋㅋㅋ)" 하이라이트 타임라인.
 //
 // 설계
@@ -156,7 +156,10 @@ export const REPORTS_KEY = "ytchat_reports";
 export type ReportsState = {
   videoId?: string;
   // 대상(소문자) → { 표기용 대상, 신고자ID→이름, 이미 알린 신고자 수 }
-  targets: Record<string, { target: string; reporters: Record<string, string>; alerted: number }>;
+  targets: Record<
+    string,
+    { target: string; reporters: Record<string, string>; alerted: number; timedOut?: boolean }
+  >;
 };
 export type ReportAlert = { target: string; reporters: string[]; count: number };
 
@@ -164,6 +167,20 @@ export type ReportAlert = { target: string; reporters: string[]; count: number }
 export function reportMin(): number {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_MIN") : "") || "");
   return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 1;
+}
+
+// 자동 채금: YT_AUTO_TIMEOUT=1 이면 켜짐. 신고 YT_REPORT_TIMEOUT_AT명(기본 3) 누적 시
+// YT_REPORT_TIMEOUT_SEC초(기본 300=5분) 채팅 금지. (실제 채금은 youtube_mod.banUser)
+export function autoTimeoutEnabled(): boolean {
+  return (typeof Deno !== "undefined" ? Deno.env.get("YT_AUTO_TIMEOUT") : "")?.trim() === "1";
+}
+export function autoTimeoutAt(): number {
+  const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_TIMEOUT_AT") : "") || "");
+  return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 3;
+}
+export function timeoutSeconds(): number {
+  const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_TIMEOUT_SEC") : "") || "");
+  return Number.isFinite(v) && v >= 1 ? Math.min(Math.floor(v), 86400) : 300;
 }
 
 // "!신고 대상" 또는 "!report 대상" 에서 대상을 뽑는다. 없으면 null.
@@ -372,8 +389,8 @@ export async function ingestChatConsumers(
   blob: BlobStore,
   videoId: string | undefined,
   messages: ChatMessage[],
-): Promise<{ modHits: ModHit[]; reports: ReportAlert[] }> {
-  if (!messages.length) return { modHits: [], reports: [] };
+): Promise<{ modHits: ModHit[]; reports: ReportAlert[]; timeouts: { target: string; count: number }[] }> {
+  if (!messages.length) return { modHits: [], reports: [], timeouts: [] };
   // 투표: 진행 중이면 집계
   try {
     const vote = await readVote(blob);
@@ -397,8 +414,9 @@ export async function ingestChatConsumers(
   } catch (err) {
     console.error("명령 통계 오류:", String(err));
   }
-  // 시청자 신고(!신고 대상): 기준 넘은 대상 알림 목록
+  // 시청자 신고(!신고 대상): 기준 넘은 대상 알림 목록 + 자동 채금 대상
   let reports: ReportAlert[] = [];
+  const timeouts: { target: string; count: number }[] = [];
   try {
     const rs = await readReports(blob);
     if (videoId && rs.videoId !== videoId) {
@@ -406,11 +424,22 @@ export async function ingestChatConsumers(
       rs.targets = {};
     }
     reports = tallyReports(rs, messages, reportMin());
+    // 자동 채금: 켜져 있고, 신고자 수가 임계값을 넘었고, 아직 채금하지 않은 대상
+    if (autoTimeoutEnabled()) {
+      const at = autoTimeoutAt();
+      for (const t of Object.values(rs.targets)) {
+        const count = Object.keys(t.reporters).length;
+        if (count >= at && !t.timedOut) {
+          t.timedOut = true; // 한 번만 시도 (실패해도 매분 반복하지 않음)
+          timeouts.push({ target: t.target, count });
+        }
+      }
+    }
     await blob.setJSON(REPORTS_KEY, rs);
   } catch (err) {
     console.error("시청자 신고 집계 오류:", String(err));
   }
   // 모더레이션: 켜져 있으면 위반 목록 (신고 발송은 부르는 쪽에서)
   const modHits = moderationEnabled() ? moderationHits(messages, bannedWords()) : [];
-  return { modHits, reports };
+  return { modHits, reports, timeouts };
 }

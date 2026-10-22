@@ -1,4 +1,4 @@
-// 2026.10.22 Ver. 1.9.8
+// 2026.10.22 Ver. 1.9.9
 // stack_test.ts — 스택 장부 엔진 및 shared 유틸리티 단위 테스트.
 import {
   applyStackAction,

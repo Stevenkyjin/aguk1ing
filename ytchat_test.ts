@@ -1,4 +1,4 @@
-// 2026.10.22 Ver. 1.9.8
+// 2026.10.22 Ver. 1.9.9
 // ytchat_test.ts — YouTube 채팅 하이라이트(ytchat.ts) 순수 로직 테스트.
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
@@ -19,6 +19,7 @@ import {
   moderationHits,
   parseReport,
   tallyReports,
+  ingestChatConsumers,
 } from "./ytchat.ts";
 
 Deno.test("isLaughMessage: ㅋㅋ·웃음 이모지·lol 을 웃음으로 본다", () => {
@@ -150,4 +151,29 @@ Deno.test("tallyReports: 같은 대상 중복 신고자 1명으로, 기준 넘�
   // 더 쌓이지 않으면 다시 알리지 않음
   const a3 = tallyReports(state, [{ publishedAt: "", text: "안녕", authorId: "u3", author: "영희" }], 2);
   assertEquals(a3.length, 0);
+});
+
+Deno.test("ingestChatConsumers: 자동채금 켜면 신고 3명 누적 대상이 한 번만 timeouts 로", async () => {
+  const store = new Map<string, unknown>();
+  const blob = {
+    getJSON: (k: string) => Promise.resolve(store.has(k) ? JSON.parse(JSON.stringify(store.get(k))) : undefined),
+    setJSON: (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); return Promise.resolve(); },
+    delete: (k: string) => { store.delete(k); return Promise.resolve(); },
+  };
+  Deno.env.set("YT_AUTO_TIMEOUT", "1");
+  Deno.env.set("YT_REPORT_TIMEOUT_AT", "3");
+  try {
+    const msg = (id: string, name: string) => ({ publishedAt: "", text: "!신고 트롤", authorId: id, author: name });
+    let r = await ingestChatConsumers(blob as never, "vid1", [msg("u1", "A"), msg("u2", "B")]);
+    assertEquals(r.timeouts.length, 0); // 2명 → 아직
+    r = await ingestChatConsumers(blob as never, "vid1", [msg("u3", "C")]);
+    assertEquals(r.timeouts.length, 1); // 3명 → 채금 대상
+    assertEquals(r.timeouts[0].target, "트롤");
+    assertEquals(r.timeouts[0].count, 3);
+    r = await ingestChatConsumers(blob as never, "vid1", [msg("u4", "D")]); // 더 쌓여도
+    assertEquals(r.timeouts.length, 0); // 이미 채금 → 다시 안 함
+  } finally {
+    Deno.env.delete("YT_AUTO_TIMEOUT");
+    Deno.env.delete("YT_REPORT_TIMEOUT_AT");
+  }
 });
