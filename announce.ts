@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.22 Ver. 1.9.8
+// 2026.10.22 Ver. 1.9.9
 // announce.ts — Nightbot 공지 (즉시 전송 / 프리셋 / 예약 / 전송 로그 / 방송 시간 알림).
 // main.ts 가 80,000자 제한을 넘지 않도록 분리했다.
 // 공통 도구는 core.ts, 채팅 전송·기록은 stack.ts 에서 바로 가져온다.
@@ -55,13 +55,14 @@ import {
 } from "./notify.ts";
 import { type DonationToday, readDonationToday } from "./donation.ts";
 import { countYouTube } from "./usage.ts";
-import { pollLiveChat } from "./youtube_mod.ts";
+import { banUser, pollLiveChat } from "./youtube_mod.ts";
 import {
   chatEnabled,
   formatModHits,
   formatReportAlert,
   ingestChatConsumers,
   moderationEnabled,
+  timeoutSeconds,
 } from "./ytchat.ts";
 
 const ANNOUNCE_GUARD_KEY = "announce_guard";
@@ -859,7 +860,11 @@ export async function handleAnnouncementRunDue(
             if (st?.videoId && st.startedAt && st.live !== false) {
               const { messages } = await pollLiveChat(blob, url, st);
               // 읽기 전용 소비자: 투표 집계 · 명령 통계 · 모더레이션 · 시청자 신고
-              const { modHits, reports } = await ingestChatConsumers(blob, st.videoId, messages);
+              const { modHits, reports, timeouts } = await ingestChatConsumers(
+                blob,
+                st.videoId,
+                messages,
+              );
               if (moderationEnabled()) {
                 if (modHits.length) {
                   await reportProblem(blob, "ytchat_mod", "⚠️ 채팅 위반 의심 감지", {
@@ -875,6 +880,35 @@ export async function handleAnnouncementRunDue(
                 await notifyAlert(blob, "warning", "🚨 시청자 신고 접수", {
                   lines: formatReportAlert(r),
                 });
+              }
+              // 자동 채금 (YT_AUTO_TIMEOUT=1): 신고 누적 대상을 5분(기본) 채팅 금지.
+              const mins = Math.round(timeoutSeconds() / 60);
+              for (const t of timeouts) {
+                try {
+                  const b = await banUser(
+                    blob,
+                    url,
+                    t.target,
+                    "timeout",
+                    timeoutSeconds(),
+                    "시청자 신고 누적 자동 채금",
+                  );
+                  await notifyAlert(blob, "warning", "⛔ 자동 채금 (신고 누적)", {
+                    lines: [
+                      `대상: **${t.target}**${b.displayName ? ` (${b.displayName})` : ""}`,
+                      `신고 ${t.count}명 누적 → **${mins}분 채팅 금지** 적용`,
+                      "풀려면 `/unban 대상`. 오조치면 `/unban` 후 YT_AUTO_TIMEOUT 조정.",
+                    ],
+                  });
+                } catch (err) {
+                  await notifyAlert(blob, "warning", "자동 채금 실패", {
+                    lines: [
+                      `대상: **${t.target}** (신고 ${t.count}명)`,
+                      `사유: ${String(err).slice(0, 140)}`,
+                      "대상을 못 찾았을 수 있어요. `/ban 대상` 으로 직접 조치하세요.",
+                    ],
+                  });
+                }
               }
             }
           }
