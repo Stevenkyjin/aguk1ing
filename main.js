@@ -14820,7 +14820,7 @@ var MIN_MSGS = 8;
 var SPIKE_FACTOR = 2;
 var LAUGH_PCT = 60;
 var RECENT_WINDOW = 10;
-var MAX_HIGHLIGHTS = 60;
+var MAX_HIGHLIGHTS = 100;
 function isLaughMessage(text) {
   if (!text) return false;
   const kh = (text.match(/[ㅋㅎ]/g) || []).length;
