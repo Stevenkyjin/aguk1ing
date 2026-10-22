@@ -14927,6 +14927,27 @@ async function readChatState(blob) {
 function chatEnabled() {
   return (typeof Deno !== "undefined" ? Deno.env.get("YT_CHAT_ENABLED") : "")?.trim() === "1";
 }
+function vodCommentEnabled() {
+  return (typeof Deno !== "undefined" ? Deno.env.get("YT_VOD_COMMENT") : "")?.trim() === "1";
+}
+function formatHighlightComment(highlights) {
+  const top = [
+    ...highlights
+  ].sort((a, b) => a.atMs - b.atMs);
+  const lines = top.map((h) => {
+    const icon2 = h.kind === "laugh" ? "\u{1F602}" : "\u{1F525}";
+    const tag = h.kind === "laugh" ? "\uBE75\uD130\uC9D0" : "\uCC44\uD305 \uD3ED\uBC1C";
+    const extra = h.laughPct ? `, \u314B ${h.laughPct}%` : "";
+    return `${clockFromMs(h.atMs)} ${icon2} ${tag} (${h.msgs}\uAC1C${extra})`;
+  });
+  return [
+    "\u{1F4FA} \uC624\uB298 \uBC29\uC1A1 \uD558\uC774\uB77C\uC774\uD2B8 \uD0C0\uC784\uB77C\uC778",
+    "",
+    ...lines,
+    "",
+    "\u203B \uCC44\uD305 \uBC18\uC751\uC744 \uBCF4\uACE0 AguKing_Timeline_Bot\uC774 \uC790\uB3D9\uC73C\uB85C \uD45C\uC2DC\uD55C \uAD6C\uAC04\uC774\uC5D0\uC694. \uC2DC\uAC01\uC744 \uB204\uB974\uBA74 \uADF8 \uC7A5\uBA74\uC73C\uB85C \uC774\uB3D9\uD569\uB2C8\uB2E4."
+  ].join("\n");
+}
 var REPORTS_KEY = "ytchat_reports";
 function reportMin() {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_MIN") : "") || "");
@@ -16081,6 +16102,49 @@ async function pollLiveChat(blob, url, stream, now = Date.now()) {
     polled: true,
     added: messages.length,
     messages
+  };
+}
+async function postVodComment(blob, url, videoId, text) {
+  const accessToken = await getYoutubeAccessToken(blob, url);
+  const body = {
+    snippet: {
+      videoId,
+      topLevelComment: {
+        snippet: {
+          textOriginal: text
+        }
+      }
+    }
+  };
+  const res = await fetch("https://www.googleapis.com/youtube/v3/commentThreads?part=snippet", {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${accessToken}`,
+      "content-type": "application/json"
+    },
+    body: JSON.stringify(body),
+    signal: timeout2()
+  });
+  countYouTube(50);
+  const resText = await res.text();
+  if (res.status === 401) {
+    await getYoutubeAccessToken(blob, url, true);
+    throw new Error("YouTube \uD1A0\uD070\uC744 \uAC31\uC2E0\uD588\uC2B5\uB2C8\uB2E4. \uB2E4\uC74C\uC5D0 \uB2E4\uC2DC \uC2DC\uB3C4\uD569\uB2C8\uB2E4.");
+  }
+  if (!res.ok) {
+    if (res.status === 403) {
+      throw new Error(`\uB313\uAE00 \uAD8C\uD55C \uC5C6\uC74C/\uB313\uAE00 \uAEBC\uC9D0 (403): \uC601\uC0C1\uC5D0 \uB313\uAE00\uC774 \uD5C8\uC6A9\uB3FC \uC788\uB294\uC9C0 \uD655\uC778\uD574\uC8FC\uC138\uC694. ${resText.slice(0, 200)}`);
+    }
+    throw new Error(`VOD \uB313\uAE00 \uC791\uC131 \uC2E4\uD328 ${res.status}: ${resText.slice(0, 300)}`);
+  }
+  let commentId = "";
+  try {
+    commentId = JSON.parse(resText).id || "";
+  } catch {
+  }
+  return {
+    ok: true,
+    commentId
   };
 }
 
@@ -17817,6 +17881,13 @@ async function handleAnnouncementRunDue(req, url, blob) {
       } catch (err) {
         console.error("\uB77C\uC774\uBE0C \uCC44\uD305 \uD3F4\uB9C1 \uC624\uB958:", String(err));
       }
+      try {
+        if (chatEnabled() && vodCommentEnabled()) {
+          await maybePostVodHighlightComment(blob, url);
+        }
+      } catch (err) {
+        console.error("VOD \uD558\uC774\uB77C\uC774\uD2B8 \uB313\uAE00 \uC624\uB958:", String(err));
+      }
       return {
         ...result,
         reminderSent
@@ -18070,6 +18141,38 @@ async function notifyStreamSettlement(blob, s, endIso) {
     });
   } catch (err) {
     console.error("\uBC29\uC1A1 \uACB0\uC0B0 \uC804\uC1A1 \uC2E4\uD328:", String(err));
+  }
+}
+async function maybePostVodHighlightComment(blob, url) {
+  const state = await getJSONOr(blob, STREAM_REMINDER_STATE_KEY, null);
+  if (!state || state.live !== false) return;
+  const videoId = state.videoId;
+  if (!videoId || state.endNotified !== videoId) return;
+  const chat = await readChatState(blob);
+  if (chat.videoId !== videoId) return;
+  if (chat.commentedVideoId === videoId) return;
+  const highlights = chat.highlights ?? [];
+  chat.commentedVideoId = videoId;
+  await blob.setJSON(YT_CHAT_STATE_KEY, chat);
+  if (!highlights.length) return;
+  const text = formatHighlightComment(highlights);
+  try {
+    const r = await postVodComment(blob, url, videoId, text);
+    await notifyAlert(blob, "info", "\u{1F4FA} VOD \uD558\uC774\uB77C\uC774\uD2B8 \uB313\uAE00 \uC791\uC131", {
+      lines: [
+        `\uBC29\uC1A1 \uD558\uC774\uB77C\uC774\uD2B8 ${highlights.length}\uAC1C\uB97C \uB2E4\uC2DC\uBCF4\uAE30 \uB313\uAE00\uB85C \uC62C\uB838\uC5B4\uC694.`,
+        `https://youtu.be/${videoId}`,
+        r.commentId ? "\uB313\uAE00 \uC18D \uC2DC\uAC01\uC744 \uB204\uB974\uBA74 \uADF8 \uC7A5\uBA74\uC73C\uB85C \uC774\uB3D9\uD569\uB2C8\uB2E4." : ""
+      ].filter(Boolean)
+    });
+  } catch (err) {
+    await notifyAlert(blob, "warning", "VOD \uD558\uC774\uB77C\uC774\uD2B8 \uB313\uAE00 \uC2E4\uD328", {
+      lines: [
+        `\uBC29\uC1A1: https://youtu.be/${videoId}`,
+        `\uC0AC\uC720: ${String(err).slice(0, 160)}`,
+        "\uC601\uC0C1\uC5D0 \uB313\uAE00\uC774 \uD5C8\uC6A9\uB3FC \uC788\uB294\uC9C0, \uC2A4\uD328\uB108 \uACC4\uC815 \uD1A0\uD070\uC774 \uC720\uD6A8\uD55C\uC9C0 \uD655\uC778\uD574\uC8FC\uC138\uC694."
+      ]
+    });
   }
 }
 function markStreamOff(state, videos, now) {
