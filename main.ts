@@ -160,8 +160,10 @@ import {
   deleteReportLog,
   getPoliceData,
   handleReport,
+  protectTarget,
   setReportEnabled,
   unblockReporter,
+  unprotectTarget,
 } from "./report.ts";
 import { clearReports } from "./ytchat.ts";
 import { telegramCommands } from "./tg_commands.ts";
@@ -1731,6 +1733,28 @@ async function route(
       return jsonResponse({
         ok: true,
         message: `${caller} 사용자의 차단이 해제되었습니다.`,
+        list: res.list,
+      });
+    }
+
+    if (action === "protect") {
+      const target = String(body.target || "").trim();
+      if (!target) return jsonResponse({ ok: false, error: "보호할 닉네임을 입력해주세요." }, 400);
+      const res = await protectTarget(blob, ch, target);
+      return jsonResponse({
+        ok: true,
+        message: `${target} 님이 피신고자 보호 대상(화이트리스트)으로 등록되었습니다.`,
+        list: res.list,
+      });
+    }
+
+    if (action === "unprotect") {
+      const target = String(body.target || "").trim();
+      if (!target) return jsonResponse({ ok: false, error: "해제할 닉네임을 입력해주세요." }, 400);
+      const res = await unprotectTarget(blob, ch, target);
+      return jsonResponse({
+        ok: true,
+        message: `${target} 님의 피신고자 보호 대상 등록이 해제되었습니다.`,
         list: res.list,
       });
     }

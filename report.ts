@@ -24,6 +24,7 @@ export const FEATURE_REPORT_DISABLED_PREFIX = "feature_report_disabled_";
 export const FEATURE_REPORT_BLOCKED_PREFIX = "feature_report_blocked_";
 export const FEATURE_REPORT_TARGETS_PREFIX = "feature_report_targets_";
 export const FEATURE_REPORT_LOGS_PREFIX = "feature_report_logs_";
+export const FEATURE_REPORT_PROTECTED_PREFIX = "feature_report_protected_";
 
 export type ReportLogItem = {
   id: string;
@@ -34,6 +35,85 @@ export type ReportLogItem = {
   reason: string;
   count: number;
 };
+
+export async function getProtectedTargets(
+  blob: BlobStore,
+  channel: string,
+): Promise<string[]> {
+  const envProtected = reportIgnore();
+  const dbProtected = await getJSONOr<string[]>(
+    blob,
+    `${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`,
+    [],
+  );
+  const set = new Set<string>();
+  for (const u of envProtected) set.add(u);
+  if (Array.isArray(dbProtected)) {
+    for (const u of dbProtected) {
+      const norm = normalizeReporterName(u);
+      if (norm) set.add(norm);
+    }
+  }
+  return Array.from(set);
+}
+
+export async function isTargetProtected(
+  blob: BlobStore,
+  channel: string,
+  target: string,
+): Promise<boolean> {
+  const norm = normalizeReporterName(target);
+  if (!norm) return false;
+  const list = await getProtectedTargets(blob, channel);
+  return list.includes(norm);
+}
+
+export async function protectTarget(
+  blob: BlobStore,
+  channel: string,
+  target: string,
+): Promise<{ added: boolean; list: string[] }> {
+  const norm = normalizeReporterName(target);
+  if (!norm) return { added: false, list: await getProtectedTargets(blob, channel) };
+  const current = await getJSONOr<string[]>(
+    blob,
+    `${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`,
+    [],
+  );
+  const currentList = Array.isArray(current) ? current.map(normalizeReporterName).filter(Boolean) : [];
+  let added = false;
+  if (!currentList.includes(norm)) {
+    currentList.push(norm);
+    await blob.setJSON(`${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`, currentList);
+    added = true;
+  }
+  return { added, list: await getProtectedTargets(blob, channel) };
+}
+
+export async function unprotectTarget(
+  blob: BlobStore,
+  channel: string,
+  target: string,
+): Promise<{ removed: boolean; list: string[] }> {
+  const norm = normalizeReporterName(target);
+  if (!norm) return { removed: false, list: await getProtectedTargets(blob, channel) };
+  const current = await getJSONOr<string[]>(
+    blob,
+    `${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`,
+    [],
+  );
+  const currentList = Array.isArray(current) ? current.map(normalizeReporterName).filter(Boolean) : [];
+  const nextList = currentList.filter((u) => u !== norm);
+  const removed = nextList.length !== currentList.length;
+  if (removed) {
+    if (nextList.length === 0) {
+      await blob.delete(`${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`);
+    } else {
+      await blob.setJSON(`${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`, nextList);
+    }
+  }
+  return { removed, list: await getProtectedTargets(blob, channel) };
+}
 
 export async function getReportLogs(
   blob: BlobStore,
@@ -97,6 +177,13 @@ export async function getPoliceData(
     `${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`,
     [],
   );
+  const protectedTargets = await getProtectedTargets(blob, channel);
+  const dbProtected = await getJSONOr<string[]>(
+    blob,
+    `${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`,
+    [],
+  );
+  const envProtected = reportIgnore();
   const rs = await readReports(blob);
   const targets = Object.values(rs.targets || {}).map((t) => ({
     target: t.target,
@@ -111,6 +198,9 @@ export async function getPoliceData(
     blocked,
     dbBlocked: Array.isArray(dbBlocked) ? dbBlocked : [],
     envBlocked,
+    protectedTargets,
+    dbProtected: Array.isArray(dbProtected) ? dbProtected : [],
+    envProtected,
     targets,
     logs,
   };
@@ -299,8 +389,7 @@ export async function handleReport(
 
   // 2-1. 보호 대상(스트리머/매니저 등) 및 자기 자신 신고 방지
   const { target } = extractReportTarget(content);
-  const ignoreList = reportIgnore();
-  if (ignoreList.includes(target.toLowerCase())) {
+  if (await isTargetProtected(blob, channel, target)) {
     return "🙅 보호 대상(스트리머/매니저 등)은 신고할 수 없습니다.";
   }
   if (caller && target.toLowerCase() === caller.trim().replace(/^@+/, "").toLowerCase()) {

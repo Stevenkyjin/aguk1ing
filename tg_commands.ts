@@ -78,9 +78,12 @@ import { isCallEnabled, setCallEnabled } from "./call.ts";
 import {
   blockReporter,
   getBlockedReporters,
+  getProtectedTargets,
   isReportEnabled,
+  protectTarget,
   setReportEnabled,
   unblockReporter,
+  unprotectTarget,
 } from "./report.ts";
 
 const PENDING_KEY_RE = /^donation_pending_(.+)_[0-9a-f]{32}$/;
@@ -375,6 +378,19 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
           blob,
           "report",
           name === "blacklist" ? "blacklist" : `${name} ${args}`,
+          who,
+        );
+      case "protect":
+      case "unprotect":
+      case "whitelist":
+      case "white":
+      case "unwhite":
+        return await featureToggleReply(
+          blob,
+          "report",
+          (name === "whitelist" || (name === "white" && !args.trim()))
+            ? "whitelist"
+            : `${name} ${args}`,
           who,
         );
       case "report": {
@@ -943,6 +959,96 @@ async function featureToggleReply(
       };
     }
 
+    if (first === "protect" || first === "white" || first === "보호") {
+      const targetUser = parts.slice(1).join(" ").trim();
+      const ch = PRIMARY_CHANNEL;
+      if (!targetUser) {
+        return {
+          title: "피신고자 보호 대상 사용법",
+          body: {
+            facts: [actorFact("telegram", who)],
+            lines: [
+              "보호 대상(신고 불가)으로 등록할 닉네임을 입력해주세요.",
+              "• 사용법: `/protect [닉네임]` (또는 `/police protect [닉네임]`)",
+              "예시: `/protect 홍길동`",
+            ],
+            hint: "해제는 /unprotect [닉네임] 또는 /police unprotect [닉네임]",
+          },
+        };
+      }
+      const { list } = await protectTarget(blob, ch, targetUser);
+      return {
+        level: "resolved",
+        title: "🛡️ 피신고자 보호 대상(화이트리스트) 등록 완료",
+        suffix: channelTag(ch),
+        body: {
+          facts: [actorFact("telegram", who)],
+          lines: [
+            `• 대상 유저: **${targetUser}**`,
+            `시청자가 해당 사용자를 !신고해도 접수되지 않으며 알림도 발송되지 않습니다.`,
+            `• 현재 보호 대상 총원: ${list.length}명`,
+          ],
+          hint: `해제하려면 /unprotect ${targetUser}`,
+        },
+      };
+    }
+
+    if (first === "unprotect" || first === "unwhite" || first === "보호해제") {
+      const targetUser = parts.slice(1).join(" ").trim();
+      const ch = PRIMARY_CHANNEL;
+      if (!targetUser) {
+        return {
+          title: "피신고자 보호 해제 사용법",
+          body: {
+            facts: [actorFact("telegram", who)],
+            lines: [
+              "보호 대상에서 해제할 닉네임을 입력해주세요.",
+              "• 사용법: `/unprotect [닉네임]` (또는 `/police unprotect [닉네임]`)",
+            ],
+            hint: "목록은 /whitelist 또는 /police whitelist",
+          },
+        };
+      }
+      const { removed, list } = await unprotectTarget(blob, ch, targetUser);
+      return {
+        level: "resolved",
+        title: removed ? "✅ 피신고자 보호 대상 해제 완료" : "ℹ️ 보호 목록에 없는 사용자",
+        suffix: channelTag(ch),
+        body: {
+          facts: [actorFact("telegram", who)],
+          lines: [
+            `• 대상 유저: **${targetUser}**`,
+            removed
+              ? `해당 사용자의 보호 설정이 해제되어 일반 신고 접수가 가능해집니다.`
+              : `해당 사용자는 보호 대상에 등록되어 있지 않습니다.`,
+            `• 현재 보호 대상 총원: ${list.length}명`,
+          ],
+          hint: "목록을 보려면 /whitelist",
+        },
+      };
+    }
+
+    if (
+      first === "whitelist" ||
+      first === "protects" ||
+      first === "화이트리스트" ||
+      first === "보호목록"
+    ) {
+      const ch = PRIMARY_CHANNEL;
+      const list = await getProtectedTargets(blob, ch);
+      return {
+        title: "🛡️ 피신고자 보호 대상(화이트리스트) 목록",
+        suffix: channelTag(ch),
+        body: {
+          facts: [actorFact("telegram", who), `총 ${list.length}명`],
+          lines: list.length > 0
+            ? list.map((u, i) => `${i + 1}. **${u}**`)
+            : ["현재 등록된 보호 대상이 없습니다."],
+          hint: "추가: /protect [닉네임] | 해제: /unprotect [닉네임]",
+        },
+      };
+    }
+
     if (first === "reset" || first === "clear" || first === "초기화" || first === "리셋") {
       const specificTarget = parts.slice(1).join(" ").trim();
       const ch = PRIMARY_CHANNEL;
@@ -1006,7 +1112,7 @@ async function featureToggleReply(
         ],
         hint: isCall
           ? `상태를 변경하려면 /call on 또는 /call off`
-          : `상태 변경: /police on|off, 유저 차단: /black [닉네임], 기록 초기화: /police reset`,
+          : `상태 변경: /police on|off, 신고 차단: /black [닉네임], 대상 보호: /protect [닉네임], 기록 초기화: /police reset`,
       },
     };
   }

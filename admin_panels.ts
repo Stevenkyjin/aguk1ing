@@ -173,6 +173,10 @@ export const ADMIN_SIDE_HTML = `<aside class="side" id="adminSide">
         <div style="font-size:12px;color:var(--c-text-3);font-weight:600;">블랙리스트</div>
         <div style="font-size:24px;font-weight:800;color:var(--c-danger);margin-top:2px;" id="policeBlockedCount">0</div>
       </div>
+      <div style="background:var(--c-field);padding:12px;border-radius:12px;text-align:center;">
+        <div style="font-size:12px;color:var(--c-text-3);font-weight:600;">보호 대상</div>
+        <div style="font-size:24px;font-weight:800;color:var(--c-go);margin-top:2px;" id="policeProtectedCount">0</div>
+      </div>
     </div>
     <div class="btn-row" style="margin-top:14px;">
       <button class="btn btn-danger" id="policeResetAllBtn" type="button">${icon("trash")} 신고 기록 전체 초기화</button>
@@ -188,6 +192,16 @@ export const ADMIN_SIDE_HTML = `<aside class="side" id="adminSide">
     </div>
     <p class="card-note">차단된 사용자가 채팅에서 !신고를 입력하면 접수되지 않고 권한 제한 안내가 출력됩니다.</p>
     <div id="policeBlackList" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;"></div>
+  </section>
+
+  <section class="card" data-tab="police">
+    <div class="card-title">피신고자 보호 대상 (화이트리스트) <span class="card-hint">신고 접수 불가 대상</span></div>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:4px;">
+      <input class="field" type="text" id="policeProtectInput" maxlength="100" autocomplete="off" style="flex:1;min-width:0" placeholder="보호할 닉네임 (스트리머, 매니저, 게스트 등)">
+      <button class="btn btn-sm btn-primary" id="policeProtectAddBtn" type="button">${icon("shield")} 보호 추가</button>
+    </div>
+    <p class="card-note">등록된 대상은 시청자가 !신고로 지목해도 접수되지 않고 보호 안내가 출력됩니다.</p>
+    <div id="policeProtectList" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;"></div>
   </section>
 
   <section class="card" data-tab="police">

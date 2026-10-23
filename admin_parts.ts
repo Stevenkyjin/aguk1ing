@@ -1870,6 +1870,8 @@ let policeLogsData = [];
 let policeTargetsData = [];
 let policeBlockedData = [];
 let policeEnvBlockedData = [];
+let policeProtectedData = [];
+let policeEnvProtectedData = [];
 
 function escapePoliceHtml(s) {
   return String(s || "")
@@ -1894,6 +1896,8 @@ async function loadPoliceData(ch) {
     policeLogsData = Array.isArray(data.logs) ? data.logs : [];
     policeBlockedData = Array.isArray(data.blocked) ? data.blocked : [];
     policeEnvBlockedData = Array.isArray(data.envBlocked) ? data.envBlocked : [];
+    policeProtectedData = Array.isArray(data.protectedTargets) ? data.protectedTargets : [];
+    policeEnvProtectedData = Array.isArray(data.envProtected) ? data.envProtected : [];
 
     const targetCountEl = document.getElementById("policeTargetCount");
     if (targetCountEl) targetCountEl.textContent = policeTargetsData.length;
@@ -1901,8 +1905,11 @@ async function loadPoliceData(ch) {
     if (logCountEl) logCountEl.textContent = policeLogsData.length;
     const blockedCountEl = document.getElementById("policeBlockedCount");
     if (blockedCountEl) blockedCountEl.textContent = policeBlockedData.length;
+    const protectedCountEl = document.getElementById("policeProtectedCount");
+    if (protectedCountEl) protectedCountEl.textContent = policeProtectedData.length;
 
     renderPoliceBlacklist();
+    renderPoliceProtected();
     renderPoliceTargets();
     renderPoliceLogs();
 
@@ -1936,6 +1943,31 @@ function renderPoliceBlacklist() {
       const u = btn.dataset.unblock;
       if (!(await uiConfirm("차단을 해제할까요?", u + " 사용자의 신고 제한을 해제합니다.", "차단 해제"))) return;
       await runPoliceAction({ action: "unblock", caller: u });
+    };
+  });
+}
+
+function renderPoliceProtected() {
+  const container = document.getElementById("policeProtectList");
+  if (!container) return;
+  if (!policeProtectedData.length) {
+    container.innerHTML = '<span class="card-hint">등록된 보호 대상이 없습니다.</span>';
+    return;
+  }
+  container.innerHTML = policeProtectedData.map(u => {
+    const isEnv = policeEnvProtectedData.includes(u.toLowerCase());
+    if (isEnv) {
+      return '<span class="police-chip env">🛡️ ' + escapePoliceHtml(u) + ' <small style="font-size:11px;opacity:0.8;">(기본)</small></span>';
+    }
+    return '<span class="police-chip">🛡️ ' + escapePoliceHtml(u) +
+      ' <button type="button" title="보호 해제" data-unprotect="' + escapePoliceHtml(u) + '">&times;</button></span>';
+  }).join("");
+
+  container.querySelectorAll("[data-unprotect]").forEach(btn => {
+    btn.onclick = async () => {
+      const u = btn.dataset.unprotect;
+      if (!(await uiConfirm("보호 대상을 해제할까요?", u + " 님을 보호 대상(신고 불가)에서 해제합니다.", "보호 해제"))) return;
+      await runPoliceAction({ action: "unprotect", target: u });
     };
   });
 }
@@ -2086,6 +2118,22 @@ document.getElementById("policeBlackInput")?.addEventListener("keydown", (e) => 
   if (e.key === "Enter") {
     e.preventDefault();
     document.getElementById("policeBlackAddBtn")?.click();
+  }
+});
+
+document.getElementById("policeProtectAddBtn")?.addEventListener("click", () => {
+  const input = document.getElementById("policeProtectInput");
+  const val = (input?.value || "").trim();
+  if (!val) return;
+  runPoliceAction({ action: "protect", target: val }).then(() => {
+    if (input) input.value = "";
+  });
+});
+
+document.getElementById("policeProtectInput")?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    document.getElementById("policeProtectAddBtn")?.click();
   }
 });
 

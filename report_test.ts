@@ -8,12 +8,16 @@ import {
   extractReportTarget,
   getBlockedReporters,
   getPoliceData,
+  getProtectedTargets,
   getReportLogs,
   handleReport,
   isReporterBlocked,
   isReportEnabled,
+  isTargetProtected,
+  protectTarget,
   setReportEnabled,
   unblockReporter,
+  unprotectTarget,
 } from "./report.ts";
 import { handleCall, isCallEnabled, setCallEnabled } from "./call.ts";
 import { telegramCommands } from "./tg_commands.ts";
@@ -333,4 +337,34 @@ Deno.test("폴리스 대시보드: 신고 로그 저장 및 관리 기능 검증
   // 전체 로그 초기화
   await clearReportLogs(blob, CHANNEL);
   assertEquals((await getReportLogs(blob, CHANNEL)).length, 0);
+});
+
+Deno.test("피신고자 보호 대상(화이트리스트): 보호 등록 시 신고 접수 거부 및 텔레그램 명령어 연동", async () => {
+  const blob = memoryBlob();
+
+  // 1. 초기 상태: 일반 사용자는 신고 접수 가능
+  const r1 = await handleReport(blob, CHANNEL, "신고자A", "게스트1 트롤");
+  assertEquals(r1, "👮 [신고 접수]");
+
+  // 2. 게스트1 을 피신고자 보호 대상(화이트리스트)으로 등록
+  const { added, list } = await protectTarget(blob, CHANNEL, "게스트1");
+  assertEquals(added, true);
+  assertEquals(list.includes("게스트1"), true);
+  assertEquals(await isTargetProtected(blob, CHANNEL, "게스트1"), true);
+
+  // 3. 보호 대상 신고 시 즉시 거부 ("🙅 보호 대상은 신고할 수 없습니다.")
+  const rProtected = await handleReport(blob, CHANNEL, "신고자B", "게스트1 분란");
+  assertEquals(rProtected, "🙅 보호 대상(스트리머/매니저 등)은 신고할 수 없습니다.");
+
+  // 4. 텔레그램 명령어 연동: /protect, /unprotect, /whitelist
+  const hook = telegramCommands(blob, new URL("https://example.com"));
+  const cmdProtect = await hook("protect", "게스트2", "admin");
+  assertMatch(cmdProtect?.title || "", /보호 대상.*등록 완료/);
+
+  const cmdList = await hook("whitelist", "", "admin");
+  assertMatch(cmdList?.title || "", /보호 대상.*목록/);
+
+  const cmdUnprotect = await hook("unprotect", "게스트1", "admin");
+  assertMatch(cmdUnprotect?.title || "", /보호 대상 해제 완료/);
+  assertEquals(await isTargetProtected(blob, CHANNEL, "게스트1"), false);
 });
