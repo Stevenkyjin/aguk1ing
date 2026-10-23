@@ -144,16 +144,16 @@ Deno.test("moderationHits: 링크·금지어·도배 감지 (읽기 전용)", ()
   assert(hits.some((h) => h.reason.includes("도배")));
 });
 
-Deno.test("parseReport: !신고 [대상] [사유] 에서 대상 추출 (@ 선택 가능)", () => {
+Deno.test("parseReport: !신고 @대상 [사유] 에서 대상 추출 (@ 필수)", () => {
   assertEquals(parseReport("!신고 @악성유저"), "악성유저");
   assertEquals(parseReport("!report @BadGuy"), "BadGuy");
   assertEquals(parseReport("!신고 @수맘_개굴 수맘"), "수맘_개굴");
   assertEquals(parseReport("!신고 @수맘_개굴 도배 및 욕설"), "수맘_개굴");
   assertEquals(parseReport("!신고 ＠수맘_개굴 전각골뱅이"), "수맘_개굴");
-  // @가 없어도 정상 추출
-  assertEquals(parseReport("!신고 악성유저"), "악성유저");
-  assertEquals(parseReport("!report BadGuy"), "BadGuy");
-  assertEquals(parseReport("!신고 수맘_개굴 수맘"), "수맘_개굴");
+  // @가 없으면 null (신고 불가)
+  assertEquals(parseReport("!신고 악성유저"), null);
+  assertEquals(parseReport("!report BadGuy"), null);
+  assertEquals(parseReport("!신고 수맘_개굴 수맘"), null);
   assertEquals(parseReport("!신고"), null); // 대상 없음
   assertEquals(parseReport("그냥 채팅"), null);
 });
