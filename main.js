@@ -15331,6 +15331,10 @@ init_shared();
 // engagement.ts
 init_core();
 init_shared();
+function formatMention(name) {
+  const clean2 = toNfc(String(name || "")).trim().replace(/^[@＠]+/, "");
+  return clean2 ? `@${clean2}` : "@\uC2DC\uCCAD\uC790";
+}
 var QUIZ_STATE_KEY = "engagement_quiz";
 function normalizeQuizAnswer(raw) {
   return toNfc(String(raw || "")).toLowerCase().replace(/[!?,.~@#$%^&*()_+\-=[\]{};':"\\|<>/`\s]/g, "").trim();
@@ -19471,7 +19475,7 @@ async function handleAnnouncementRunDue(req, url, blob) {
             if (quizWinner) {
               await notifyAlert(blob, "info", "\u{1F3AF} \uD034\uC988 \uC815\uB2F5\uC790 \uD0C4\uC0DD!", {
                 lines: [
-                  `1\uB4F1: **@${quizWinner.author}** (${quizWinner.elapsedSec}\uCD08 \uCEF7!)`,
+                  `1\uB4F1: **${formatMention(quizWinner.author)}** (${quizWinner.elapsedSec}\uCD08 \uCEF7!)`,
                   `\uC815\uB2F5: \`${quizWinner.text}\``,
                   "\uC2A4\uD53C\uB4DC \uD034\uC988\uAC00 \uC131\uACF5\uC801\uC73C\uB85C \uB9C8\uAC10\uB418\uC5C8\uC2B5\uB2C8\uB2E4."
                 ]
@@ -19760,10 +19764,10 @@ function buildStreamSettlement(s, endIso, donation, stack, engagement) {
     `\u{1F4E6} ${formatStackForChat(stack).replace(/^📢\s*/, "")}`
   ];
   if (engagement?.attendanceFirst) {
-    lines.push(`\u{1F947} \uC624\uB298 \uCD9C\uC11D 1\uB4F1: @${engagement.attendanceFirst}`);
+    lines.push(`\u{1F947} \uC624\uB298 \uCD9C\uC11D 1\uB4F1: ${formatMention(engagement.attendanceFirst)}`);
   }
   if (engagement?.topChatters?.length) {
-    const chattersText = engagement.topChatters.map((c, i) => `${i + 1}\uC704 @${c.author}(${c.count}\uAC1C)`).join(" \xB7 ");
+    const chattersText = engagement.topChatters.map((c, i) => `${i + 1}\uC704 ${formatMention(c.author)}(${c.count}\uAC1C)`).join(" \xB7 ");
     lines.push(`\u{1F4AC} \uC624\uB298 \uCC44\uD305 \uD65C\uB825\uC655: ${chattersText}`);
   }
   lines.push("\uC624\uB298\uB3C4 \uBC29\uC1A1 \uC218\uACE0 \uB9CE\uC73C\uC168\uC2B5\uB2C8\uB2E4! \u{1F389}");
@@ -20293,7 +20297,7 @@ function telegramCommands(blob, url) {
           body: {
             lines: [
               `\uC815\uB2F5: \`${st.displayAnswer}\``,
-              st.winner ? `\uC6B0\uC2B9\uC790: **@${st.winner.author}** (${st.winner.elapsedSec}\uCD08 \uB9CC\uC5D0 \uC815\uB2F5!)` : "\uC6B0\uC2B9\uC790 \uC5C6\uC774 \uB9C8\uAC10\uB428"
+              st.winner ? `\uC6B0\uC2B9\uC790: **${formatMention(st.winner.author)}** (${st.winner.elapsedSec}\uCD08 \uB9CC\uC5D0 \uC815\uB2F5!)` : "\uC6B0\uC2B9\uC790 \uC5C6\uC774 \uB9C8\uAC10\uB428"
             ]
           }
         };
@@ -20306,7 +20310,7 @@ function telegramCommands(blob, url) {
           body: {
             lines: st?.winner ? [
               `\uC815\uB2F5: \`${st.displayAnswer}\``,
-              `\uC6B0\uC2B9\uC790: **@${st.winner.author}** (${st.winner.elapsedSec}\uCD08 \uCEF7!)`
+              `\uC6B0\uC2B9\uC790: **${formatMention(st.winner.author)}** (${st.winner.elapsedSec}\uCD08 \uCEF7!)`
             ] : [
               "\uD034\uC988\uB97C \uB9C8\uAC10\uD588\uC5B4\uC694."
             ]
@@ -20327,7 +20331,7 @@ function telegramCommands(blob, url) {
                 "",
                 "\u{1F3C6} **\uC5BC\uB9AC\uBC84\uB4DC \uCD9C\uC11D \uBA85\uC608\uC758 \uC804\uB2F9**"
               ] : [],
-              ...top10.map((e) => `${e.seq}\uB4F1. @${e.author} (${e.at.slice(11, 19)})`),
+              ...top10.map((e) => `${e.seq}\uB4F1. ${formatMention(e.author)} (${e.at.slice(11, 19)})`),
               st.total > top10.length ? `\u2026\uC678 ${st.total - top10.length}\uBA85 \uCD9C\uC11D \uC644\uB8CC` : "",
               "",
               "\uC2DC\uCCAD\uC790\uB294 \uCC44\uD305\uC5D0 `!\uCD9C\uC11D` \uC744 \uCE58\uBA74 \uC790\uB3D9\uC73C\uB85C \uCD9C\uC11D \uBC88\uD638\uAC00 \uBD80\uC5EC\uB429\uB2C8\uB2E4."
@@ -20366,7 +20370,7 @@ function telegramCommands(blob, url) {
             lines: [
               st.title ? `\uC8FC\uC81C: **${st.title}**` : "\uC8FC\uC81C: \uC2DC\uCCAD\uC790 \uC989\uC11D \uCD94\uCCA8",
               `\uD604\uC7AC \uC751\uBAA8\uC790: **${count}\uBA85**`,
-              st.winner ? `\uCD5C\uADFC \uB2F9\uCCA8\uC790: **@${st.winner.entry.author}** (${st.winner.entry.text || "\uB0B4\uC6A9 \uC5C6\uC74C"})` : "",
+              st.winner ? `\uCD5C\uADFC \uB2F9\uCCA8\uC790: **${formatMention(st.winner.entry.author)}** (${st.winner.entry.text || "\uB0B4\uC6A9 \uC5C6\uC74C"})` : "",
               "",
               "\uC0C8 \uCD94\uCCA8 \uC2DC\uC791: `/draw [\uC8FC\uC81C]`",
               "\uB2F9\uCCA8\uC790 \uCD94\uCCA8: `/drawpick` (OBS \uB8F0\uB81B \uC5F0\uB3D9)",
@@ -20385,7 +20389,7 @@ function telegramCommands(blob, url) {
           body: {
             lines: [
               `\uCD1D **${list.length}\uBA85** \uCC38\uC5EC \uC911`,
-              ...list.slice(0, 15).map((e, i) => `${i + 1}. @${e.author}${e.text ? ` - "${e.text}"` : ""}`),
+              ...list.slice(0, 15).map((e, i) => `${i + 1}. ${formatMention(e.author)}${e.text ? ` - "${e.text}"` : ""}`),
               list.length > 15 ? `\u2026\uC678 ${list.length - 15}\uBA85` : ""
             ].filter(Boolean)
           }
@@ -20413,7 +20417,7 @@ function telegramCommands(blob, url) {
               actorFact("telegram", who)
             ],
             lines: [
-              `\u{1F451} \uB2F9\uCCA8\uC790: **@${res.winner.entry.author}**`,
+              `\u{1F451} \uB2F9\uCCA8\uC790: **${formatMention(res.winner.entry.author)}**`,
               res.winner.entry.text ? `\u{1F4AC} \uB0B4\uC6A9: "${res.winner.entry.text}"` : "",
               "",
               "OBS \uBC29\uC1A1 \uD654\uBA74(`/overlay/draw`)\uC5D0\uC11C \uCD95\uD558 \uB8F0\uB81B \uBC0F \uD3ED\uC8FD \uC560\uB2C8\uBA54\uC774\uC158\uC774 10\uCD08\uAC04 \uC7AC\uC0DD\uB429\uB2C8\uB2E4!"
