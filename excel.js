@@ -1878,6 +1878,7 @@ function helpReply() {
         "\u2022 `/maint` : \uD604\uC7AC \uC810\uAC80 \uBAA8\uB4DC \uD655\uC778",
         "\u2022 `/call [on|off]` : !\uD638\uCD9C \uAE30\uB2A5 \uD65C\uC131\uD654 / \uBE44\uD65C\uC131\uD654",
         "\u2022 `/police [on|off]` : !\uC2E0\uACE0 \uAE30\uB2A5 \uD65C\uC131\uD654 / \uBE44\uD65C\uC131\uD654",
+        "\u2022 `/police block [\uC720\uC800]` : \uC545\uC131 \uC2E0\uACE0\uC790 \uCC28\uB2E8 (/police unblock \uC73C\uB85C \uD574\uC81C)",
         "\u2022 `/stackoff` / `/stackon` : \uC2A4\uD0DD \uAE30\uB2A5 \uC77C\uC2DC\uC815\uC9C0 / \uC7AC\uAC1C",
         "\u2022 `/exceloff` / `/excelon` : \uC5D1\uC140 \uAE30\uB2A5 \uC77C\uC2DC\uC815\uC9C0 / \uC7AC\uAC1C",
         "\u2022 `/pause` / `/resume` : \uC804\uCCB4 \uAE30\uB2A5 \uC77C\uC2DC\uC815\uC9C0 / \uC7AC\uAC1C",

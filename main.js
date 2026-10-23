@@ -2622,6 +2622,7 @@ function helpReply() {
         "\u2022 `/maint` : \uD604\uC7AC \uC810\uAC80 \uBAA8\uB4DC \uD655\uC778",
         "\u2022 `/call [on|off]` : !\uD638\uCD9C \uAE30\uB2A5 \uD65C\uC131\uD654 / \uBE44\uD65C\uC131\uD654",
         "\u2022 `/police [on|off]` : !\uC2E0\uACE0 \uAE30\uB2A5 \uD65C\uC131\uD654 / \uBE44\uD65C\uC131\uD654",
+        "\u2022 `/police block [\uC720\uC800]` : \uC545\uC131 \uC2E0\uACE0\uC790 \uCC28\uB2E8 (/police unblock \uC73C\uB85C \uD574\uC81C)",
         "\u2022 `/stackoff` / `/stackon` : \uC2A4\uD0DD \uAE30\uB2A5 \uC77C\uC2DC\uC815\uC9C0 / \uC7AC\uAC1C",
         "\u2022 `/exceloff` / `/excelon` : \uC5D1\uC140 \uAE30\uB2A5 \uC77C\uC2DC\uC815\uC9C0 / \uC7AC\uAC1C",
         "\u2022 `/pause` / `/resume` : \uC804\uCCB4 \uAE30\uB2A5 \uC77C\uC2DC\uC815\uC9C0 / \uC7AC\uAC1C",
@@ -14969,6 +14970,14 @@ function reportMin() {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_MIN") : "") || "");
   return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 1;
 }
+function reportAlertEnabled() {
+  return (typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_ALERT") : "")?.trim() === "1";
+}
+function reportBlockedList() {
+  const raw = ((typeof Deno !== "undefined" ? Deno.env.get("REPORT_BLOCKED_USERS") || Deno.env.get("YT_REPORT_BLOCKED_USERS") : "") ?? "").trim();
+  if (!raw) return [];
+  return raw.split(",").map((s) => s.trim().replace(/^@+/, "").toLowerCase()).filter(Boolean);
+}
 function reportIgnore() {
   const raw = (typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_IGNORE") : "") ?? "";
   return raw.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
@@ -15001,6 +15010,7 @@ function tallyReports(state, messages, min) {
   state.targets = state.targets ?? {};
   const ignore = reportIgnore();
   const cap = reportMaxPerUser();
+  const blocked = reportBlockedList();
   const perUser = /* @__PURE__ */ Object.create(null);
   for (const t of Object.values(state.targets)) {
     for (const rid of Object.keys(t.reporters)) perUser[rid] = (perUser[rid] || 0) + 1;
@@ -15008,6 +15018,8 @@ function tallyReports(state, messages, min) {
   for (const m of messages) {
     const target = parseReport(m.text);
     if (!target || !m.authorId) continue;
+    const authorNorm = String(m.author || "").trim().replace(/^@+/, "").toLowerCase();
+    if (authorNorm && blocked.includes(authorNorm)) continue;
     const key = target.toLowerCase();
     if (ignore.includes(key)) continue;
     if (key === String(m.author || "").trim().toLowerCase()) continue;
@@ -17247,6 +17259,75 @@ init_shared();
 init_core();
 init_notify();
 var FEATURE_REPORT_DISABLED_PREFIX = "feature_report_disabled_";
+var FEATURE_REPORT_BLOCKED_PREFIX = "feature_report_blocked_";
+function normalizeReporterName(name) {
+  return toNfc(String(name || "")).trim().replace(/^@+/, "").toLowerCase();
+}
+function getEnvBlockedReporters() {
+  const raw = ((typeof Deno !== "undefined" ? Deno.env.get("REPORT_BLOCKED_USERS") || Deno.env.get("YT_REPORT_BLOCKED_USERS") : "") || "").trim();
+  if (!raw) return [];
+  return raw.split(",").map(normalizeReporterName).filter(Boolean);
+}
+async function getBlockedReporters(blob, channel) {
+  const envBlocked = getEnvBlockedReporters();
+  const dbBlocked = await getJSONOr(blob, `${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`, []);
+  const set = /* @__PURE__ */ new Set();
+  for (const u of envBlocked) set.add(u);
+  if (Array.isArray(dbBlocked)) {
+    for (const u of dbBlocked) {
+      const norm = normalizeReporterName(u);
+      if (norm) set.add(norm);
+    }
+  }
+  return Array.from(set);
+}
+async function isReporterBlocked(blob, channel, caller) {
+  const norm = normalizeReporterName(caller);
+  if (!norm) return false;
+  const list = await getBlockedReporters(blob, channel);
+  return list.includes(norm);
+}
+async function blockReporter(blob, channel, caller) {
+  const norm = normalizeReporterName(caller);
+  if (!norm) return {
+    added: false,
+    list: await getBlockedReporters(blob, channel)
+  };
+  const current = await getJSONOr(blob, `${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`, []);
+  const currentList = Array.isArray(current) ? current.map(normalizeReporterName).filter(Boolean) : [];
+  let added = false;
+  if (!currentList.includes(norm)) {
+    currentList.push(norm);
+    await blob.setJSON(`${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`, currentList);
+    added = true;
+  }
+  return {
+    added,
+    list: await getBlockedReporters(blob, channel)
+  };
+}
+async function unblockReporter(blob, channel, caller) {
+  const norm = normalizeReporterName(caller);
+  if (!norm) return {
+    removed: false,
+    list: await getBlockedReporters(blob, channel)
+  };
+  const current = await getJSONOr(blob, `${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`, []);
+  const currentList = Array.isArray(current) ? current.map(normalizeReporterName).filter(Boolean) : [];
+  const nextList = currentList.filter((u) => u !== norm);
+  const removed = nextList.length !== currentList.length;
+  if (removed) {
+    if (nextList.length === 0) {
+      await blob.delete(`${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`);
+    } else {
+      await blob.setJSON(`${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`, nextList);
+    }
+  }
+  return {
+    removed,
+    list: await getBlockedReporters(blob, channel)
+  };
+}
 var CALLER_COOLDOWN_MS = 30 * 1e3;
 var CHANNEL_COOLDOWN_MS = 5 * 1e3;
 var USAGE_COOLDOWN_MS2 = 20 * 1e3;
@@ -17274,6 +17355,9 @@ async function passCooldown2(blob, key, cooldownMs) {
 async function handleReport(blob, channel, caller, rawContent) {
   if (!await isReportEnabled(blob, channel)) {
     return "\u{1F645} \uD604\uC7AC \uC2E0\uACE0 \uAE30\uB2A5\uC774 \uAEBC\uC838 \uC788\uC2B5\uB2C8\uB2E4.";
+  }
+  if (caller && await isReporterBlocked(blob, channel, caller)) {
+    return "\u{1F645} \uC2E0\uACE0 \uAD8C\uD55C\uC774 \uC81C\uD55C\uB41C \uC0AC\uC6A9\uC790\uC785\uB2C8\uB2E4.";
   }
   const content = toNfc(String(rawContent ?? "")).replace(/\s+/g, " ").trim().slice(0, 300);
   if (!content) {
@@ -17337,7 +17421,7 @@ async function handleReport(blob, channel, caller, rawContent) {
     lines: [
       `\uC2E0\uACE0 \uB0B4\uC6A9: ${content}`
     ],
-    hint: "\uC720\uD29C\uBE0C \uCC44\uD305 !\uC2E0\uACE0"
+    hint: "\uD544\uC694\uD558\uBA74 /ban \uB300\uC0C1 \uC73C\uB85C \uC870\uCE58\uD558\uC138\uC694."
   }, void 0, {
     level: "warning"
   });
@@ -18008,10 +18092,12 @@ async function handleAnnouncementRunDue(req, url, blob) {
                 await reportResolved(blob, "ytchat_mod");
               }
             }
-            for (const r of reports) {
-              await notifyAlert(blob, "warning", "\u{1F6A8} \uC2DC\uCCAD\uC790 \uC2E0\uACE0 \uC811\uC218", {
-                lines: formatReportAlert(r)
-              });
+            if (reportAlertEnabled()) {
+              for (const r of reports) {
+                await notifyAlert(blob, "warning", "\u{1F6A8} \uC2DC\uCCAD\uC790 \uC2E0\uACE0 \uC811\uC218", {
+                  lines: formatReportAlert(r)
+                });
+              }
             }
             const mins = Math.round(timeoutSeconds() / 60);
             for (const t of timeouts) {
@@ -19151,6 +19237,100 @@ async function toggleReply(blob, url, name, args, who) {
 async function featureToggleReply(blob, feature, args, who) {
   const parts = args.trim().split(/\s+/).filter(Boolean);
   const first = (parts[0] || "").toLowerCase();
+  const isCall = feature === "call";
+  const featureLabel = isCall ? "!\uD638\uCD9C" : "!\uC2E0\uACE0";
+  if (!isCall) {
+    if (first === "block" || first === "\uCC28\uB2E8") {
+      const targetUser = parts.slice(1).join(" ").trim();
+      const ch2 = PRIMARY_CHANNEL;
+      if (!targetUser) {
+        return {
+          title: "\uC2E0\uACE0 \uCC28\uB2E8 \uC0AC\uC6A9\uBC95",
+          body: {
+            facts: [
+              actorFact("telegram", who)
+            ],
+            lines: [
+              "\uCC28\uB2E8\uD560 \uC2E0\uACE0\uC790\uC758 \uB2C9\uB124\uC784\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694.",
+              "\u2022 \uC0AC\uC6A9\uBC95: `/police block [\uB2C9\uB124\uC784]` (\uC608: `/police block \uC218\uBCA0so`)"
+            ],
+            hint: "\uD574\uC81C\uB294 /police unblock [\uB2C9\uB124\uC784]"
+          }
+        };
+      }
+      const { list } = await blockReporter(blob, ch2, targetUser);
+      return {
+        level: "warning",
+        title: "\u{1F6AB} \uC2E0\uACE0 \uCC28\uB2E8 \uB4F1\uB85D \uC644\uB8CC",
+        suffix: channelTag(ch2),
+        body: {
+          facts: [
+            actorFact("telegram", who)
+          ],
+          lines: [
+            `\u2022 \uB300\uC0C1 \uC720\uC800: **${targetUser}**`,
+            `\uD574\uB2F9 \uC0AC\uC6A9\uC790\uC758 !\uC2E0\uACE0 \uBA85\uB839\uC5B4\uB294 \uB354 \uC774\uC0C1 \uC811\uC218\uB418\uC9C0 \uC54A\uC73C\uBA70 \uC54C\uB9BC\uB3C4 \uBC1C\uC1A1\uB418\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`,
+            `\u2022 \uD604\uC7AC \uCC28\uB2E8 \uCD1D\uC6D0: ${list.length}\uBA85`
+          ],
+          hint: `\uCC28\uB2E8\uC744 \uD574\uC81C\uD558\uB824\uBA74 /police unblock ${targetUser}`
+        }
+      };
+    }
+    if (first === "unblock" || first === "\uD574\uC81C") {
+      const targetUser = parts.slice(1).join(" ").trim();
+      const ch2 = PRIMARY_CHANNEL;
+      if (!targetUser) {
+        return {
+          title: "\uC2E0\uACE0 \uCC28\uB2E8 \uD574\uC81C \uC0AC\uC6A9\uBC95",
+          body: {
+            facts: [
+              actorFact("telegram", who)
+            ],
+            lines: [
+              "\uCC28\uB2E8 \uD574\uC81C\uD560 \uC2E0\uACE0\uC790\uC758 \uB2C9\uB124\uC784\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694.",
+              "\u2022 \uC0AC\uC6A9\uBC95: `/police unblock [\uB2C9\uB124\uC784]`"
+            ],
+            hint: "\uCC28\uB2E8 \uBAA9\uB85D\uC740 /police blocklist"
+          }
+        };
+      }
+      const { removed, list } = await unblockReporter(blob, ch2, targetUser);
+      return {
+        level: "resolved",
+        title: removed ? "\u2705 \uC2E0\uACE0 \uCC28\uB2E8 \uD574\uC81C \uC644\uB8CC" : "\u2139\uFE0F \uCC28\uB2E8 \uBAA9\uB85D\uC5D0 \uC5C6\uB294 \uC0AC\uC6A9\uC790",
+        suffix: channelTag(ch2),
+        body: {
+          facts: [
+            actorFact("telegram", who)
+          ],
+          lines: [
+            `\u2022 \uB300\uC0C1 \uC720\uC800: **${targetUser}**`,
+            removed ? `\uD574\uB2F9 \uC0AC\uC6A9\uC790\uC758 !\uC2E0\uACE0 \uAE30\uB2A5 \uC81C\uD55C\uC774 \uD574\uC81C\uB418\uC5C8\uC2B5\uB2C8\uB2E4.` : `\uD574\uB2F9 \uC0AC\uC6A9\uC790\uB294 \uCC28\uB2E8 \uBAA9\uB85D\uC5D0 \uB4F1\uB85D\uB418\uC5B4 \uC788\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`,
+            `\u2022 \uD604\uC7AC \uCC28\uB2E8 \uCD1D\uC6D0: ${list.length}\uBA85`
+          ],
+          hint: "\uBAA9\uB85D\uC744 \uBCF4\uB824\uBA74 /police blocklist"
+        }
+      };
+    }
+    if (first === "blocklist" || first === "\uCC28\uB2E8\uBAA9\uB85D" || first === "list" || first === "\uBAA9\uB85D") {
+      const ch2 = PRIMARY_CHANNEL;
+      const list = await getBlockedReporters(blob, ch2);
+      return {
+        title: "\u{1F6AB} \uC2E0\uACE0 \uCC28\uB2E8 \uC720\uC800 \uBAA9\uB85D",
+        suffix: channelTag(ch2),
+        body: {
+          facts: [
+            actorFact("telegram", who),
+            `\uCD1D ${list.length}\uBA85`
+          ],
+          lines: list.length > 0 ? list.map((u, i) => `${i + 1}. **${u}**`) : [
+            "\uD604\uC7AC \uCC28\uB2E8\uB41C \uC2E0\uACE0\uC790\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4."
+          ],
+          hint: "\uCD94\uAC00: /police block [\uB2C9\uB124\uC784] | \uD574\uC81C: /police unblock [\uB2C9\uB124\uC784]"
+        }
+      };
+    }
+  }
   let action = "status";
   let chArg = "";
   if (first === "on" || first === "\uC628" || first === "\uCF1C\uAE30" || first === "1") {
@@ -19163,10 +19343,10 @@ async function featureToggleReply(blob, feature, args, who) {
     chArg = parts.join(" ");
   }
   const ch = pickChannel(chArg) || PRIMARY_CHANNEL;
-  const isCall = feature === "call";
-  const featureLabel = isCall ? "!\uD638\uCD9C" : "!\uC2E0\uACE0";
   if (action === "status") {
     const enabled = isCall ? await isCallEnabled(blob, ch) : await isReportEnabled(blob, ch);
+    const blockedList = !isCall ? await getBlockedReporters(blob, ch) : [];
+    const blockedSummary = blockedList.length > 0 ? `\u2022 \u{1F6AB} \uCC28\uB2E8\uB41C \uC2E0\uACE0\uC790 (${blockedList.length}\uBA85): ${blockedList.slice(0, 5).join(", ")}${blockedList.length > 5 ? ` \uC678 ${blockedList.length - 5}\uBA85` : ""}` : isCall ? null : "\u2022 \u{1F6AB} \uCC28\uB2E8\uB41C \uC2E0\uACE0\uC790: \uC5C6\uC74C";
     return {
       title: `${featureLabel} \uAE30\uB2A5 \uC0C1\uD0DC`,
       suffix: channelTag(ch),
@@ -19176,9 +19356,12 @@ async function featureToggleReply(blob, feature, args, who) {
         ],
         lines: [
           `\u2022 \uC0C1\uD0DC: ${enabled ? "\u{1F7E2} \uCF1C\uC9D0 (ON)" : "\u{1F534} \uAEBC\uC9D0 (OFF)"}`,
-          enabled ? `\uBC29\uC1A1 \uCC44\uD305\uCC3D\uC5D0\uC11C ${featureLabel} \uBA85\uB839\uC5B4\uAC00 \uC815\uC0C1 \uB3D9\uC791 \uC911\uC785\uB2C8\uB2E4.` : `\uBC29\uC1A1 \uCC44\uD305\uCC3D\uC5D0\uC11C ${featureLabel} \uBA85\uB839\uC5B4\uAC00 \uBE44\uD65C\uC131\uD654(OFF)\uB418\uC5B4 \uC788\uC2B5\uB2C8\uB2E4.`
+          enabled ? `\uBC29\uC1A1 \uCC44\uD305\uCC3D\uC5D0\uC11C ${featureLabel} \uBA85\uB839\uC5B4\uAC00 \uC815\uC0C1 \uB3D9\uC791 \uC911\uC785\uB2C8\uB2E4.` : `\uBC29\uC1A1 \uCC44\uD305\uCC3D\uC5D0\uC11C ${featureLabel} \uBA85\uB839\uC5B4\uAC00 \uBE44\uD65C\uC131\uD654(OFF)\uB418\uC5B4 \uC788\uC2B5\uB2C8\uB2E4.`,
+          ...blockedSummary ? [
+            blockedSummary
+          ] : []
         ],
-        hint: `\uC0C1\uD0DC\uB97C \uBCC0\uACBD\uD558\uB824\uBA74 /${isCall ? "call" : "police"} on \uB610\uB294 /${isCall ? "call" : "police"} off`
+        hint: isCall ? `\uC0C1\uD0DC\uB97C \uBCC0\uACBD\uD558\uB824\uBA74 /call on \uB610\uB294 /call off` : `\uC0C1\uD0DC \uBCC0\uACBD: /police on|off, \uC545\uC131 \uC2E0\uACE0\uC790 \uCC28\uB2E8: /police block [\uB2C9\uB124\uC784]`
       }
     };
   }
