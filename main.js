@@ -14358,7 +14358,8 @@ var BACKUP_KEYS = /* @__PURE__ */ new Set([
   "excel_timer_state",
   "monitor_tokens",
   "telegram_settings",
-  "telegram_events"
+  "telegram_events",
+  "ytchat_reports"
 ]);
 var BACKUP_PREFIXES = [
   "stack_",
@@ -17267,7 +17268,6 @@ init_core();
 init_notify();
 var FEATURE_REPORT_DISABLED_PREFIX = "feature_report_disabled_";
 var FEATURE_REPORT_BLOCKED_PREFIX = "feature_report_blocked_";
-var FEATURE_REPORT_TARGETS_PREFIX = "feature_report_targets_";
 function extractReportTarget(content) {
   const trimmed = toNfc(String(content || "")).replace(/\s+/g, " ").trim();
   const match = trimmed.match(/^@?([^\s,]+)(?:\s+(.*))?$/);
@@ -17424,45 +17424,24 @@ async function handleReport(blob, channel, caller, rawContent) {
       });
     }
     const { target } = extractReportTarget(content);
-    const targetNorm = normalizeReporterName(target);
-    const targetsKey = `${FEATURE_REPORT_TARGETS_PREFIX}${channel}`;
-    const targetsMap = await getJSONOr(blob, targetsKey, {});
-    for (const [k, v] of Object.entries(targetsMap)) {
-      if (now - Date.parse(v?.at || "") > 24 * 60 * 60 * 1e3) {
-        delete targetsMap[k];
-      }
-    }
-    const cName = callerKey !== "anonymous" ? callerKey : "\uC2DC\uCCAD\uC790";
-    const existing = targetsMap[targetNorm];
-    let cumulativeReporters;
-    let cumulativeCount;
-    if (!existing) {
-      cumulativeReporters = [
-        cName
-      ];
-      cumulativeCount = 1;
-      targetsMap[targetNorm] = {
-        target,
-        reporters: [
-          cName
-        ],
-        count: 1,
-        at: isoNow
-      };
-    } else {
-      existing.target = target;
-      existing.count = (existing.count || 0) + 1;
-      existing.at = isoNow;
-      if (!Array.isArray(existing.reporters)) existing.reporters = [];
-      if (!existing.reporters.includes(cName)) {
-        existing.reporters.push(cName);
-      }
-      cumulativeReporters = [
-        ...existing.reporters
-      ];
-      cumulativeCount = existing.count;
-    }
-    await blob.setJSON(targetsKey, targetsMap);
+    const targetKey = target.toLowerCase();
+    const rs = await readReports(blob);
+    if (!rs.targets) rs.targets = {};
+    const existing = rs.targets[targetKey];
+    const t = existing ?? {
+      target,
+      reporters: {},
+      alerted: 0
+    };
+    t.target = target;
+    const cKey = callerKey !== "anonymous" ? callerKey.replace(/^@+/, "").toLowerCase() : `anon_${now}`;
+    const cName = caller ? toNfc(caller).trim() : "\uC2DC\uCCAD\uC790";
+    t.reporters[cKey] = cName;
+    t.alerted = Object.keys(t.reporters).length;
+    rs.targets[targetKey] = t;
+    await blob.setJSON(REPORTS_KEY, rs);
+    const cumulativeReporters = Object.values(t.reporters);
+    const cumulativeCount = cumulativeReporters.length;
     return {
       send: true,
       target,
@@ -17489,7 +17468,7 @@ async function handleReport(blob, channel, caller, rawContent) {
     ],
     lines: [
       `\uC2E0\uACE0 \uB0B4\uC6A9: ${content}`,
-      `\uC2E0\uACE0\uC790(\uB204\uC801) : ${reportersText} (\uCD1D ${count}\uD68C)`
+      `\uC2E0\uACE0\uC790(\uB204\uC801) : ${reportersText} (\uCD1D ${count}\uBA85)`
     ],
     hint: `\uD544\uC694\uD558\uBA74 /ban ${targetFact} \uC73C\uB85C \uC870\uCE58\uD558\uC138\uC694.`
   }, void 0, {
