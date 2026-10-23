@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.22 Ver. 1.9.12
+// 2026.10.23 Ver. 2.0.0
 // theme.ts — 모든 화면(관리·모니터·엑셀)이 같이 쓰는 디자인.
 //   색 : 기본 다크(모던 다크: 차콜·네이비 + 네온 블루/그린), 라이트(클린 미니멀: 흰색 + 로얄 블루)
 //   글꼴 : Pretendard (jsDelivr). 없으면 기기 기본 한글 글꼴.

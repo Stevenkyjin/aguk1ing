@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.22 Ver. 1.9.12
+// 2026.10.23 Ver. 2.0.0
 // ops.ts — 운영 도구: 백업·복원, 상태 점검, 선택 대기 후원 처리.
 // main.ts 가 80,000자 제한을 넘지 않도록 분리했다. 공통 도구는 core.ts 에서 바로 가져온다.
 //

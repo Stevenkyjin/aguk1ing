@@ -1,4 +1,4 @@
-// 2026.10.22 Ver. 1.9.12
+// 2026.10.23 Ver. 2.0.0
 // ops_toonation_test.ts — 투네이션 중계기 헬스체크, 알림 및 /status 연동 테스트.
 import {
   checkDailyMorningBriefing,
