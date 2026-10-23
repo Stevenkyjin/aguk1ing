@@ -69,14 +69,14 @@ Deno.test("extractReportTarget: 대상과 사유를 정확히 분리 파싱한�
   assertEquals(p5.hasAt, true);
 });
 
-Deno.test("!신고: @가 없으면 신고가 접수되지 않고 @안내 메시지를 반환한다", async () => {
+Deno.test("!신고: @가 없어도 정상 접수된다", async () => {
   const blob = memoryBlob();
   const reply = await handleReport(blob, CHANNEL, "신고자A", "홍길동 악성 도배");
-  assertEquals(reply, "🙅 신고 대상 닉네임 앞에 @를 붙여주세요.");
+  assertEquals(reply, "👮 [신고 접수]");
 
-  // 저장소에 신고가 기록되지 않아야 함
-  const rs = blob.data["ytchat_reports"] as { targets?: Record<string, unknown> } | undefined;
-  assertEquals(rs, undefined);
+  const rs = blob.data["ytchat_reports"] as { targets?: Record<string, { target: string; reporters: Record<string, string> }> };
+  assertEquals(Object.keys(rs?.targets?.홍길동?.reporters || {}).length, 1);
+  assertEquals(rs?.targets?.홍길동?.target, "홍길동");
 });
 
 Deno.test("!신고: 내용이 있으면 정상 접수되고 접수 확인 메시지를 돌려준다", async () => {
