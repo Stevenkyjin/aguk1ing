@@ -228,7 +228,7 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
         const lines = formatHighlightTimeline(st.highlights ?? [], st.videoId);
         return {
           level: "log",
-          title: "채팅 하이라이트 액기스",
+          title: "채팅 하이라이트 타임라인",
           suffix: st.highlights?.length ? `${st.highlights.length}구간` : undefined,
           body: {
             lines: [

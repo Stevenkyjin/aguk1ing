@@ -266,7 +266,7 @@ export function formatHighlightTimeline(highlights: Highlight[], videoId?: strin
       ? `[${timeStr}](https://youtu.be/${videoId}?t=${Math.floor(h.atMs / 1000)})`
       : `\`${timeStr}\``;
     const laughInfo = h.laughPct ? `, ㅋ ${h.laughPct}%` : "";
-    const durationInfo = h.durationSec && h.durationSec > 30 ? `, ${Math.round((h.durationSec / 60) * 10) / 10}분 지속` : "";
+    const durationInfo = h.durationSec && h.durationSec > 30 ? `, 약 ${Math.max(1, Math.round(h.durationSec / 60))}분 지속` : "";
     return `${icon} ${timeDisplay} ${tag} (${h.msgs}개${laughInfo}${durationInfo})`;
   });
 }
@@ -293,11 +293,11 @@ export function formatHighlightComment(highlights: Highlight[]): string {
   const lines = top.map((h) => {
     const { icon, tag } = highlightTag(h);
     const extra = h.laughPct ? `, ㅋ ${h.laughPct}%` : "";
-    const durationInfo = h.durationSec && h.durationSec > 30 ? ` [${Math.round((h.durationSec / 60) * 10) / 10}분 지속]` : "";
+    const durationInfo = h.durationSec && h.durationSec > 30 ? ` [약 ${Math.max(1, Math.round(h.durationSec / 60))}분 지속]` : "";
     return `${clockFromMs(h.atMs)} ${icon} ${tag} (${h.msgs}개${extra}${durationInfo})`;
   });
   return [
-    "📺 오늘 방송 하이라이트 타임라인 (액기스)",
+    "📺 오늘 방송 하이라이트 타임라인",
     "",
     ...lines,
     "",
