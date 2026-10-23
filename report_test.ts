@@ -27,7 +27,7 @@ function memoryBlob(init: Record<string, unknown> = {}): BlobStore & { data: Rec
 Deno.test("!신고: 내용이 있으면 정상 접수되고 접수 확인 메시지를 돌려준다", async () => {
   const blob = memoryBlob();
   const reply = await handleReport(blob, CHANNEL, "신고자A", "홍길동 악성 도배");
-  assertEquals(reply, "🚨 [신고 접수] 신고가 관리자에게 전달되었습니다!");
+  assertEquals(reply, "👮 [신고 접수]");
 
   // 채널 쿨다운 및 신고자 쿨다운 기록 확인
   const chRec = blob.data[`report_cooldown_ch_${CHANNEL}`] as { at?: string; by?: string } | undefined;
@@ -44,7 +44,7 @@ Deno.test("!신고: 내용이 없으면 사용법을 안내한다", async () => 
 Deno.test("!신고: 쿨다운 중 중복 호출 시 대기 안내를 보낸다", async () => {
   const blob = memoryBlob();
   const r1 = await handleReport(blob, CHANNEL, "신고자A", "1차 신고");
-  assertEquals(r1, "🚨 [신고 접수] 신고가 관리자에게 전달되었습니다!");
+  assertEquals(r1, "👮 [신고 접수]");
 
   const r2 = await handleReport(blob, CHANNEL, "신고자A", "2차 연속 신고");
   assertMatch(r2, /잠시 후에 다시/);
@@ -62,7 +62,7 @@ Deno.test("!신고: 기능이 비활성화(OFF)되면 꺼져 있다는 안내를
   await setReportEnabled(blob, CHANNEL, true);
   assertEquals(await isReportEnabled(blob, CHANNEL), true);
   const replyAfter = await handleReport(blob, CHANNEL, "신고자A", "홍길동 도배");
-  assertEquals(replyAfter, "🚨 [신고 접수] 신고가 관리자에게 전달되었습니다!");
+  assertEquals(replyAfter, "👮 [신고 접수]");
 });
 
 Deno.test("!호출: 기능이 비활성화(OFF)되면 꺼져 있다는 안내를 반환한다", async () => {
@@ -80,7 +80,7 @@ Deno.test("!호출: 기능이 비활성화(OFF)되면 꺼져 있다는 안내를
   assertEquals(replyAfter.startsWith("🚨"), true);
 });
 
-Deno.test("텔레그램 명령어: /call 및 /singo 로 기능 켜기/끄기 및 상태 조회", async () => {
+Deno.test("텔레그램 명령어: /call 및 /police (/singo) 로 기능 켜기/끄기 및 상태 조회", async () => {
   const blob = memoryBlob();
   const hook = telegramCommands(blob, new URL("https://example.com"));
 
@@ -99,18 +99,28 @@ Deno.test("텔레그램 명령어: /call 및 /singo 로 기능 켜기/끄기 및
   assertMatch(resCallOn?.title || "", /!호출 기능 켜짐/);
   assertEquals(await isCallEnabled(blob, CHANNEL), true);
 
-  // 4. /singo off
+  // 4. /police off
+  const resPoliceOff = await hook("police", "off", "관리자");
+  assertMatch(resPoliceOff?.title || "", /!신고 기능 꺼짐/);
+  assertEquals(await isReportEnabled(blob, CHANNEL), false);
+
+  // 5. /police status
+  const resPoliceStatus = await hook("police", "", "관리자");
+  assertMatch(resPoliceStatus?.title || "", /!신고 기능 상태/);
+  assertMatch(String(resPoliceStatus?.body?.lines?.[0] || ""), /🔴 꺼짐/);
+
+  // 6. /police on
+  const resPoliceOn = await hook("police", "on", "관리자");
+  assertMatch(resPoliceOn?.title || "", /!신고 기능 켜짐/);
+  assertEquals(await isReportEnabled(blob, CHANNEL), true);
+
+  // 7. /singo off / on 호환성
   const resSingoOff = await hook("singo", "off", "관리자");
   assertMatch(resSingoOff?.title || "", /!신고 기능 꺼짐/);
   assertEquals(await isReportEnabled(blob, CHANNEL), false);
 
-  // 5. /singo on
-  const resSingoOn = await hook("singo", "on", "관리자");
-  assertMatch(resSingoOn?.title || "", /!신고 기능 켜짐/);
+  // 8. /report off / on 호환성
+  const resReportOn = await hook("report", "on", "관리자");
+  assertMatch(resReportOn?.title || "", /!신고 기능 켜짐/);
   assertEquals(await isReportEnabled(blob, CHANNEL), true);
-
-  // 6. /report off / on 호환성
-  const resReportOff = await hook("report", "off", "관리자");
-  assertMatch(resReportOff?.title || "", /!신고 기능 꺼짐/);
-  assertEquals(await isReportEnabled(blob, CHANNEL), false);
 });

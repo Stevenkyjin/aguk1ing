@@ -309,10 +309,18 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
       case "callon":
       case "calloff":
         return await featureToggleReply(blob, "call", name === "call" ? args : (name === "callon" ? "on " + args : "off " + args), who);
+      case "police":
+      case "policeon":
+      case "policeoff":
       case "singo":
       case "singon":
       case "singoff":
-        return await featureToggleReply(blob, "report", name === "singo" ? args : (name === "singon" ? "on " + args : "off " + args), who);
+        return await featureToggleReply(
+          blob,
+          "report",
+          (name === "police" || name === "singo") ? args : (name.endsWith("on") ? "on " + args : "off " + args),
+          who,
+        );
       case "report": {
         const lowerArgs = args.trim().toLowerCase();
         if (
@@ -822,7 +830,7 @@ async function featureToggleReply(
             ? `방송 채팅창에서 ${featureLabel} 명령어가 정상 동작 중입니다.`
             : `방송 채팅창에서 ${featureLabel} 명령어가 비활성화(OFF)되어 있습니다.`,
         ],
-        hint: `상태를 변경하려면 /${isCall ? "call" : "singo"} on 또는 /${isCall ? "call" : "singo"} off`,
+        hint: `상태를 변경하려면 /${isCall ? "call" : "police"} on 또는 /${isCall ? "call" : "police"} off`,
       },
     };
   }
@@ -845,7 +853,7 @@ async function featureToggleReply(
           ? `✅ 방송 채팅창의 ${featureLabel} 명령어가 활성화되었습니다.`
           : `⛔ 방송 채팅창의 ${featureLabel} 명령어가 비활성화되었습니다. (시청자 입력 시 안내 메시지 출력)`,
       ],
-      hint: `다시 변경하려면 /${isCall ? "call" : "singo"} ${turnOn ? "off" : "on"}`,
+      hint: `다시 변경하려면 /${isCall ? "call" : "police"} ${turnOn ? "off" : "on"}`,
     },
   };
 }

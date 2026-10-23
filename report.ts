@@ -132,7 +132,7 @@ export async function handleReport(
   // 4. 텔레그램 긴급 알림 발송 (잠금 밖에서 실행)
   await notifyTelegram(
     blob,
-    "🚨 채팅 신고 접수",
+    "👮 채팅 신고 접수",
     {
       facts: [caller ? `${caller}님` : "시청자", channelTag(channel)],
       lines: [
@@ -144,5 +144,5 @@ export async function handleReport(
     { level: "warning" },
   );
 
-  return "🚨 [신고 접수] 신고가 관리자에게 전달되었습니다!";
+  return "👮 [신고 접수]";
 }
