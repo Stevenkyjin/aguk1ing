@@ -17423,7 +17423,7 @@ async function handleReport(blob, channel, caller, rawContent) {
         at: isoNow
       });
     }
-    const { target } = extractReportTarget(content);
+    const { target, reason } = extractReportTarget(content);
     const targetKey = target.toLowerCase();
     const rs = await readReports(blob);
     if (!rs.targets) rs.targets = {};
@@ -17445,6 +17445,7 @@ async function handleReport(blob, channel, caller, rawContent) {
     return {
       send: true,
       target,
+      reason,
       reporters: cumulativeReporters,
       count: cumulativeCount
     };
@@ -17459,6 +17460,7 @@ async function handleReport(blob, channel, caller, rawContent) {
   }
   const targetFact = decision.target || "\uC2E0\uACE0\uB300\uC0C1";
   const callerFact = caller ? `${caller}` : "\uC2DC\uCCAD\uC790";
+  const reportReason = decision.reason ? decision.reason : "(\uC0AC\uC720 \uBBF8\uAE30\uC7AC)";
   const reportersText = decision.reporters && decision.reporters.length > 0 ? decision.reporters.join(", ") : callerFact;
   const count = decision.count || 1;
   await notifyTelegram(blob, "\u{1F46E} \uCC44\uD305 \uC2E0\uACE0 \uC811\uC218", {
@@ -17467,7 +17469,7 @@ async function handleReport(blob, channel, caller, rawContent) {
       targetFact
     ],
     lines: [
-      `\uC2E0\uACE0 \uB0B4\uC6A9: ${content}`,
+      `\uC2E0\uACE0 \uB0B4\uC6A9: ${reportReason}`,
       `\uC2E0\uACE0\uC790(\uB204\uC801) : ${reportersText} (\uCD1D ${count}\uBA85)`
     ],
     hint: `\uD544\uC694\uD558\uBA74 /ban ${targetFact} \uC73C\uB85C \uC870\uCE58\uD558\uC138\uC694.`
