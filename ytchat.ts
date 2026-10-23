@@ -16,11 +16,12 @@ import { deduplicateReporters, extractReportTarget, normalizeReporterName } from
 
 export const YT_CHAT_STATE_KEY = "ytchat_state";
 export const BUCKET_MS = 30_000; // 30초 버킷
-const MIN_MSGS = 8; // 버킷이 하이라이트가 되려면 최소 메시지 수
+const MIN_MSGS = 20; // 버킷이 하이라이트가 되려면 최소 메시지 수 (30초당 20개 이상)
 const SPIKE_FACTOR = 2; // 최근 평균 대비 이 배수 이상이면 폭발
 const LAUGH_PCT = 60; // 웃음 비율(%) 이 이상이면 "빵 터진" 구간
 const RECENT_WINDOW = 10; // 평균 계산에 쓰는 최근 버킷 수
 const MAX_HIGHLIGHTS = 100; // 보관하는 하이라이트 최대 수
+const MERGE_GAP_MS = BUCKET_MS; // 이 간격 이내의 연속 하이라이트를 1개로 합친다 (30초)
 
 export type Highlight = {
   atMs: number; // 방송 시작 기준 경과(ms)
@@ -89,7 +90,7 @@ export function finalizeBuckets(state: YtChatState, now: number): void {
   const curIdx = Math.floor((now - startMs) / BUCKET_MS);
   const buckets = state.buckets ?? {};
   const recent = state.recent ?? [];
-  const highlights = state.highlights ?? [];
+  let highlights = state.highlights ?? [];
   // 완료된(현재보다 이전) 버킷을 인덱스 순서로 처리
   const doneIdx = Object.keys(buckets).map(Number).filter((i) => i < curIdx).sort((a, b) => a - b);
   for (const idx of doneIdx) {
@@ -103,10 +104,52 @@ export function finalizeBuckets(state: YtChatState, now: number): void {
     while (recent.length > RECENT_WINDOW) recent.shift();
     delete buckets[idx];
   }
+  // 연속 구간 합치기: 30초 이내 연속 하이라이트는 피크(메시지 수 최대)만 남긴다
+  highlights = mergeConsecutiveHighlights(highlights);
   while (highlights.length > MAX_HIGHLIGHTS) highlights.shift();
   state.buckets = buckets;
   state.recent = recent;
   state.highlights = highlights;
+}
+
+/**
+ * 연속된 하이라이트(MERGE_GAP_MS 이내 간격)를 1개로 합친다.
+ * 그룹 내에서 메시지 수가 가장 큰(피크) 하이라이트를 대표로 남기고,
+ * 웃음 비율은 그룹 중 최대값, kind 는 laugh 가 하나라도 있으면 laugh.
+ */
+export function mergeConsecutiveHighlights(highlights: Highlight[]): Highlight[] {
+  if (highlights.length <= 1) return highlights;
+  const sorted = [...highlights].sort((a, b) => a.atMs - b.atMs);
+  const merged: Highlight[] = [];
+  let group: Highlight[] = [sorted[0]];
+
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i].atMs - group[group.length - 1].atMs <= MERGE_GAP_MS) {
+      group.push(sorted[i]);
+    } else {
+      merged.push(pickPeak(group));
+      group = [sorted[i]];
+    }
+  }
+  merged.push(pickPeak(group));
+  return merged;
+}
+
+function pickPeak(group: Highlight[]): Highlight {
+  let peak = group[0];
+  let maxLaughPct = group[0].laughPct;
+  let hasLaugh = group[0].kind === "laugh";
+  for (let i = 1; i < group.length; i++) {
+    if (group[i].msgs > peak.msgs) peak = group[i];
+    if (group[i].laughPct > maxLaughPct) maxLaughPct = group[i].laughPct;
+    if (group[i].kind === "laugh") hasLaugh = true;
+  }
+  return {
+    atMs: peak.atMs,
+    msgs: peak.msgs,
+    laughPct: maxLaughPct,
+    kind: hasLaugh ? "laugh" : peak.kind,
+  };
 }
 
 // 새 메시지들을 버킷에 더한다. (순수 함수) msg: { publishedAt, text }

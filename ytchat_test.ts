@@ -10,6 +10,8 @@ import {
   formatHighlightComment,
   formatHighlightTimeline,
   isLaughMessage,
+  mergeConsecutiveHighlights,
+  type Highlight,
   type YtChatState,
   parseVoteSpec,
   tallyVote,
@@ -43,10 +45,11 @@ Deno.test("clockFromMs: 방송 상대 시각을 H:MM:SS / M:SS 로", () => {
 });
 
 Deno.test("evaluateBucket: 최소치 미만은 무시, 폭증은 burst, 웃음 비율 높으면 laugh", () => {
-  assertEquals(evaluateBucket(5, 5, [3, 2, 3]), null); // 최소 8 미만
+  assertEquals(evaluateBucket(15, 15, [3, 2, 3]), null); // 최소 20 미만
+  assertEquals(evaluateBucket(19, 10, [5, 4, 6]), null); // 19개도 최소 미만
   const burst = evaluateBucket(30, 2, [5, 4, 6]); // 평균 대비 폭증
   assert(burst && burst.kind === "burst");
-  const laugh = evaluateBucket(12, 9, [20, 22, 18]); // 물량은 평범해도 웃음 75%
+  const laugh = evaluateBucket(22, 16, [30, 32, 28]); // 물량은 평범해도 웃음 73%
   assert(laugh && laugh.kind === "laugh");
 });
 
@@ -68,6 +71,36 @@ Deno.test("addMessages + finalizeBuckets: 폭발 구간을 타임라인으로 �
   const burst = hl.find((h) => h.msgs === 40);
   assert(burst, "40개 버킷이 하이라이트에 없음");
   assertEquals(burst!.atMs, 4 * BUCKET_MS + BUCKET_MS / 2);
+});
+
+Deno.test("mergeConsecutiveHighlights: 30초 이내 연속 하이라이트를 피크 1개로 합친다", () => {
+  const h = (atMs: number, msgs: number, laughPct = 0, kind: "burst" | "laugh" = "burst"): Highlight =>
+    ({ atMs, msgs, laughPct, kind });
+
+  // 연속 3개 (30초 간격): 20개, 35개, 28개 → 피크(35개)만 남음
+  const group = [h(15_000, 20, 5), h(45_000, 35, 10), h(75_000, 28, 30)];
+  const merged = mergeConsecutiveHighlights(group);
+  assertEquals(merged.length, 1);
+  assertEquals(merged[0].msgs, 35); // 피크
+  assertEquals(merged[0].laughPct, 30); // 그룹 내 최대 웃음 비율
+
+  // 떨어진 구간은 따로 유지
+  const separate = [h(15_000, 25), h(120_000, 30), h(150_000, 22)];
+  const merged2 = mergeConsecutiveHighlights(separate);
+  assertEquals(merged2.length, 2); // [0]=25개 단독, [1,2]=30초 간격 → 30개 피크
+  assertEquals(merged2[0].msgs, 25);
+  assertEquals(merged2[1].msgs, 30);
+
+  // laugh 가 하나라도 있으면 대표도 laugh
+  const withLaugh = [h(15_000, 20, 10, "burst"), h(45_000, 25, 70, "laugh")];
+  const merged3 = mergeConsecutiveHighlights(withLaugh);
+  assertEquals(merged3.length, 1);
+  assertEquals(merged3[0].kind, "laugh");
+  assertEquals(merged3[0].msgs, 25);
+
+  // 빈 배열 / 1개는 그대로
+  assertEquals(mergeConsecutiveHighlights([]).length, 0);
+  assertEquals(mergeConsecutiveHighlights([h(0, 30)]).length, 1);
 });
 
 Deno.test("formatHighlightTimeline: 비어 있으면 안내, 있으면 시각순 줄", () => {
