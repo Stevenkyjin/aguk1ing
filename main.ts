@@ -199,6 +199,13 @@ import {
   sanitizeTarget,
   writeGoalTarget,
 } from "./goal.ts";
+import {
+  addDrawEntry,
+  checkAndClaimQuiz,
+  readDrawState,
+  recordAttendance,
+  renderDrawOverlay,
+} from "./engagement.ts";
 
 // 채널 key · 매일 초기화 목록을 바꿀 때 쓰는 잠금 (두 관리자가 동시에 바꿔도 덮어쓰지 않게)
 const SETTINGS_GUARD_KEY = "settings_guard";
@@ -852,6 +859,38 @@ async function handleNightbotRequest(
     );
   }
 
+  // !출석 / !출첵 : 오늘 출석체크 (engagement.ts)
+  if (/^(출석|출첵)(\s|$)/.test(requestedQuery)) {
+    if (isNightbotTimer(req)) return textResponse("");
+    const res = await recordAttendance(blob, nightbotUserName(req), nightbotUserName(req));
+    if (res.isFirst) {
+      return textResponse(`🎉 ${res.entry.author}님, 오늘 ${res.entry.seq}번째 출석 완료! (총 ${res.total}명)`);
+    }
+    return textResponse(`📌 ${res.entry.author}님은 이미 오늘 ${res.entry.seq}번째로 출석하셨어요!`);
+  }
+
+  // !참여 / !응모 : 시청자 추첨 응모 (engagement.ts)
+  if (/^(참여|응모)(\s|$)/.test(requestedQuery)) {
+    if (isNightbotTimer(req)) return textResponse("");
+    const text = requestedQuery.replace(/^(참여|응모)\s*/, "");
+    const res = await addDrawEntry(blob, nightbotUserName(req), nightbotUserName(req), text);
+    if (!res.success) {
+      return textResponse("진행 중인 시청자 추첨이 없어요.");
+    }
+    return textResponse(`🎟️ ${nightbotUserName(req)}님 응모 완료! (현재 총 ${res.total}명 참여 중)`);
+  }
+
+  // !정답 : 스피드 퀴즈 정답 제출 (engagement.ts)
+  if (/^정답(\s|$)/.test(requestedQuery)) {
+    if (isNightbotTimer(req)) return textResponse("");
+    const text = requestedQuery.replace(/^정답\s*/, "");
+    const win = await checkAndClaimQuiz(blob, nightbotUserName(req), nightbotUserName(req), text);
+    if (win) {
+      return textResponse(`🎉 정답! ${win.author}님이 가장 먼저 맞히셨습니다! (${win.elapsedSec}초 컷)`);
+    }
+    return textResponse("");
+  }
+
   // !스택 오프 / !스택 온 : 이 채널 스택봇 점검모드 ON / OFF (관리 화면 "이 채널 스택봇 점검"과 같음)
   // 점검 중에도 켤 수 있어야 하므로 점검 확인보다 먼저 처리한다. 방장·모더레이터·레귤러만. (시청자는 무응답)
   const toggle = botToggleWord(requestedQuery);
@@ -1211,6 +1250,14 @@ async function route(
     const target = sanitizeTarget((body as { target?: unknown })?.target);
     await writeGoalTarget(blob, channel, target);
     return jsonResponse({ ok: true, channel, target });
+  }
+
+  // ── 시청자 참여: 즉석 추첨기 오버레이 & API (engagement.ts) ────────
+  if (url.pathname === "/draw" || url.pathname === "/overlay/draw") {
+    return htmlResponse(renderDrawOverlay());
+  }
+  if (url.pathname === "/api/draw") {
+    return jsonResponse({ ok: true, ...(await readDrawState(blob)) });
   }
   // 짧은 주소 /m/<토큰>: 긴 주소와 같은 방송 화면. 페이지 안에도 채널 이름은 넣지 않는다.
   // 없는(바뀐) 토큰이면 방송에 아무것도 안 보이도록 빈 투명 페이지를 준다.

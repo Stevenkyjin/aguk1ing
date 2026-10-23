@@ -1,0 +1,544 @@
+/**
+ * Copyright (c) 2026 Stevenkyjin. All rights reserved.
+ *
+ * [PROPRIETARY & CONFIDENTIAL]
+ * 본 소스코드는 Stevenkyjin의 독점 자산입니다.
+ * 저작권자의 명시적 서면 허가 없는 무단 복제, 수정, 배포, 2차적 저작물 작성을 엄격히 금지합니다.
+ * Unauthorized copying, modification, or distribution is strictly prohibited.
+ */
+
+// 2026.10.23 Ver. 2.1.0
+// engagement.ts — 시청자 참여 및 호응 유도 모듈 (스피드 퀴즈, 출석체크 & 채팅 활력왕, OBS 즉석 룰렛 추첨)
+//
+// 1. 스피드 퀴즈:
+//    - 텔레그램 /quiz [정답] [질문] → 실시간 채팅(유튜브/나이트봇)에서 최초 정답자를 0.1초 단위로 감지
+//    - 첫 정답자 감지 즉시 텔레그램 알림 발송 및 퀴즈 자동 마감
+// 2. 출석체크 & 채팅 활력왕:
+//    - 시청자 !출석 → 일자별 출석 번호 부여 ("15번째 출석 완료!")
+//    - 방송 중 채팅 메시지 수 집계 → 방송 종료 결산 리포트에 "오늘 출석 1등" & "채팅 활력왕 Top 3" 자동 반영
+// 3. OBS 즉석 돌림판 / 추첨기:
+//    - 시청자 !참여 [사연/내용] → 실시간 참여 풀 수집 (1인 1참여)
+//    - 텔레그램 /drawpick (또는 관리 화면) → OBS 화면에서 화려한 룰렛 회전 및 폭죽 이펙트와 함께 당첨자 팝업
+
+import { type BlobStore, broadcastDay, getJSONOr } from "./core.ts";
+import { escapeHtml } from "./notify.ts";
+import { toNfc } from "./shared.ts";
+
+// ── 1. 스피드 퀴즈 (Speed Quiz) ───────────────────────────────────
+
+export const QUIZ_STATE_KEY = "engagement_quiz";
+
+export type QuizWinner = {
+  author: string;
+  authorId: string;
+  text: string;
+  elapsedSec: number;
+  at: string;
+};
+
+export type QuizState = {
+  active: boolean;
+  displayAnswer: string;
+  normalizedAnswer: string;
+  question?: string;
+  startedAt: string;
+  startedAtMs: number;
+  winner?: QuizWinner;
+};
+
+// 정답 비교를 위해 공백, 특수문자 제거 및 소문자 정규화
+export function normalizeQuizAnswer(raw: string): string {
+  return toNfc(String(raw || ""))
+    .toLowerCase()
+    .replace(/[!?,.~@#$%^&*()_+\-=[\]{};':"\\|<>/`\s]/g, "")
+    .trim();
+}
+
+export async function readQuizState(
+  blob: Pick<BlobStore, "getJSON">,
+): Promise<QuizState | null> {
+  return await getJSONOr<QuizState | null>(blob, QUIZ_STATE_KEY, null);
+}
+
+export async function startQuiz(
+  blob: Pick<BlobStore, "setJSON">,
+  answer: string,
+  question?: string,
+): Promise<QuizState> {
+  const norm = normalizeQuizAnswer(answer);
+  if (!norm) {
+    throw new Error("퀴즈 정답을 입력해주세요.");
+  }
+  const now = Date.now();
+  const state: QuizState = {
+    active: true,
+    displayAnswer: answer.trim(),
+    normalizedAnswer: norm,
+    question: question?.trim() || undefined,
+    startedAt: new Date(now).toISOString(),
+    startedAtMs: now,
+  };
+  await blob.setJSON(QUIZ_STATE_KEY, state);
+  return state;
+}
+
+export async function stopQuiz(
+  blob: Pick<BlobStore, "getJSON" | "setJSON">,
+): Promise<QuizState | null> {
+  const state = await readQuizState(blob);
+  if (!state || !state.active) return state;
+  state.active = false;
+  await blob.setJSON(QUIZ_STATE_KEY, state);
+  return state;
+}
+
+// 주어진 메시지가 정답인지 판정하고 최초 우승자 기록
+export async function checkAndClaimQuiz(
+  blob: Pick<BlobStore, "getJSON" | "setJSON">,
+  author: string,
+  authorId: string,
+  text: string,
+  nowMs = Date.now(),
+): Promise<QuizWinner | null> {
+  const state = await readQuizState(blob);
+  if (!state || !state.active || state.winner) return null;
+
+  const norm = normalizeQuizAnswer(text);
+  if (norm !== state.normalizedAnswer) return null;
+
+  const elapsedSec = Math.max(
+    0.1,
+    Math.round(((nowMs - state.startedAtMs) / 1000) * 10) / 10,
+  );
+  const winner: QuizWinner = {
+    author: author.trim() || "시청자",
+    authorId: authorId.trim() || author.trim(),
+    text: text.trim(),
+    elapsedSec,
+    at: new Date(nowMs).toISOString(),
+  };
+
+  state.active = false;
+  state.winner = winner;
+  await blob.setJSON(QUIZ_STATE_KEY, state);
+  return winner;
+}
+
+// ── 2. 출석체크 (Attendance) ──────────────────────────────────────
+
+export const ATTENDANCE_KEY = "engagement_attendance";
+
+export type AttendanceEntry = {
+  seq: number;
+  author: string;
+  authorId: string;
+  at: string;
+};
+
+export type AttendanceState = {
+  dayKey: string; // 06:00 기준 방송일 YYYY-MM-DD
+  entries: Record<string, AttendanceEntry>; // authorId -> Entry
+  total: number;
+};
+
+export async function readAttendanceState(
+  blob: Pick<BlobStore, "getJSON">,
+): Promise<AttendanceState> {
+  const curDay = broadcastDay();
+  const st = await getJSONOr<AttendanceState | null>(blob, ATTENDANCE_KEY, null);
+  if (!st || st.dayKey !== curDay) {
+    return { dayKey: curDay, entries: {}, total: 0 };
+  }
+  return st;
+}
+
+// 출석 등록: 이미 출석했으면 기존 순번 반환, 신규면 새 순번 부여
+export async function recordAttendance(
+  blob: Pick<BlobStore, "getJSON" | "setJSON">,
+  author: string,
+  authorId: string,
+  dayKey?: string,
+): Promise<{ isFirst: boolean; entry: AttendanceEntry; total: number }> {
+  const curDay = dayKey || broadcastDay();
+  let st = await getJSONOr<AttendanceState | null>(blob, ATTENDANCE_KEY, null);
+  if (!st || st.dayKey !== curDay) {
+    st = { dayKey: curDay, entries: {}, total: 0 };
+  }
+
+  const id = (authorId || author).trim().toLowerCase();
+  if (st.entries[id]) {
+    return { isFirst: false, entry: st.entries[id], total: st.total };
+  }
+
+  st.total++;
+  const entry: AttendanceEntry = {
+    seq: st.total,
+    author: author.trim() || "시청자",
+    authorId: (authorId || author).trim(),
+    at: new Date().toISOString(),
+  };
+  st.entries[id] = entry;
+  await blob.setJSON(ATTENDANCE_KEY, st);
+  return { isFirst: true, entry, total: st.total };
+}
+
+// ── 3. 채팅 활력왕 집계 (Chat Activity Champions) ─────────────────
+
+export const CHAT_ACTIVITY_KEY = "engagement_chat_activity";
+
+export type ChatActivityState = {
+  videoId?: string;
+  authors: Record<string, { author: string; count: number }>;
+};
+
+export async function readChatActivityState(
+  blob: Pick<BlobStore, "getJSON">,
+): Promise<ChatActivityState> {
+  return (
+    (await getJSONOr<ChatActivityState | null>(blob, CHAT_ACTIVITY_KEY, null)) ?? {
+      authors: {},
+    }
+  );
+}
+
+export function tallyChatActivity(
+  state: ChatActivityState,
+  messages: { author?: string; authorId: string }[],
+): void {
+  for (const m of messages) {
+    const id = (m.authorId || m.author || "").trim();
+    if (!id) continue;
+    const name = (m.author || "시청자").trim();
+    const cur = state.authors[id] ?? { author: name, count: 0 };
+    cur.count++;
+    if (name) cur.author = name;
+    state.authors[id] = cur;
+  }
+}
+
+export function getTopChatters(
+  state: ChatActivityState,
+  limit = 3,
+): { author: string; count: number }[] {
+  return Object.values(state.authors)
+    .filter((a) => a.count > 0)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, limit);
+}
+
+// ── 4. 시청자 즉석 추첨기 / 룰렛 (Viewer Raffle & OBS Overlay) ────
+
+export const DRAW_STATE_KEY = "engagement_draw";
+
+export type DrawEntry = {
+  author: string;
+  authorId: string;
+  text: string;
+  at: string;
+};
+
+export type DrawWinner = {
+  entry: DrawEntry;
+  drawnAt: string;
+  animationKey: string;
+};
+
+export type DrawState = {
+  active: boolean;
+  title?: string;
+  entries: Record<string, DrawEntry>;
+  winner?: DrawWinner;
+  history: DrawWinner[];
+};
+
+export async function readDrawState(
+  blob: Pick<BlobStore, "getJSON">,
+): Promise<DrawState> {
+  return (
+    (await getJSONOr<DrawState | null>(blob, DRAW_STATE_KEY, null)) ?? {
+      active: false,
+      entries: {},
+      history: [],
+    }
+  );
+}
+
+export async function startDraw(
+  blob: Pick<BlobStore, "setJSON">,
+  title?: string,
+): Promise<DrawState> {
+  const state: DrawState = {
+    active: true,
+    title: title?.trim() || undefined,
+    entries: {},
+    history: [],
+  };
+  await blob.setJSON(DRAW_STATE_KEY, state);
+  return state;
+}
+
+export async function addDrawEntry(
+  blob: Pick<BlobStore, "getJSON" | "setJSON">,
+  author: string,
+  authorId: string,
+  text?: string,
+): Promise<{ success: boolean; isNew: boolean; total: number; title?: string }> {
+  const state = await readDrawState(blob);
+  if (!state.active) {
+    return { success: false, isNew: false, total: 0 };
+  }
+  const id = (authorId || author).trim().toLowerCase();
+  const isNew = !state.entries[id];
+  state.entries[id] = {
+    author: author.trim() || "시청자",
+    authorId: (authorId || author).trim(),
+    text: (text || "").trim(),
+    at: new Date().toISOString(),
+  };
+  await blob.setJSON(DRAW_STATE_KEY, state);
+  return {
+    success: true,
+    isNew,
+    total: Object.keys(state.entries).length,
+    title: state.title,
+  };
+}
+
+export async function pickDrawWinner(
+  blob: Pick<BlobStore, "getJSON" | "setJSON">,
+): Promise<{ winner: DrawWinner | null; total: number }> {
+  const state = await readDrawState(blob);
+  const items = Object.values(state.entries);
+  if (!items.length) {
+    return { winner: null, total: 0 };
+  }
+
+  // 무작위 1명 추첨
+  const idx = Math.floor(Math.random() * items.length);
+  const picked = items[idx];
+  const winner: DrawWinner = {
+    entry: picked,
+    drawnAt: new Date().toISOString(),
+    animationKey: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+  };
+
+  state.winner = winner;
+  state.history = [winner, ...(state.history || [])].slice(0, 20);
+  await blob.setJSON(DRAW_STATE_KEY, state);
+  return { winner, total: items.length };
+}
+
+export async function resetDraw(
+  blob: Pick<BlobStore, "setJSON">,
+): Promise<void> {
+  await blob.setJSON(DRAW_STATE_KEY, {
+    active: false,
+    entries: {},
+    history: [],
+  });
+}
+
+// ── 5. OBS 오버레이 페이지 (투명 배경 추첨기 위젯) ────────────────
+
+export function renderDrawOverlay(): string {
+  return `<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시청자 추첨기 오버레이</title>
+<style>
+  :root { color-scheme: light dark; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: transparent; overflow: hidden;
+    font-family: Pretendard, system-ui, -apple-system, sans-serif;
+  }
+  #widget {
+    position: absolute; top: 20px; left: 20px;
+    display: none; align-items: center; gap: 10px;
+    background: rgba(18, 20, 28, 0.88);
+    border: 2px solid rgba(255, 180, 50, 0.6);
+    border-radius: 14px; padding: 10px 18px;
+    color: #fff; box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+    backdrop-filter: blur(8px);
+    transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  #badge-icon { font-size: 24px; animation: bounce 2s infinite ease-in-out; }
+  #badge-title { font-size: 15px; font-weight: 800; color: #ffb432; }
+  #badge-cmd { font-size: 13px; color: #e0e0e0; margin-top: 2px; }
+  #badge-count {
+    background: #ff5f6d; color: #fff; font-size: 12px;
+    font-weight: 800; padding: 3px 8px; border-radius: 999px;
+    margin-left: 6px;
+  }
+  @keyframes bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+
+  /* 팝업 당첨 연출 */
+  #winner-modal {
+    position: fixed; inset: 0; display: none;
+    align-items: center; justify-content: center;
+    pointer-events: none;
+  }
+  #roulette-box {
+    background: linear-gradient(145deg, #1f1b2e, #110f1a);
+    border: 3px solid #ffd700; border-radius: 24px;
+    padding: 30px 50px; text-align: center; color: #fff;
+    box-shadow: 0 0 50px rgba(255, 215, 0, 0.6), inset 0 0 20px rgba(255, 215, 0, 0.2);
+    transform: scale(0.8); opacity: 0;
+    transition: all 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  }
+  #roulette-box.show { transform: scale(1); opacity: 1; }
+  #roulette-title { font-size: 22px; font-weight: 700; color: #ffd700; letter-spacing: 2px; }
+  #roulette-name {
+    font-size: 42px; font-weight: 900; margin: 16px 0;
+    color: #fff; text-shadow: 0 0 20px rgba(255,255,255,0.8);
+    min-height: 50px;
+  }
+  #roulette-text { font-size: 18px; color: #ddd; max-width: 420px; word-break: break-all; }
+  canvas#confetti { position: fixed; inset: 0; pointer-events: none; z-index: 99; }
+</style>
+</head>
+<body>
+<canvas id="confetti"></canvas>
+
+<!-- 평상시 좌상단 참여 안내 배지 -->
+<div id="widget">
+  <div id="badge-icon">🎰</div>
+  <div>
+    <div id="badge-title">시청자 실시간 추첨 중</div>
+    <div id="badge-cmd">채팅에 <strong style="color:#ffd700">!참여 [내용]</strong> 입력<span id="badge-count">0명</span></div>
+  </div>
+</div>
+
+<!-- 추첨 당첨 팝업 모달 -->
+<div id="winner-modal">
+  <div id="roulette-box">
+    <div id="roulette-title">🎉 당첨을 축하합니다! 🎉</div>
+    <div id="roulette-name">추첨 중...</div>
+    <div id="roulette-text"></div>
+  </div>
+</div>
+
+<script>
+let lastAnimationKey = "";
+let isSpinning = false;
+
+async function poll() {
+  try {
+    const res = await fetch("/api/draw");
+    if (!res.ok) return;
+    const data = await res.json();
+    updateUI(data);
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+function updateUI(data) {
+  const widget = document.getElementById("widget");
+  const badgeTitle = document.getElementById("badge-title");
+  const badgeCount = document.getElementById("badge-count");
+
+  if (data.active && !isSpinning) {
+    widget.style.display = "flex";
+    badgeTitle.textContent = data.title ? ("🎰 " + data.title) : "🎰 시청자 실시간 추첨 중";
+    const count = Object.keys(data.entries || {}).length;
+    badgeCount.textContent = count + "명";
+  } else if (!isSpinning) {
+    widget.style.display = "none";
+  }
+
+  // 새로운 당첨자 트리거 감지
+  if (data.winner && data.winner.animationKey && data.winner.animationKey !== lastAnimationKey) {
+    lastAnimationKey = data.winner.animationKey;
+    triggerRoulette(data.winner, Object.values(data.entries || {}));
+  }
+}
+
+function triggerRoulette(winner, entries) {
+  isSpinning = true;
+  document.getElementById("widget").style.display = "none";
+  const modal = document.getElementById("winner-modal");
+  const box = document.getElementById("roulette-box");
+  const nameEl = document.getElementById("roulette-name");
+  const textEl = document.getElementById("roulette-text");
+
+  modal.style.display = "flex";
+  box.classList.add("show");
+  textEl.textContent = "";
+
+  // 룰렛 회전 애니메이션 (시청자 이름들이 휙휙 지나감)
+  const names = entries.map(e => e.author);
+  if (!names.includes(winner.entry.author)) names.push(winner.entry.author);
+
+  let step = 0;
+  const maxSteps = 25;
+  let speed = 60;
+
+  function spin() {
+    nameEl.textContent = names[Math.floor(Math.random() * names.length)];
+    step++;
+    if (step < maxSteps) {
+      speed += 10;
+      setTimeout(spin, speed);
+    } else {
+      // 당첨자 확정 쿵!
+      nameEl.textContent = "👑 " + winner.entry.author;
+      textEl.textContent = winner.entry.text ? ('"' + winner.entry.text + '"') : "";
+      shootConfetti();
+
+      // 10초 후 팝업 닫기
+      setTimeout(() => {
+        box.classList.remove("show");
+        setTimeout(() => {
+          modal.style.display = "none";
+          isSpinning = false;
+        }, 500);
+      }, 10000);
+    }
+  }
+  spin();
+}
+
+// 간단한 폭죽/컨페티 이펙트
+function shootConfetti() {
+  const canvas = document.getElementById("confetti");
+  const ctx = canvas.getContext("2d");
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+
+  const particles = [];
+  const colors = ["#ffd700", "#ff5f6d", "#ffb020", "#4cd964", "#5ac8fa"];
+  for (let i = 0; i < 100; i++) {
+    particles.push({
+      x: canvas.width / 2, y: canvas.height / 2,
+      vx: (Math.random() - 0.5) * 16, vy: (Math.random() - 0.7) * 16,
+      size: Math.random() * 8 + 4, color: colors[Math.floor(Math.random() * colors.length)],
+      life: 80,
+    });
+  }
+
+  function render() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    let alive = false;
+    for (const p of particles) {
+      if (p.life > 0) {
+        alive = true;
+        p.x += p.vx; p.y += p.vy; p.vy += 0.3; p.life--;
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x, p.y, p.size, p.size);
+      }
+    }
+    if (alive) requestAnimationFrame(render);
+    else ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+  render();
+}
+
+setInterval(poll, 2000);
+poll();
+</script>
+</body>
+</html>`;
+}

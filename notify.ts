@@ -155,6 +155,9 @@ const BOT_COMMANDS = [
   { command: "police", description: "!신고 기능 켜기/끄기 (/police on|off)" },
   { command: "blacklist", description: "신고 블랙리스트 조회 (/blacklist, /police blacklist)" },
   { command: "briefing", description: "오전 9시 정기 안심 브리핑 (/briefing)" },
+  { command: "quiz", description: "스피드 퀴즈 시작/상태 (/quiz [정답] [질문], /quizend)" },
+  { command: "attendance", description: "오늘 출석체크 현황 (/출석)" },
+  { command: "draw", description: "시청자 즉석 추첨 (/draw [주제], /drawpick, /drawreset)" },
   { command: "help", description: "명령어 목록" },
 ];
 // 한글 한 단어로도 보기 명령을 쓸 수 있다. (메시지 전체가 이 단어일 때만. 바꾸는 명령은 / 로만)
@@ -192,6 +195,17 @@ const KO_COMMANDS: Record<string, string> = {
   브리핑: "briefing",
   모닝: "briefing",
   리포트: "briefing",
+  퀴즈: "quiz",
+  퀴즈끝: "quizend",
+  출석: "attendance",
+  출석체크: "attendance",
+  출첵: "attendance",
+  추첨: "draw",
+  추첨하기: "drawpick",
+  추첨뽑기: "drawpick",
+  추첨목록: "drawlist",
+  추첨초기화: "drawreset",
+  추첨리셋: "drawreset",
 };
 
 // ── 알림 모양 ─────────────────────────────────────────────────

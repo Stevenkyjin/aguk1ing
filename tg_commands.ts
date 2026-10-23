@@ -47,6 +47,19 @@ import {
   unbanUser,
 } from "./youtube_mod.ts";
 import {
+  checkAndClaimQuiz,
+  getTopChatters,
+  pickDrawWinner,
+  readAttendanceState,
+  readDrawState,
+  readQuizState,
+  recordAttendance,
+  resetDraw,
+  startDraw,
+  startQuiz,
+  stopQuiz,
+} from "./engagement.ts";
+import {
   actorFact,
   channelTag,
   choiceKeyboard,
@@ -295,6 +308,190 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
       case "votecancel": {
         await blob.delete(VOTE_KEY);
         return { level: "log", title: "채팅 투표", body: { lines: ["투표를 취소했어요."] } };
+      }
+      case "quiz": {
+        const parts = args.trim().split(/\s+/).filter(Boolean);
+        if (parts.length > 0) {
+          const ans = parts[0];
+          const q = parts.slice(1).join(" ");
+          const st = await startQuiz(blob, ans, q || undefined);
+          return {
+            level: "action",
+            title: "🎯 스피드 퀴즈 시작",
+            body: {
+              facts: [actorFact("telegram", who)],
+              lines: [
+                st.question ? `질문: **${st.question}**` : "질문: 방송 진행 중!",
+                `정답: \`${st.displayAnswer}\``,
+                "",
+                "채팅창에서 가장 먼저 정답을 맞힌 시청자가 나오면 봇이 자동으로 알리고 마감합니다.",
+                "수동 마감: `/quizend`",
+              ],
+            },
+          };
+        }
+        const st = await readQuizState(blob);
+        if (!st) {
+          return {
+            level: "log",
+            title: "스피드 퀴즈",
+            body: {
+              lines: [
+                "진행 중인 퀴즈가 없어요.",
+                "시작: `/quiz [정답] [질문(선택)]` (예: `/quiz 우럭 방금 잡은 물고기는?`)",
+              ],
+            },
+          };
+        }
+        if (st.active) {
+          return {
+            level: "action",
+            title: "🎯 스피드 퀴즈 진행 중",
+            body: {
+              lines: [
+                st.question ? `질문: **${st.question}**` : "질문: 방송 진행 중!",
+                `정답: \`${st.displayAnswer}\``,
+                `시작 시각: ${st.startedAt.slice(11, 19)}`,
+                "",
+                "마감: `/quizend`",
+              ],
+            },
+          };
+        }
+        return {
+          level: "resolved",
+          title: "🎯 최근 퀴즈 결과",
+          body: {
+            lines: [
+              `정답: \`${st.displayAnswer}\``,
+              st.winner
+                ? `우승자: **@${st.winner.author}** (${st.winner.elapsedSec}초 만에 정답!)`
+                : "우승자 없이 마감됨",
+            ],
+          },
+        };
+      }
+      case "quizend": {
+        const st = await stopQuiz(blob);
+        return {
+          level: "log",
+          title: "스피드 퀴즈 마감",
+          body: {
+            lines: st?.winner
+              ? [
+                  `정답: \`${st.displayAnswer}\``,
+                  `우승자: **@${st.winner.author}** (${st.winner.elapsedSec}초 컷!)`,
+                ]
+              : ["퀴즈를 마감했어요."],
+          },
+        };
+      }
+      case "attendance": {
+        const st = await readAttendanceState(blob);
+        const top10 = Object.values(st.entries)
+          .sort((a, b) => a.seq - b.seq)
+          .slice(0, 10);
+        return {
+          level: "log",
+          title: `출석체크 현황 (${st.dayKey})`,
+          suffix: `${st.total}명 출석`,
+          body: {
+            lines: [
+              `오늘 총 **${st.total}명**의 시청자가 출석했어요.`,
+              ...(top10.length ? ["", "🏆 **얼리버드 출석 명예의 전당**"] : []),
+              ...top10.map((e) => `${e.seq}등. @${e.author} (${e.at.slice(11, 19)})`),
+              st.total > top10.length ? `…외 ${st.total - top10.length}명 출석 완료` : "",
+              "",
+              "시청자는 채팅에 `!출석` 을 치면 자동으로 출석 번호가 부여됩니다.",
+            ].filter(Boolean),
+          },
+        };
+      }
+      case "draw": {
+        const title = args.trim();
+        if (title) {
+          const st = await startDraw(blob, title);
+          return {
+            level: "action",
+            title: "🎰 시청자 즉석 추첨 시작",
+            body: {
+              facts: [actorFact("telegram", who)],
+              lines: [
+                `주제: **${st.title}**`,
+                "",
+                "시청자는 채팅창에 `!참여 [내용]` 을 입력하면 실시간으로 응모됩니다.",
+                "OBS 화면(`/overlay/draw`)에 추첨 배지가 실시간으로 표시됩니다.",
+                "추첨 실행: `/drawpick` · 초기화: `/drawreset`",
+              ],
+            },
+          };
+        }
+        const st = await readDrawState(blob);
+        const count = Object.keys(st.entries).length;
+        return {
+          level: "log",
+          title: st.active ? "🎰 추첨 진행 중" : "🎰 시청자 추첨 현황",
+          suffix: `${count}명 응모`,
+          body: {
+            lines: [
+              st.title ? `주제: **${st.title}**` : "주제: 시청자 즉석 추첨",
+              `현재 응모자: **${count}명**`,
+              st.winner ? `최근 당첨자: **@${st.winner.entry.author}** (${st.winner.entry.text || "내용 없음"})` : "",
+              "",
+              "새 추첨 시작: `/draw [주제]`",
+              "당첨자 추첨: `/drawpick` (OBS 룰렛 연동)",
+              "추첨 초기화: `/drawreset`",
+            ].filter(Boolean),
+          },
+        };
+      }
+      case "drawlist": {
+        const st = await readDrawState(blob);
+        const list = Object.values(st.entries);
+        return {
+          level: "log",
+          title: "🎰 추첨 참여자 목록",
+          suffix: `${list.length}명`,
+          body: {
+            lines: [
+              `총 **${list.length}명** 참여 중`,
+              ...list.slice(0, 15).map((e, i) => `${i + 1}. @${e.author}${e.text ? ` - "${e.text}"` : ""}`),
+              list.length > 15 ? `…외 ${list.length - 15}명` : "",
+            ].filter(Boolean),
+          },
+        };
+      }
+      case "drawpick": {
+        const res = await pickDrawWinner(blob);
+        if (!res.winner) {
+          return {
+            level: "warning",
+            title: "추첨 실패",
+            body: { lines: ["응모한 시청자가 없어요. `!참여 [내용]` 으로 먼저 응모를 받아주세요."] },
+          };
+        }
+        return {
+          level: "resolved",
+          title: "🎉 당첨자 발표!",
+          suffix: `총 ${res.total}명 중 당첨`,
+          body: {
+            facts: [actorFact("telegram", who)],
+            lines: [
+              `👑 당첨자: **@${res.winner.entry.author}**`,
+              res.winner.entry.text ? `💬 내용: "${res.winner.entry.text}"` : "",
+              "",
+              "OBS 방송 화면(`/overlay/draw`)에서 축하 룰렛 및 폭죽 애니메이션이 10초간 재생됩니다!",
+            ].filter(Boolean),
+          },
+        };
+      }
+      case "drawreset": {
+        await resetDraw(blob);
+        return {
+          level: "resolved",
+          title: "🎰 추첨 초기화 완료",
+          body: { lines: ["추첨 참여자 목록을 깨끗이 비웠어요."] },
+        };
       }
       case "chatstats": {
         const stats = await readCmdStats(blob);

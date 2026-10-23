@@ -57,6 +57,11 @@ import { type DonationToday, readDonationToday } from "./donation.ts";
 import { countYouTube } from "./usage.ts";
 import { banUser, pollLiveChat, postVodComment } from "./youtube_mod.ts";
 import {
+  getTopChatters,
+  readAttendanceState,
+  readChatActivityState,
+} from "./engagement.ts";
+import {
   chatEnabled,
   formatHighlightComment,
   formatModHits,
@@ -865,12 +870,21 @@ export async function handleAnnouncementRunDue(
             >(blob, STREAM_REMINDER_STATE_KEY, null);
             if (st?.videoId && st.startedAt && st.live !== false) {
               const { messages } = await pollLiveChat(blob, url, st);
-              // 읽기 전용 소비자: 투표 집계 · 명령 통계 · 모더레이션 · 시청자 신고
-              const { modHits, reports, timeouts } = await ingestChatConsumers(
+              // 읽기 전용 소비자: 투표 집계 · 명령 통계 · 모더레이션 · 시청자 신고 · 시청자 참여
+              const { modHits, reports, timeouts, quizWinner } = await ingestChatConsumers(
                 blob,
                 st.videoId,
                 messages,
               );
+              if (quizWinner) {
+                await notifyAlert(blob, "info", "🎯 퀴즈 정답자 탄생!", {
+                  lines: [
+                    `1등: **@${quizWinner.author}** (${quizWinner.elapsedSec}초 컷!)`,
+                    `정답: \`${quizWinner.text}\``,
+                    "스피드 퀴즈가 성공적으로 마감되었습니다.",
+                  ],
+                });
+              }
               if (moderationEnabled()) {
                 if (modHits.length) {
                   await reportProblem(blob, "ytchat_mod", "⚠️ 채팅 위반 의심 감지", {
@@ -1237,27 +1251,41 @@ export function buildStreamSettlement(
   endIso: string,
   donation: DonationToday,
   stack: Record<string, number>,
+  engagement?: {
+    attendanceFirst?: string;
+    topChatters?: { author: string; count: number }[];
+  },
 ): { title: string; suffix: string; body: { facts: string[]; lines: string[] } } {
   const start = s.startedAt ?? endIso;
   const duration = spanText(Date.parse(endIso) - Date.parse(start));
   const items = Object.entries(donation.items).filter(([, n]) => n);
+  const lines = [
+    `🕒 ${kstClock(start)} ~ ${kstClock(endIso, start)}`,
+    `💸 후원 ${donation.count}건 · ${won(donation.won)}` +
+      (donation.count
+        ? ` (바로 적립 ${donation.matched} · 선택 대기 ${donation.pending} · 단가 아님 ${donation.ignored})`
+        : ""),
+    items.length
+      ? `➕ 적립: ${items.map(([it, n]) => `${label(it)} +${roundAmount(n)}`).join(" · ")}`
+      : "➕ 후원으로 적립한 것 없음",
+    `📦 ${formatStackForChat(stack).replace(/^📢\s*/, "")}`,
+  ];
+  if (engagement?.attendanceFirst) {
+    lines.push(`🥇 오늘 출석 1등: @${engagement.attendanceFirst}`);
+  }
+  if (engagement?.topChatters?.length) {
+    const chattersText = engagement.topChatters
+      .map((c, i) => `${i + 1}위 @${c.author}(${c.count}개)`)
+      .join(" · ");
+    lines.push(`💬 오늘 채팅 활력왕: ${chattersText}`);
+  }
+  lines.push("오늘도 방송 수고 많으셨습니다! 🎉");
   return {
     title: "방송 결산",
     suffix: duration,
     body: {
       facts: [`총 방송 시간: ${duration}`, s.title ? `🎬 ${s.title}` : "📺 YouTube Live"],
-      lines: [
-        `🕒 ${kstClock(start)} ~ ${kstClock(endIso, start)}`,
-        `💸 후원 ${donation.count}건 · ${won(donation.won)}` +
-          (donation.count
-            ? ` (바로 적립 ${donation.matched} · 선택 대기 ${donation.pending} · 단가 아님 ${donation.ignored})`
-            : ""),
-        items.length
-          ? `➕ 적립: ${items.map(([it, n]) => `${label(it)} +${roundAmount(n)}`).join(" · ")}`
-          : "➕ 후원으로 적립한 것 없음",
-        `📦 ${formatStackForChat(stack).replace(/^📢\s*/, "")}`,
-        "오늘도 방송 수고 많으셨습니다! 🎉",
-      ],
+      lines,
     },
   };
 }
@@ -1269,11 +1297,18 @@ async function notifyStreamSettlement(
   endIso: string,
 ): Promise<void> {
   try {
-    const [donation, stack] = await Promise.all([
+    const [donation, stack, attendance, chatAct] = await Promise.all([
       readDonationToday(blob, PRIMARY_CHANNEL),
       readStack(blob, PRIMARY_CHANNEL),
+      readAttendanceState(blob).catch(() => ({ dayKey: "", entries: {}, total: 0 })),
+      readChatActivityState(blob).catch(() => ({ authors: {} })),
     ]);
-    const card = buildStreamSettlement(s, endIso, donation, stack);
+    const topChatters = getTopChatters(chatAct, 3);
+    const topAttendance = Object.values(attendance.entries).find((e) => e.seq === 1);
+    const card = buildStreamSettlement(s, endIso, donation, stack, {
+      attendanceFirst: topAttendance?.author,
+      topChatters,
+    });
     await notifyEvent(blob, "stream", card.title, card.body, { suffix: card.suffix });
   } catch (err) {
     console.error("방송 결산 전송 실패:", String(err));

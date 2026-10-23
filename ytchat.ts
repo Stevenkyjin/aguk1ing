@@ -13,6 +13,16 @@
 
 import { type BlobStore, getJSONOr } from "./core.ts";
 import { deduplicateReporters, extractReportTarget, normalizeReporterName } from "./shared.ts";
+import {
+  addDrawEntry,
+  CHAT_ACTIVITY_KEY,
+  checkAndClaimQuiz,
+  type QuizWinner,
+  readChatActivityState,
+  readQuizState,
+  recordAttendance,
+  tallyChatActivity,
+} from "./engagement.ts";
 
 export const YT_CHAT_STATE_KEY = "ytchat_state";
 export const BUCKET_MS = 30_000; // 30초 버킷
@@ -756,8 +766,53 @@ export async function ingestChatConsumers(
   blob: BlobStore,
   videoId: string | undefined,
   messages: ChatMessage[],
-): Promise<{ modHits: ModHit[]; reports: ReportAlert[]; timeouts: TimeoutAction[] }> {
+): Promise<{
+  modHits: ModHit[];
+  reports: ReportAlert[];
+  timeouts: TimeoutAction[];
+  quizWinner?: QuizWinner;
+}> {
   if (!messages.length) return { modHits: [], reports: [], timeouts: [] };
+
+  // 0. 시청자 참여 (스피드 퀴즈 감지, 출석, 추첨, 채팅 활력 집계)
+  let quizWinner: QuizWinner | undefined;
+  try {
+    const quiz = await readQuizState(blob);
+    if (quiz?.active) {
+      for (const m of messages) {
+        const win = await checkAndClaimQuiz(blob, m.author || "시청자", m.authorId, m.text);
+        if (win) {
+          quizWinner = win;
+          break;
+        }
+      }
+    }
+  } catch (err) {
+    console.error("퀴즈 감지 오류:", String(err));
+  }
+
+  for (const m of messages) {
+    const txt = m.text.trim();
+    if (/^!(출석|출첵)(\s|$)/.test(txt)) {
+      await recordAttendance(blob, m.author || "시청자", m.authorId).catch(() => {});
+    } else if (/^!(참여|응모)(\s|$)/.test(txt)) {
+      const entryText = txt.replace(/^!(참여|응모)\s*/, "");
+      await addDrawEntry(blob, m.author || "시청자", m.authorId, entryText).catch(() => {});
+    }
+  }
+
+  try {
+    const act = await readChatActivityState(blob);
+    if (videoId && act.videoId !== videoId) {
+      act.videoId = videoId;
+      act.authors = {};
+    }
+    tallyChatActivity(act, messages);
+    await blob.setJSON(CHAT_ACTIVITY_KEY, act);
+  } catch (err) {
+    console.error("채팅 활력 집계 오류:", String(err));
+  }
+
   // 투표: 진행 중이면 집계
   try {
     const vote = await readVote(blob);
@@ -818,5 +873,5 @@ export async function ingestChatConsumers(
   }
   // 모더레이션: 켜져 있으면 위반 목록 (신고 발송은 부르는 쪽에서)
   const modHits = moderationEnabled() ? moderationHits(messages, bannedWords()) : [];
-  return { modHits, reports, timeouts };
+  return { modHits, reports, timeouts, quizWinner };
 }
