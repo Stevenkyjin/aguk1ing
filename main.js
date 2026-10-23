@@ -15300,11 +15300,12 @@ init_core();
 init_shared();
 var YT_CHAT_STATE_KEY = "ytchat_state";
 var BUCKET_MS = 3e4;
-var MIN_MSGS = 8;
+var MIN_MSGS = 20;
 var SPIKE_FACTOR = 2;
 var LAUGH_PCT = 60;
 var RECENT_WINDOW = 10;
 var MAX_HIGHLIGHTS = 100;
+var MERGE_GAP_MS = BUCKET_MS;
 function isLaughMessage(text) {
   if (!text) return false;
   const kh = (text.match(/[ㅋㅎ]/g) || []).length;
@@ -15353,7 +15354,7 @@ function finalizeBuckets(state, now) {
   const curIdx = Math.floor((now - startMs) / BUCKET_MS);
   const buckets = state.buckets ?? {};
   const recent = state.recent ?? [];
-  const highlights = state.highlights ?? [];
+  let highlights = state.highlights ?? [];
   const doneIdx = Object.keys(buckets).map(Number).filter((i) => i < curIdx).sort((a, b) => a - b);
   for (const idx of doneIdx) {
     const b = buckets[idx];
@@ -15366,10 +15367,49 @@ function finalizeBuckets(state, now) {
     while (recent.length > RECENT_WINDOW) recent.shift();
     delete buckets[idx];
   }
+  highlights = mergeConsecutiveHighlights(highlights);
   while (highlights.length > MAX_HIGHLIGHTS) highlights.shift();
   state.buckets = buckets;
   state.recent = recent;
   state.highlights = highlights;
+}
+function mergeConsecutiveHighlights(highlights) {
+  if (highlights.length <= 1) return highlights;
+  const sorted = [
+    ...highlights
+  ].sort((a, b) => a.atMs - b.atMs);
+  const merged = [];
+  let group = [
+    sorted[0]
+  ];
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i].atMs - group[group.length - 1].atMs <= MERGE_GAP_MS) {
+      group.push(sorted[i]);
+    } else {
+      merged.push(pickPeak(group));
+      group = [
+        sorted[i]
+      ];
+    }
+  }
+  merged.push(pickPeak(group));
+  return merged;
+}
+function pickPeak(group) {
+  let peak = group[0];
+  let maxLaughPct = group[0].laughPct;
+  let hasLaugh = group[0].kind === "laugh";
+  for (let i = 1; i < group.length; i++) {
+    if (group[i].msgs > peak.msgs) peak = group[i];
+    if (group[i].laughPct > maxLaughPct) maxLaughPct = group[i].laughPct;
+    if (group[i].kind === "laugh") hasLaugh = true;
+  }
+  return {
+    atMs: peak.atMs,
+    msgs: peak.msgs,
+    laughPct: maxLaughPct,
+    kind: hasLaugh ? "laugh" : peak.kind
+  };
 }
 function addMessages(state, messages) {
   if (!state.startedAt) return;
