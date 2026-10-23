@@ -81,6 +81,62 @@ function extractReportTarget(content) {
     hasAt: true
   };
 }
+function cleanReporterDisplayName(name) {
+  return toNfc(String(name || "")).trim().replace(/^[@＠]+/, "");
+}
+function normalizeReporterName(name) {
+  return cleanReporterDisplayName(name).toLowerCase();
+}
+function deduplicateReporters(reporters) {
+  if (!reporters || typeof reporters !== "object") {
+    return {
+      reporters: {},
+      changed: false
+    };
+  }
+  const byIdentity = /* @__PURE__ */ new Map();
+  let hasDuplicate = false;
+  for (const [key, rawVal] of Object.entries(reporters)) {
+    const val = String(rawVal ?? "").trim();
+    if (!val && !key) {
+      hasDuplicate = true;
+      continue;
+    }
+    const normVal = normalizeReporterName(val);
+    const normKey = normalizeReporterName(key);
+    const identity = normVal || normKey;
+    if (!identity) {
+      hasDuplicate = true;
+      continue;
+    }
+    if (byIdentity.has(identity)) {
+      hasDuplicate = true;
+      const prev = byIdentity.get(identity);
+      const prevVal = prev.val;
+      const newVal = val || key;
+      if (!prevVal.startsWith("@") && newVal.startsWith("@")) {
+        byIdentity.set(identity, {
+          key: prev.key,
+          val: newVal
+        });
+      }
+    } else {
+      byIdentity.set(identity, {
+        key,
+        val: val || key
+      });
+    }
+  }
+  const cleaned = {};
+  for (const { key, val } of byIdentity.values()) {
+    cleaned[key] = val;
+  }
+  const changed = hasDuplicate || Object.keys(cleaned).length !== Object.keys(reporters).length;
+  return {
+    reporters: cleaned,
+    changed
+  };
+}
 var EMOJI_MAP, PRIMARY_CHANNEL, STACK_ORIGIN, EXCEL_ORIGIN, RESERVED_NAMES, MAX_CHANNEL_LENGTH, MAX_ITEM_LENGTH;
 var init_shared = __esm({
   "shared.ts"() {
@@ -15425,22 +15481,29 @@ function tallyReports(state, messages, min) {
   const blocked = reportBlockedList();
   const perUser = /* @__PURE__ */ Object.create(null);
   for (const t of Object.values(state.targets)) {
-    for (const rid of Object.keys(t.reporters)) perUser[rid] = (perUser[rid] || 0) + 1;
+    for (const [rid, rname] of Object.entries(t.reporters)) {
+      const norm = normalizeReporterName(rname || rid);
+      if (norm) perUser[norm] = (perUser[norm] || 0) + 1;
+      perUser[rid] = (perUser[rid] || 0) + 1;
+    }
   }
   for (const m of messages) {
     const target = parseReport(m.text);
     if (!target || !m.authorId) continue;
-    const authorNorm = String(m.author || "").trim().replace(/^@+/, "").toLowerCase();
+    const authorNorm = normalizeReporterName(m.author || "");
     if (authorNorm && blocked.includes(authorNorm)) continue;
     const key = target.toLowerCase();
     if (ignore.includes(key)) continue;
-    if (key === String(m.author || "").trim().toLowerCase()) continue;
+    if (key === authorNorm || key === String(m.author || "").trim().toLowerCase()) continue;
     const existing = state.targets[key];
-    const already = !!existing && (Object.hasOwn(existing.reporters, m.authorId) || (authorNorm ? Object.hasOwn(existing.reporters, authorNorm) : false) || (authorNorm ? Object.values(existing.reporters).some((name) => String(name).trim().replace(/^@+/, "").toLowerCase() === authorNorm) : false));
-    if (!already) {
-      if ((perUser[m.authorId] || 0) >= cap) continue;
-      perUser[m.authorId] = (perUser[m.authorId] || 0) + 1;
+    const already = !!existing && (Object.hasOwn(existing.reporters, m.authorId) || (authorNorm ? Object.hasOwn(existing.reporters, authorNorm) : false) || (authorNorm ? Object.values(existing.reporters).some((name) => normalizeReporterName(name) === authorNorm) : false));
+    if (already) {
+      continue;
     }
+    const userReportCount = Math.max(perUser[m.authorId] || 0, authorNorm ? perUser[authorNorm] || 0 : 0);
+    if (userReportCount >= cap) continue;
+    perUser[m.authorId] = userReportCount + 1;
+    if (authorNorm) perUser[authorNorm] = userReportCount + 1;
     const t = existing ?? {
       target,
       reporters: {},
@@ -15448,13 +15511,16 @@ function tallyReports(state, messages, min) {
     };
     if (authorNorm) {
       for (const [rid, rname] of Object.entries(t.reporters)) {
-        if (rid === authorNorm || String(rname).trim().replace(/^@+/, "").toLowerCase() === authorNorm) {
+        if (rid === authorNorm || normalizeReporterName(rname) === authorNorm) {
           delete t.reporters[rid];
         }
       }
     }
-    t.reporters[m.authorId] = m.author || m.authorId.slice(0, 8);
+    const reporterKey = authorNorm || m.authorId;
+    t.reporters[reporterKey] = m.author || m.authorId.slice(0, 8);
     t.target = target;
+    const dedup = deduplicateReporters(t.reporters);
+    t.reporters = dedup.reporters;
     state.targets[key] = t;
   }
   const keys = Object.keys(state.targets);
@@ -15539,7 +15605,9 @@ async function readReports(blob) {
           };
         } else {
           Object.assign(rs.targets[cleanKey].reporters, entry.reporters);
-          rs.targets[cleanKey].alerted = Math.max(rs.targets[cleanKey].alerted || 0, entry.alerted || 0);
+          const dedup = deduplicateReporters(rs.targets[cleanKey].reporters);
+          rs.targets[cleanKey].reporters = dedup.reporters;
+          rs.targets[cleanKey].alerted = Math.min(Math.max(rs.targets[cleanKey].alerted || 0, entry.alerted || 0), Object.keys(rs.targets[cleanKey].reporters).length);
           if (entry.timedOut) rs.targets[cleanKey].timedOut = true;
           if (entry.timeoutStep) {
             rs.targets[cleanKey].timeoutStep = Math.max(rs.targets[cleanKey].timeoutStep || 0, entry.timeoutStep);
@@ -15552,11 +15620,23 @@ async function readReports(blob) {
   }
   if (ignore.length > 0) {
     for (const k of Object.keys(rs.targets)) {
-      const norm = (rs.targets[k]?.target || k).trim().replace(/^@+/, "").toLowerCase();
+      const norm = (rs.targets[k]?.target || k).trim().replace(/^[@＠]+/, "").toLowerCase();
       if (ignore.includes(k) || ignore.includes(norm)) {
         delete rs.targets[k];
         changed = true;
       }
+    }
+  }
+  for (const t of Object.values(rs.targets)) {
+    if (!t.reporters) {
+      t.reporters = {};
+      continue;
+    }
+    const dedup = deduplicateReporters(t.reporters);
+    if (dedup.changed) {
+      t.reporters = dedup.reporters;
+      t.alerted = Math.min(t.alerted || 0, Object.keys(t.reporters).length);
+      changed = true;
     }
   }
   if (changed && "setJSON" in blob) {
@@ -17773,12 +17853,6 @@ var FEATURE_REPORT_DISABLED_PREFIX = "feature_report_disabled_";
 var FEATURE_REPORT_BLOCKED_PREFIX = "feature_report_blocked_";
 var FEATURE_REPORT_LOGS_PREFIX = "feature_report_logs_";
 var FEATURE_REPORT_PROTECTED_PREFIX = "feature_report_protected_";
-function cleanReporterDisplayName(name) {
-  return toNfc(String(name || "")).trim().replace(/^@+/, "");
-}
-function normalizeReporterName(name) {
-  return cleanReporterDisplayName(name).toLowerCase();
-}
 function getEnvProtectedTargets() {
   const raw = ((typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_IGNORE") : "") || "").trim();
   if (!raw) return [];
@@ -17883,11 +17957,14 @@ async function getPoliceData(blob, channel) {
   const dbProtected = await getJSONOr(blob, `${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`, []);
   const envProtected = getEnvProtectedTargets();
   const rs = await readReports(blob);
-  const targets = Object.values(rs.targets || {}).map((t) => ({
-    target: t.target,
-    reporters: Object.values(t.reporters || {}),
-    count: Object.keys(t.reporters || {}).length
-  })).sort((a, b) => b.count - a.count);
+  const targets = Object.values(rs.targets || {}).map((t) => {
+    const dedup = deduplicateReporters(t.reporters || {});
+    return {
+      target: t.target,
+      reporters: Object.values(dedup.reporters),
+      count: Object.keys(dedup.reporters).length
+    };
+  }).sort((a, b) => b.count - a.count);
   const logs = await getReportLogs(blob, channel);
   return {
     ok: true,
@@ -18053,16 +18130,6 @@ async function handleReport(blob, channel, caller, rawContent) {
         };
       }
     }
-    const isoNow = new Date(now).toISOString();
-    await blob.setJSON(channelCooldownKey, {
-      at: isoNow,
-      by: callerKey
-    });
-    if (callerKey !== "anonymous") {
-      await blob.setJSON(callerCooldownKey, {
-        at: isoNow
-      });
-    }
     const { target: target2, reason: reason2 } = extractReportTarget(content);
     const targetKey = target2.toLowerCase();
     const rs = await readReports(blob);
@@ -18074,16 +18141,39 @@ async function handleReport(blob, channel, caller, rawContent) {
       alerted: 0
     };
     t.target = target2;
-    const cKey = callerKey !== "anonymous" ? callerKey.replace(/^@+/, "").toLowerCase() : `anon_${now}`;
+    const cNorm = callerKey !== "anonymous" ? normalizeReporterName(callerKey) : "";
+    if (cNorm && cNorm !== "anonymous") {
+      const alreadyReported = Object.keys(t.reporters).some((rid) => normalizeReporterName(rid) === cNorm) || Object.values(t.reporters).some((rname) => normalizeReporterName(rname) === cNorm);
+      if (alreadyReported) {
+        return {
+          send: false,
+          reason: "already",
+          target: target2
+        };
+      }
+    }
+    const isoNow = new Date(now).toISOString();
+    await blob.setJSON(channelCooldownKey, {
+      at: isoNow,
+      by: callerKey
+    });
+    if (callerKey !== "anonymous") {
+      await blob.setJSON(callerCooldownKey, {
+        at: isoNow
+      });
+    }
+    const cKey = cNorm && cNorm !== "anonymous" ? cNorm : `anon_${now}`;
     const cName = caller ? toNfc(caller).trim() : "\uC2DC\uCCAD\uC790";
-    if (cKey !== "anonymous") {
+    if (cNorm && cNorm !== "anonymous") {
       for (const [rid, rname] of Object.entries(t.reporters)) {
-        if (rid === cKey || String(rname).trim().replace(/^@+/, "").toLowerCase() === cKey) {
+        if (normalizeReporterName(rid) === cNorm || normalizeReporterName(rname) === cNorm) {
           delete t.reporters[rid];
         }
       }
     }
     t.reporters[cKey] = cName;
+    const dedup = deduplicateReporters(t.reporters);
+    t.reporters = dedup.reporters;
     t.alerted = Object.keys(t.reporters).length;
     rs.targets[targetKey] = t;
     await blob.setJSON(REPORTS_KEY, rs);
@@ -18117,11 +18207,14 @@ async function handleReport(blob, channel, caller, rawContent) {
     };
   });
   if (!decision.send) {
+    if (decision.reason === "already") {
+      return "\u{1F645} \uC774\uBBF8 \uC2E0\uACE0\uD55C \uB300\uC0C1\uC785\uB2C8\uB2E4.";
+    }
     const waitKey = `report_wait_${channel}_${callerKey}`;
     if (!await passCooldown2(blob, waitKey, WAIT_NOTICE_COOLDOWN_MS2)) {
       return "";
     }
-    const remainSec = decision.reason === "caller" ? Math.ceil((CALLER_COOLDOWN_MS - decision.since) / 1e3) : Math.ceil((CHANNEL_COOLDOWN_MS - decision.since) / 1e3);
+    const remainSec = decision.reason === "caller" ? Math.ceil((CALLER_COOLDOWN_MS - (decision.since ?? 0)) / 1e3) : Math.ceil((CHANNEL_COOLDOWN_MS - (decision.since ?? 0)) / 1e3);
     return `\u{1F645} \uC2E0\uACE0\uB294 \uC7A0\uC2DC \uD6C4\uC5D0 \uB2E4\uC2DC \uC811\uC218\uD560 \uC218 \uC788\uC5B4\uC694. (${remainSec}\uCD08 \uB300\uAE30)`;
   }
   const targetFact = decision.target || "\uC2E0\uACE0\uB300\uC0C1";
