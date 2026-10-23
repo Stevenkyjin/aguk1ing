@@ -890,22 +890,23 @@ export async function handleAnnouncementRunDue(
                   });
                 }
               }
-              // 자동 채금 (YT_AUTO_TIMEOUT=1): 신고 누적 대상을 5분(기본) 채팅 금지.
-              const mins = Math.round(timeoutSeconds() / 60);
+              // 자동 채금 (YT_AUTO_TIMEOUT=1): 신고 누적 대상을 단계별로 5분씩 누적하여 채팅 금지.
               for (const t of timeouts) {
+                const durSec = t.durationSeconds || timeoutSeconds();
+                const mins = Math.round(durSec / 60);
                 try {
                   const b = await banUser(
                     blob,
                     url,
                     t.target,
                     "timeout",
-                    timeoutSeconds(),
-                    "시청자 신고 누적 자동 채금",
+                    durSec,
+                    `시청자 신고 ${t.count}명 누적 (${t.step || 1}차 누적 채금)`,
                   );
                   await notifyAlert(blob, "warning", "⛔ 자동 채금 (신고 누적)", {
                     lines: [
                       `대상: **${t.target}**${b.displayName ? ` (${b.displayName})` : ""}`,
-                      `신고 ${t.count}명 누적 → **${mins}분 채팅 금지** 적용`,
+                      `신고 ${t.count}명 누적 (${t.step || 1}차) → **${mins}분 채팅 금지** 적용`,
                       "풀려면 `/unban 대상`. 오조치면 `/unban` 후 YT_AUTO_TIMEOUT 조정.",
                     ],
                   });

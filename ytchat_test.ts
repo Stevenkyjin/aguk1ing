@@ -214,7 +214,7 @@ Deno.test("tallyReports: 같은 대상 중복 신고자 1명으로, 기준 넘�
   assertEquals(a3.length, 0);
 });
 
-Deno.test("ingestChatConsumers: 자동채금 켜면 신고 3명 누적 대상이 한 번만 timeouts 로", async () => {
+Deno.test("ingestChatConsumers: 자동채금 켜면 신고 3명마다 배수로 채금 시간 누적", async () => {
   const store = new Map<string, unknown>();
   const blob = {
     getJSON: (k: string) => Promise.resolve(store.has(k) ? JSON.parse(JSON.stringify(store.get(k))) : undefined),
@@ -227,12 +227,26 @@ Deno.test("ingestChatConsumers: 자동채금 켜면 신고 3명 누적 대상이
     const msg = (id: string, name: string) => ({ publishedAt: "", text: "!신고 @트롤", authorId: id, author: name });
     let r = await ingestChatConsumers(blob as never, "vid1", [msg("u1", "A"), msg("u2", "B")]);
     assertEquals(r.timeouts.length, 0); // 2명 → 아직
+
+    // 1단계 (3명 누적) → 1배(300초 = 5분) 채금
     r = await ingestChatConsumers(blob as never, "vid1", [msg("u3", "C")]);
-    assertEquals(r.timeouts.length, 1); // 3명 → 채금 대상
+    assertEquals(r.timeouts.length, 1);
     assertEquals(r.timeouts[0].target, "트롤");
     assertEquals(r.timeouts[0].count, 3);
-    r = await ingestChatConsumers(blob as never, "vid1", [msg("u4", "D")]); // 더 쌓여도
-    assertEquals(r.timeouts.length, 0); // 이미 채금 → 다시 안 함
+    assertEquals(r.timeouts[0].step, 1);
+    assertEquals(r.timeouts[0].durationSeconds, 300);
+
+    // 4명, 5명에서는 다음 단계(6명) 미달이므로 추가 채금 발동 안 함
+    r = await ingestChatConsumers(blob as never, "vid1", [msg("u4", "D"), msg("u5", "E")]);
+    assertEquals(r.timeouts.length, 0);
+
+    // 2단계 (6명 누적) → 2배(600초 = 10분) 누적 채금 발동!
+    r = await ingestChatConsumers(blob as never, "vid1", [msg("u6", "F")]);
+    assertEquals(r.timeouts.length, 1);
+    assertEquals(r.timeouts[0].target, "트롤");
+    assertEquals(r.timeouts[0].count, 6);
+    assertEquals(r.timeouts[0].step, 2);
+    assertEquals(r.timeouts[0].durationSeconds, 600);
   } finally {
     Deno.env.delete("YT_AUTO_TIMEOUT");
     Deno.env.delete("YT_REPORT_TIMEOUT_AT");

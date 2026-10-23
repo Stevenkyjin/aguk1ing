@@ -183,13 +183,25 @@ export type ChatMessage = { publishedAt: string; text: string; authorId: string;
 export const REPORTS_KEY = "ytchat_reports";
 export type ReportsState = {
   videoId?: string;
-  // 대상(소문자) → { 표기용 대상, 신고자ID→이름, 이미 알린 신고자 수 }
+  // 대상(소문자) → { 표기용 대상, 신고자ID→이름, 이미 알린 신고자 수, 채금 완료 여부 및 단계 }
   targets: Record<
     string,
-    { target: string; reporters: Record<string, string>; alerted: number; timedOut?: boolean }
+    {
+      target: string;
+      reporters: Record<string, string>;
+      alerted: number;
+      timedOut?: boolean;
+      timeoutStep?: number;
+    }
   >;
 };
 export type ReportAlert = { target: string; reporters: string[]; count: number };
+export type TimeoutAction = {
+  target: string;
+  count: number;
+  durationSeconds: number;
+  step: number;
+};
 
 // 몇 명이 같은 대상을 신고하면 알릴지. 기본 1(첫 신고부터). 많게 잡으면 장난 신고를 거른다.
 export function reportMin(): number {
@@ -379,6 +391,7 @@ export async function readReports(blob: Pick<BlobStore, "getJSON" | "setJSON">):
             reporters: { ...entry.reporters },
             alerted: entry.alerted || 0,
             timedOut: entry.timedOut,
+            timeoutStep: entry.timeoutStep,
           };
         } else {
           Object.assign(rs.targets[cleanKey].reporters, entry.reporters);
@@ -387,6 +400,12 @@ export async function readReports(blob: Pick<BlobStore, "getJSON" | "setJSON">):
             entry.alerted || 0,
           );
           if (entry.timedOut) rs.targets[cleanKey].timedOut = true;
+          if (entry.timeoutStep) {
+            rs.targets[cleanKey].timeoutStep = Math.max(
+              rs.targets[cleanKey].timeoutStep || 0,
+              entry.timeoutStep,
+            );
+          }
         }
         delete rs.targets[k];
         changed = true;
@@ -577,7 +596,7 @@ export async function ingestChatConsumers(
   blob: BlobStore,
   videoId: string | undefined,
   messages: ChatMessage[],
-): Promise<{ modHits: ModHit[]; reports: ReportAlert[]; timeouts: { target: string; count: number }[] }> {
+): Promise<{ modHits: ModHit[]; reports: ReportAlert[]; timeouts: TimeoutAction[] }> {
   if (!messages.length) return { modHits: [], reports: [], timeouts: [] };
   // 투표: 진행 중이면 집계
   try {
@@ -604,7 +623,7 @@ export async function ingestChatConsumers(
   }
   // 시청자 신고(!신고 대상): 기준 넘은 대상 알림 목록 + 자동 채금 대상
   let reports: ReportAlert[] = [];
-  const timeouts: { target: string; count: number }[] = [];
+  const timeouts: TimeoutAction[] = [];
   try {
     const rs = await readReports(blob);
     if (videoId && rs.videoId !== videoId) {
@@ -612,14 +631,24 @@ export async function ingestChatConsumers(
       rs.targets = {};
     }
     reports = tallyReports(rs, messages, reportMin());
-    // 자동 채금: 켜져 있고, 신고자 수가 임계값을 넘었고, 아직 채금하지 않은 대상
+    // 자동 채금: 켜져 있고, 신고자 수가 임계값을 넘을 때마다 배수로 채금 시간 누적
     if (autoTimeoutEnabled()) {
       const at = autoTimeoutAt();
+      const baseSec = timeoutSeconds();
       for (const t of Object.values(rs.targets)) {
         const count = Object.keys(t.reporters).length;
-        if (count >= at && !t.timedOut) {
-          t.timedOut = true; // 한 번만 시도 (실패해도 매분 반복하지 않음)
-          timeouts.push({ target: t.target, count });
+        const currentStep = Math.floor(count / at);
+        const prevStep = t.timeoutStep ?? (t.timedOut ? 1 : 0);
+        if (currentStep > prevStep) {
+          t.timeoutStep = currentStep;
+          t.timedOut = true;
+          const durationSeconds = Math.min(baseSec * currentStep, 86400);
+          timeouts.push({
+            target: t.target,
+            count,
+            durationSeconds,
+            step: currentStep,
+          });
         }
       }
     }
