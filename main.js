@@ -17689,36 +17689,46 @@ var FEATURE_REPORT_DISABLED_PREFIX = "feature_report_disabled_";
 var FEATURE_REPORT_BLOCKED_PREFIX = "feature_report_blocked_";
 var FEATURE_REPORT_LOGS_PREFIX = "feature_report_logs_";
 var FEATURE_REPORT_PROTECTED_PREFIX = "feature_report_protected_";
+function cleanReporterDisplayName(name) {
+  return toNfc(String(name || "")).trim().replace(/^@+/, "");
+}
+function normalizeReporterName(name) {
+  return cleanReporterDisplayName(name).toLowerCase();
+}
 async function getProtectedTargets(blob, channel) {
   const envProtected = reportIgnore();
   const dbProtected = await getJSONOr(blob, `${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`, []);
-  const set = /* @__PURE__ */ new Set();
-  for (const u of envProtected) set.add(u);
+  const map = /* @__PURE__ */ new Map();
+  for (const u of envProtected) {
+    const clean2 = cleanReporterDisplayName(u);
+    if (clean2) map.set(clean2.toLowerCase(), clean2);
+  }
   if (Array.isArray(dbProtected)) {
     for (const u of dbProtected) {
-      const norm = normalizeReporterName(u);
-      if (norm) set.add(norm);
+      const clean2 = cleanReporterDisplayName(u);
+      if (clean2) map.set(clean2.toLowerCase(), clean2);
     }
   }
-  return Array.from(set);
+  return Array.from(map.values());
 }
 async function isTargetProtected(blob, channel, target) {
   const norm = normalizeReporterName(target);
   if (!norm) return false;
   const list = await getProtectedTargets(blob, channel);
-  return list.includes(norm);
+  return list.some((u) => u.toLowerCase() === norm);
 }
 async function protectTarget(blob, channel, target) {
-  const norm = normalizeReporterName(target);
+  const clean2 = cleanReporterDisplayName(target);
+  const norm = clean2.toLowerCase();
   if (!norm) return {
     added: false,
     list: await getProtectedTargets(blob, channel)
   };
   const current = await getJSONOr(blob, `${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`, []);
-  const currentList = Array.isArray(current) ? current.map(normalizeReporterName).filter(Boolean) : [];
+  const currentList = Array.isArray(current) ? current.filter(Boolean) : [];
   let added = false;
-  if (!currentList.includes(norm)) {
-    currentList.push(norm);
+  if (!currentList.some((u) => u.toLowerCase() === norm)) {
+    currentList.push(clean2);
     await blob.setJSON(`${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`, currentList);
     added = true;
   }
@@ -17734,8 +17744,8 @@ async function unprotectTarget(blob, channel, target) {
     list: await getProtectedTargets(blob, channel)
   };
   const current = await getJSONOr(blob, `${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`, []);
-  const currentList = Array.isArray(current) ? current.map(normalizeReporterName).filter(Boolean) : [];
-  const nextList = currentList.filter((u) => u !== norm);
+  const currentList = Array.isArray(current) ? current.filter(Boolean) : [];
+  const nextList = currentList.filter((u) => u.toLowerCase() !== norm);
   const removed = nextList.length !== currentList.length;
   if (removed) {
     if (nextList.length === 0) {
@@ -17811,9 +17821,6 @@ function extractReportTarget(content) {
     reason
   };
 }
-function normalizeReporterName(name) {
-  return toNfc(String(name || "")).trim().replace(/^@+/, "").toLowerCase();
-}
 function getEnvBlockedReporters() {
   const rawBlocked = ((typeof Deno !== "undefined" ? Deno.env.get("REPORT_BLOCKED_USERS") || Deno.env.get("YT_REPORT_BLOCKED_USERS") : "") || "").trim();
   if (!rawBlocked) return [];
@@ -17822,33 +17829,37 @@ function getEnvBlockedReporters() {
 async function getBlockedReporters(blob, channel) {
   const envBlocked = getEnvBlockedReporters();
   const dbBlocked = await getJSONOr(blob, `${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`, []);
-  const set = /* @__PURE__ */ new Set();
-  for (const u of envBlocked) set.add(u);
+  const map = /* @__PURE__ */ new Map();
+  for (const u of envBlocked) {
+    const clean2 = cleanReporterDisplayName(u);
+    if (clean2) map.set(clean2.toLowerCase(), clean2);
+  }
   if (Array.isArray(dbBlocked)) {
     for (const u of dbBlocked) {
-      const norm = normalizeReporterName(u);
-      if (norm) set.add(norm);
+      const clean2 = cleanReporterDisplayName(u);
+      if (clean2) map.set(clean2.toLowerCase(), clean2);
     }
   }
-  return Array.from(set);
+  return Array.from(map.values());
 }
 async function isReporterBlocked(blob, channel, caller) {
   const norm = normalizeReporterName(caller);
   if (!norm) return false;
   const list = await getBlockedReporters(blob, channel);
-  return list.includes(norm);
+  return list.some((u) => u.toLowerCase() === norm);
 }
 async function blockReporter(blob, channel, caller) {
-  const norm = normalizeReporterName(caller);
+  const clean2 = cleanReporterDisplayName(caller);
+  const norm = clean2.toLowerCase();
   if (!norm) return {
     added: false,
     list: await getBlockedReporters(blob, channel)
   };
   const current = await getJSONOr(blob, `${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`, []);
-  const currentList = Array.isArray(current) ? current.map(normalizeReporterName).filter(Boolean) : [];
+  const currentList = Array.isArray(current) ? current.filter(Boolean) : [];
   let added = false;
-  if (!currentList.includes(norm)) {
-    currentList.push(norm);
+  if (!currentList.some((u) => u.toLowerCase() === norm)) {
+    currentList.push(clean2);
     await blob.setJSON(`${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`, currentList);
     added = true;
   }
@@ -17864,8 +17875,8 @@ async function unblockReporter(blob, channel, caller) {
     list: await getBlockedReporters(blob, channel)
   };
   const current = await getJSONOr(blob, `${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`, []);
-  const currentList = Array.isArray(current) ? current.map(normalizeReporterName).filter(Boolean) : [];
-  const nextList = currentList.filter((u) => u !== norm);
+  const currentList = Array.isArray(current) ? current.filter(Boolean) : [];
+  const nextList = currentList.filter((u) => u.toLowerCase() !== norm);
   const removed = nextList.length !== currentList.length;
   if (removed) {
     if (nextList.length === 0) {
