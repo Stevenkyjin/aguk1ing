@@ -65,6 +65,7 @@ import {
   moderationEnabled,
   readChatState,
   reportAlertEnabled,
+  REPORTS_KEY,
   timeoutSeconds,
   vodCommentEnabled,
   YT_CHAT_STATE_KEY,
@@ -1388,6 +1389,10 @@ export async function refreshStreamState(
     state.sentHours = [];
     delete state.endNotified;
     delete state.endedAt;
+    // 새 방송 시작 시 시청자 신고 누적 집계 및 자동채금 이력 초기화
+    try {
+      await blob.setJSON(REPORTS_KEY, { videoId: live.videoId, targets: {} });
+    } catch { /* 무시 */ }
   }
   delete state.offSince; // 다시 잡혔다 (잠깐 안 잡힌 것은 종료가 아님)
   state.startedAt = live.startedAt;

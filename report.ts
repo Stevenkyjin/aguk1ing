@@ -414,7 +414,7 @@ export async function handleReport(
     if (!(await passCooldown(blob, `report_usage_${channel}`, USAGE_COOLDOWN_MS))) {
       return "";
     }
-    return "🙅 신고 대상 닉네임 앞에 @를 붙여주세요. (예: !신고 @닉네임 사유)";
+    return "🙅 신고 대상 닉네임 앞에 @를 붙여주세요.";
   }
 
   // 2-1. 보호 대상(화이트리스트) 및 자기 자신 신고 방지

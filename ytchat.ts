@@ -348,6 +348,17 @@ export async function readReports(blob: Pick<BlobStore, "getJSON" | "setJSON">):
   const ignore = reportIgnore();
   let changed = false;
 
+  // 0. 새로운 방송(videoId 변경) 감지 시 자동 초기화
+  const st = await getJSONOr<{ videoId?: string } | null>(blob, "stream_reminder_state", null);
+  if (st?.videoId && rs.videoId && rs.videoId !== st.videoId) {
+    rs.videoId = st.videoId;
+    rs.targets = {};
+    changed = true;
+  } else if (st?.videoId && !rs.videoId) {
+    rs.videoId = st.videoId;
+    changed = true;
+  }
+
   // 1. 오염된 타겟 키 자동 정제 (사유나 공백이 붙은 타겟명을 정상 분리하여 병합)
   for (const k of Object.keys(rs.targets)) {
     const entry = rs.targets[k];

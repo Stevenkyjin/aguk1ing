@@ -271,3 +271,28 @@ Deno.test("readReports: 사유나 공백이 포함된 오염 타겟 키를 정�
   assertEquals(cleaned.targets["수맘_개굴"].reporters["u1"], "신고자1");
   assertEquals(cleaned.targets["수맘_개굴"].reporters["u2"], "신고자2");
 });
+
+Deno.test("readReports: 새로운 방송(videoId 변경) 감지 시 이전 방송의 신고 집계를 자동 초기화한다", async () => {
+  const store = new Map<string, unknown>();
+  const blob = {
+    getJSON: (k: string) => Promise.resolve(store.has(k) ? JSON.parse(JSON.stringify(store.get(k))) : undefined),
+    setJSON: (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); return Promise.resolve(); },
+    delete: (k: string) => { store.delete(k); return Promise.resolve(); },
+  };
+
+  // 1. 이전 방송(vid_old)의 신고 데이터 저장
+  store.set(REPORTS_KEY, {
+    videoId: "vid_old",
+    targets: {
+      "트롤": { target: "트롤", reporters: { "u1": "신고자1" }, alerted: 1, timedOut: true },
+    },
+  });
+
+  // 2. 새 방송(vid_new) 상태 저장
+  store.set("stream_reminder_state", { videoId: "vid_new", live: true });
+
+  // 3. readReports 호출 시 새로운 방송 감지로 초기화
+  const rs = await readReports(blob as never);
+  assertEquals(rs.videoId, "vid_new");
+  assertEquals(Object.keys(rs.targets).length, 0);
+});
