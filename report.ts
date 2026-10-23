@@ -15,7 +15,8 @@
 // 사용법 안내도 채널마다 USAGE_COOLDOWN_MS 동안 한 번만 보낸다.
 // 쿨다운 중 대기 안내도 WAIT_NOTICE_COOLDOWN_MS 동안 한 번만 보낸다.
 
-import { toNfc } from "./shared.ts";
+import { extractReportTarget, toNfc } from "./shared.ts";
+export { extractReportTarget };
 import { type BlobStore, getJSONOr, withBlobGuard } from "./core.ts";
 import { channelTag, notifyTelegram } from "./notify.ts";
 import { readReports, reportIgnore, REPORTS_KEY } from "./ytchat.ts";
@@ -46,11 +47,20 @@ export function normalizeReporterName(name: string): string {
   return cleanReporterDisplayName(name).toLowerCase();
 }
 
+export function getEnvProtectedTargets(): string[] {
+  const raw = ((typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_IGNORE") : "") || "").trim();
+  if (!raw) return [];
+  return raw
+    .split(",")
+    .map(cleanReporterDisplayName)
+    .filter(Boolean);
+}
+
 export async function getProtectedTargets(
   blob: BlobStore,
   channel: string,
 ): Promise<string[]> {
-  const envProtected = reportIgnore();
+  const envProtected = getEnvProtectedTargets();
   const dbProtected = await getJSONOr<string[]>(
     blob,
     `${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`,
@@ -96,7 +106,13 @@ export async function protectTarget(
   );
   const currentList = Array.isArray(current) ? current.filter(Boolean) : [];
   let added = false;
-  if (!currentList.some((u) => u.toLowerCase() === norm)) {
+  const idx = currentList.findIndex((u) => u.toLowerCase() === norm);
+  if (idx >= 0) {
+    if (currentList[idx] !== clean) {
+      currentList[idx] = clean;
+      await blob.setJSON(`${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`, currentList);
+    }
+  } else {
     currentList.push(clean);
     await blob.setJSON(`${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`, currentList);
     added = true;
@@ -197,7 +213,7 @@ export async function getPoliceData(
     `${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`,
     [],
   );
-  const envProtected = reportIgnore();
+  const envProtected = getEnvProtectedTargets();
   const rs = await readReports(blob);
   const targets = Object.values(rs.targets || {}).map((t) => ({
     target: t.target,
@@ -218,15 +234,6 @@ export async function getPoliceData(
     targets,
     logs,
   };
-}
-
-export function extractReportTarget(content: string): { target: string; reason: string } {
-  const trimmed = toNfc(String(content || "")).replace(/\s+/g, " ").trim();
-  const match = trimmed.match(/^@?([^\s,]+)(?:\s+(.*))?$/);
-  if (!match) return { target: "신고대상", reason: trimmed };
-  const target = match[1].replace(/^@+/, "").trim();
-  const reason = (match[2] ?? "").trim();
-  return { target: target || "신고대상", reason };
 }
 
 type TargetReportRecord = {
@@ -297,7 +304,13 @@ export async function blockReporter(
   );
   const currentList = Array.isArray(current) ? current.filter(Boolean) : [];
   let added = false;
-  if (!currentList.some((u) => u.toLowerCase() === norm)) {
+  const idx = currentList.findIndex((u) => u.toLowerCase() === norm);
+  if (idx >= 0) {
+    if (currentList[idx] !== clean) {
+      currentList[idx] = clean;
+      await blob.setJSON(`${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`, currentList);
+    }
+  } else {
     currentList.push(clean);
     await blob.setJSON(`${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`, currentList);
     added = true;
@@ -455,7 +468,7 @@ export async function handleReport(
       const cName = caller ? toNfc(caller).trim() : "시청자";
       if (cKey !== "anonymous") {
         for (const [rid, rname] of Object.entries(t.reporters)) {
-          if (rid !== cKey && String(rname).trim().replace(/^@+/, "").toLowerCase() === cKey) {
+          if (rid === cKey || String(rname).trim().replace(/^@+/, "").toLowerCase() === cKey) {
             delete t.reporters[rid];
           }
         }

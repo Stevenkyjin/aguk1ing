@@ -368,4 +368,14 @@ Deno.test("피신고자 보호 대상(화이트리스트): 보호 등록 시 신
   const cmdUnprotect = await hook("unprotect", "게스트1", "admin");
   assertMatch(cmdUnprotect?.title || "", /보호 대상 해제 완료/);
   assertEquals(await isTargetProtected(blob, CHANNEL, "게스트1"), false);
+
+  // 5. 대소문자 입력 시 표기명 갱신 및 @ 핸들 접두사 정규화 검증
+  await protectTarget(blob, CHANNEL, "jin_ky_00");
+  assertEquals((await getProtectedTargets(blob, CHANNEL)).includes("jin_ky_00"), true);
+  // 대문자 @JIN_KY_00 으로 재등록 시 대소문자 표기가 최신 입력(JIN_KY_00)으로 갱신됨
+  await protectTarget(blob, CHANNEL, "@JIN_KY_00");
+  const pList = await getProtectedTargets(blob, CHANNEL);
+  assertEquals(pList.includes("JIN_KY_00"), true);
+  assertEquals(await isTargetProtected(blob, CHANNEL, "jin_ky_00"), true);
+  assertEquals(await isTargetProtected(blob, CHANNEL, "@JIN_KY_00"), true);
 });

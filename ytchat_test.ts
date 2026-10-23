@@ -21,6 +21,8 @@ import {
   parseReport,
   tallyReports,
   ingestChatConsumers,
+  readReports,
+  REPORTS_KEY,
 } from "./ytchat.ts";
 
 Deno.test("isLaughMessage: ㅋㅋ·웃음 이모지·lol 을 웃음으로 본다", () => {
@@ -142,9 +144,11 @@ Deno.test("moderationHits: 링크·금지어·도배 감지 (읽기 전용)", ()
   assert(hits.some((h) => h.reason.includes("도배")));
 });
 
-Deno.test("parseReport: !신고 대상 에서 대상 추출", () => {
+Deno.test("parseReport: !신고 대상 [사유] 에서 대상 추출", () => {
   assertEquals(parseReport("!신고 악성유저"), "악성유저");
   assertEquals(parseReport("!report BadGuy"), "BadGuy");
+  assertEquals(parseReport("!신고 수맘_개굴 수맘"), "수맘_개굴");
+  assertEquals(parseReport("!신고 @수맘_개굴 도배 및 욕설"), "수맘_개굴");
   assertEquals(parseReport("!신고"), null); // 대상 없음
   assertEquals(parseReport("그냥 채팅"), null);
 });
@@ -228,4 +232,37 @@ Deno.test("ingestChatConsumers: 자동채금 켜면 신고 3명 누적 대상이
     Deno.env.delete("YT_AUTO_TIMEOUT");
     Deno.env.delete("YT_REPORT_TIMEOUT_AT");
   }
+});
+
+Deno.test("readReports: 사유나 공백이 포함된 오염 타겟 키를 정상 대상 키로 자동 정제하고 병합한다", async () => {
+  const store = new Map<string, unknown>();
+  const blob = {
+    getJSON: (k: string) => Promise.resolve(store.has(k) ? JSON.parse(JSON.stringify(store.get(k))) : undefined),
+    setJSON: (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); return Promise.resolve(); },
+    delete: (k: string) => { store.delete(k); return Promise.resolve(); },
+  };
+
+  // 기존 DB에 사유가 붙은 오염 타겟("수맘_개굴 수맘")과 정상 타겟("수맘_개굴")이 공존하는 상황 재현
+  store.set(REPORTS_KEY, {
+    targets: {
+      "수맘_개굴": {
+        target: "수맘_개굴",
+        reporters: { "u1": "신고자1" },
+        alerted: 1,
+      },
+      "수맘_개굴 수맘": {
+        target: "수맘_개굴 수맘",
+        reporters: { "u2": "신고자2" },
+        alerted: 1,
+      },
+    },
+  });
+
+  const cleaned = await readReports(blob as never);
+  // 오염된 키("수맘_개굴 수맘")는 삭제되고 "수맘_개굴"로 병합되어야 함
+  assertEquals(Object.keys(cleaned.targets), ["수맘_개굴"]);
+  assertEquals(cleaned.targets["수맘_개굴"].target, "수맘_개굴");
+  assertEquals(Object.keys(cleaned.targets["수맘_개굴"].reporters).length, 2);
+  assertEquals(cleaned.targets["수맘_개굴"].reporters["u1"], "신고자1");
+  assertEquals(cleaned.targets["수맘_개굴"].reporters["u2"], "신고자2");
 });

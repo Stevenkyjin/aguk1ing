@@ -1930,7 +1930,7 @@ function renderPoliceBlacklist() {
     return;
   }
   container.innerHTML = policeBlockedData.map(u => {
-    const isEnv = policeEnvBlockedData.includes(u.toLowerCase());
+    const isEnv = policeEnvBlockedData.some(x => String(x).toLowerCase() === String(u).toLowerCase());
     if (isEnv) {
       return '<span class="police-chip env">🛡️ ' + escapePoliceHtml(u) + ' <small style="font-size:11px;opacity:0.8;">(기본)</small></span>';
     }
@@ -1955,7 +1955,7 @@ function renderPoliceProtected() {
     return;
   }
   container.innerHTML = policeProtectedData.map(u => {
-    const isEnv = policeEnvProtectedData.includes(u.toLowerCase());
+    const isEnv = policeEnvProtectedData.some(x => String(x).toLowerCase() === String(u).toLowerCase());
     if (isEnv) {
       return '<span class="police-chip env">🛡️ ' + escapePoliceHtml(u) + ' <small style="font-size:11px;opacity:0.8;">(기본)</small></span>';
     }

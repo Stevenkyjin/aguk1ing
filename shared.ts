@@ -112,3 +112,12 @@ function originOf(raw: string | undefined, fallback: string): string {
     return fallback;
   }
 }
+
+export function extractReportTarget(content: string): { target: string; reason: string } {
+  const trimmed = toNfc(String(content || "")).replace(/\s+/g, " ").trim();
+  const match = trimmed.match(/^@?([^\s,]+)(?:\s+(.*))?$/);
+  if (!match) return { target: "신고대상", reason: trimmed };
+  const target = match[1].replace(/^@+/, "").trim();
+  const reason = (match[2] ?? "").trim();
+  return { target: target || "신고대상", reason };
+}

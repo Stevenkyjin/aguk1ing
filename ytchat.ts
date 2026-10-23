@@ -12,6 +12,7 @@
 // 쓰기(명령 답장·모더레이션)는 이 파일에 없다. (#5·#6 에서 확장) 지금은 전부 읽기 전용이다.
 
 import { type BlobStore, getJSONOr } from "./core.ts";
+import { extractReportTarget } from "./shared.ts";
 
 export const YT_CHAT_STATE_KEY = "ytchat_state";
 export const BUCKET_MS = 30_000; // 30초 버킷
@@ -218,7 +219,10 @@ export function reportBlockedList(): string[] {
 // ② 보호 대상: 신고해도 무시할 이름 목록(소문자). 스트리머·매니저·봇 등. 쉼표로 구분. (YT_REPORT_IGNORE)
 export function reportIgnore(): string[] {
   const raw = (typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_IGNORE") : "") ?? "";
-  return raw.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+  return raw
+    .split(",")
+    .map((s) => s.trim().replace(/^@+/, "").toLowerCase())
+    .filter(Boolean);
 }
 
 // ③ 한 신고자가 한 방송에서 신고할 수 있는 서로 다른 대상 수 상한. 기본 5. (YT_REPORT_MAX_PER_USER)
@@ -242,13 +246,13 @@ export function timeoutSeconds(): number {
   return Number.isFinite(v) && v >= 1 ? Math.min(Math.floor(v), 86400) : 300;
 }
 
-// "!신고 대상" 또는 "!report 대상" 에서 대상을 뽑는다. 없으면 null.
+// "!신고 대상 [사유]" 또는 "!report 대상 [사유]" 에서 대상을 뽑는다. 없으면 null.
 // ④ 형식 검증: 너무 짧거나(1글자) 링크·또 다른 명령 모양이면 무시한다. (장난·도배 차단)
 export function parseReport(text: string): string | null {
   const m = (text || "").trim().match(/^!(?:신고|report)\s+(.+)/i);
   if (!m) return null;
-  const target = m[1].trim().replace(/\s+/g, " ").slice(0, 60);
-  if (target.length < 2) return null; // 한 글자·빈 값
+  const { target } = extractReportTarget(m[1]);
+  if (!target || target === "신고대상" || target.length < 2) return null;
   if (/^!/.test(target)) return null; // "!신고 !스택" 같은 또 다른 명령
   if (/https?:\/\/|www\.|[\w-]+\.(?:com|net|kr|gg|io|xyz|link|tv|me)\b/i.test(target)) return null; // 링크/홍보
   return target;
@@ -341,8 +345,45 @@ export async function readReports(blob: Pick<BlobStore, "getJSON" | "setJSON">):
   const rs = (await getJSONOr<ReportsState | null>(blob, REPORTS_KEY, null)) ?? { targets: {} };
   if (!rs.targets) rs.targets = {};
   const ignore = reportIgnore();
+  let changed = false;
+
+  // 1. 오염된 타겟 키 자동 정제 (사유나 공백이 붙은 타겟명을 정상 분리하여 병합)
+  for (const k of Object.keys(rs.targets)) {
+    const entry = rs.targets[k];
+    if (!entry) {
+      delete rs.targets[k];
+      changed = true;
+      continue;
+    }
+    const rawTarget = entry.target || k;
+    const { target: cleanTarget, reason } = extractReportTarget(rawTarget);
+    const cleanKey = (cleanTarget || "").trim().toLowerCase();
+
+    if ((reason || k !== cleanKey) && cleanTarget && cleanTarget !== "신고대상") {
+      if (cleanKey !== k) {
+        if (!rs.targets[cleanKey]) {
+          rs.targets[cleanKey] = {
+            target: cleanTarget,
+            reporters: { ...entry.reporters },
+            alerted: entry.alerted || 0,
+            timedOut: entry.timedOut,
+          };
+        } else {
+          Object.assign(rs.targets[cleanKey].reporters, entry.reporters);
+          rs.targets[cleanKey].alerted = Math.max(
+            rs.targets[cleanKey].alerted || 0,
+            entry.alerted || 0,
+          );
+          if (entry.timedOut) rs.targets[cleanKey].timedOut = true;
+        }
+        delete rs.targets[k];
+        changed = true;
+      }
+    }
+  }
+
+  // 2. 보호 대상 정리
   if (ignore.length > 0) {
-    let changed = false;
     for (const k of Object.keys(rs.targets)) {
       const norm = (rs.targets[k]?.target || k).trim().replace(/^@+/, "").toLowerCase();
       if (ignore.includes(k) || ignore.includes(norm)) {
@@ -350,9 +391,9 @@ export async function readReports(blob: Pick<BlobStore, "getJSON" | "setJSON">):
         changed = true;
       }
     }
-    if (changed && "setJSON" in blob) {
-      await (blob as BlobStore).setJSON(REPORTS_KEY, rs);
-    }
+  }
+  if (changed && "setJSON" in blob) {
+    await (blob as BlobStore).setJSON(REPORTS_KEY, rs);
   }
   return rs;
 }
