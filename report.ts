@@ -18,7 +18,7 @@
 import { toNfc } from "./shared.ts";
 import { type BlobStore, getJSONOr, withBlobGuard } from "./core.ts";
 import { channelTag, notifyTelegram } from "./notify.ts";
-import { readReports, REPORTS_KEY } from "./ytchat.ts";
+import { readReports, reportIgnore, REPORTS_KEY } from "./ytchat.ts";
 
 export const FEATURE_REPORT_DISABLED_PREFIX = "feature_report_disabled_";
 export const FEATURE_REPORT_BLOCKED_PREFIX = "feature_report_blocked_";
@@ -48,11 +48,13 @@ export function normalizeReporterName(name: string): string {
 }
 
 export function getEnvBlockedReporters(): string[] {
-  const raw = ((typeof Deno !== "undefined"
+  const rawBlocked = ((typeof Deno !== "undefined"
     ? (Deno.env.get("REPORT_BLOCKED_USERS") || Deno.env.get("YT_REPORT_BLOCKED_USERS"))
     : "") || "").trim();
-  if (!raw) return [];
-  return raw
+  const rawIgnore = (typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_IGNORE") : "") || "";
+  const combined = `${rawBlocked},${rawIgnore}`.trim();
+  if (!combined) return [];
+  return combined
     .split(",")
     .map(normalizeReporterName)
     .filter(Boolean);
@@ -201,6 +203,16 @@ export async function handleReport(
       return "";
     }
     return "사용법 : !신고 [대상] [사유] (예: !신고 홍길동 도배 및 욕설)";
+  }
+
+  // 2-1. 보호 대상(스트리머/매니저 등) 및 자기 자신 신고 방지
+  const { target } = extractReportTarget(content);
+  const ignoreList = reportIgnore();
+  if (ignoreList.includes(target.toLowerCase())) {
+    return "🙅 보호 대상(스트리머/매니저 등)은 신고할 수 없습니다.";
+  }
+  if (caller && target.toLowerCase() === caller.trim().replace(/^@+/, "").toLowerCase()) {
+    return "🙅 자기 자신은 신고할 수 없습니다.";
   }
 
   const callerKey = caller ? toNfc(caller).trim().slice(0, 50) : "anonymous";

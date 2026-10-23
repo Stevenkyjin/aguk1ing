@@ -315,7 +315,9 @@ export function formatReportAlert(alert: ReportAlert): string[] {
 }
 
 export function formatReportList(state: ReportsState): string[] {
+  const ignore = reportIgnore();
   const rows = Object.values(state.targets ?? {})
+    .filter((t) => !ignore.includes(t.target.trim().replace(/^@+/, "").toLowerCase()))
     .map((t) => ({ target: t.target, count: Object.keys(t.reporters).length }))
     .filter((r) => r.count > 0)
     .sort((a, b) => b.count - a.count)
@@ -324,8 +326,24 @@ export function formatReportList(state: ReportsState): string[] {
   return ["이번 방송 신고 접수", ...rows.map((r, i) => `${i + 1}. ${r.target} — ${r.count}명`)];
 }
 
-export async function readReports(blob: Pick<BlobStore, "getJSON">): Promise<ReportsState> {
-  return (await getJSONOr<ReportsState | null>(blob, REPORTS_KEY, null)) ?? { targets: {} };
+export async function readReports(blob: Pick<BlobStore, "getJSON" | "setJSON">): Promise<ReportsState> {
+  const rs = (await getJSONOr<ReportsState | null>(blob, REPORTS_KEY, null)) ?? { targets: {} };
+  if (!rs.targets) rs.targets = {};
+  const ignore = reportIgnore();
+  if (ignore.length > 0) {
+    let changed = false;
+    for (const k of Object.keys(rs.targets)) {
+      const norm = (rs.targets[k]?.target || k).trim().replace(/^@+/, "").toLowerCase();
+      if (ignore.includes(k) || ignore.includes(norm)) {
+        delete rs.targets[k];
+        changed = true;
+      }
+    }
+    if (changed && "setJSON" in blob) {
+      await (blob as BlobStore).setJSON(REPORTS_KEY, rs);
+    }
+  }
+  return rs;
 }
 
 // 시청자 신고 누적 기록 초기화 (대상 지정 시 해당 대상만, 생략 시 방송 전체 초기화)
