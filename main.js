@@ -18754,10 +18754,7 @@ function telegramCommands(blob, url) {
       case "police":
       case "policeon":
       case "policeoff":
-      case "singo":
-      case "singon":
-      case "singoff":
-        return await featureToggleReply(blob, "report", name === "police" || name === "singo" ? args : name.endsWith("on") ? "on " + args : "off " + args, who);
+        return await featureToggleReply(blob, "report", name === "police" ? args : name === "policeon" ? "on " + args : "off " + args, who);
       case "report": {
         const lowerArgs = args.trim().toLowerCase();
         if (lowerArgs.startsWith("on") || lowerArgs.startsWith("off") || lowerArgs.startsWith("\uC628") || lowerArgs.startsWith("\uC624\uD504") || lowerArgs.startsWith("status") || lowerArgs.startsWith("\uC0C1\uD0DC")) {
