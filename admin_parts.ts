@@ -2019,25 +2019,25 @@ function renderPoliceLogs() {
   }
 
   let html = '<table class="police-table"><thead><tr>' +
-    '<th>시각(KST)</th>' +
-    '<th>신고자</th>' +
-    '<th>신고대상</th>' +
+    '<th style="width:85px;">시각(KST)</th>' +
+    '<th style="width:120px;">신고자</th>' +
+    '<th style="width:140px;">신고대상</th>' +
     '<th>신고사유</th>' +
-    '<th>누적</th>' +
-    '<th>조치</th>' +
+    '<th style="width:60px;text-align:center;">누적</th>' +
+    '<th style="width:165px;">조치</th>' +
     '</tr></thead><tbody>';
 
   html += filtered.map(it => {
     return '<tr>' +
       '<td style="white-space:nowrap;color:var(--c-text-3);font-size:12px;">' + escapePoliceHtml(it.atKst || "") + '</td>' +
-      '<td><b>' + escapePoliceHtml(it.caller || "시청자") + '</b></td>' +
-      '<td><span class="badge" style="color:var(--c-danger);border-color:var(--c-danger);margin:0;">' + escapePoliceHtml(it.target || "") + '</span></td>' +
-      '<td style="max-width:220px;word-break:break-all;">' + escapePoliceHtml(it.reason || "") + '</td>' +
-      '<td><b class="num">' + (it.count || 1) + '회</b></td>' +
-      '<td><div class="police-act-btns">' +
+      '<td style="white-space:nowrap;"><b>' + escapePoliceHtml(it.caller || "시청자") + '</b></td>' +
+      '<td style="white-space:nowrap;"><span class="police-target-badge">' + escapePoliceHtml(it.target || "") + '</span></td>' +
+      '<td style="white-space:nowrap;max-width:380px;overflow:hidden;text-overflow:ellipsis;" title="' + escapePoliceHtml(it.reason || "") + '">' + escapePoliceHtml(it.reason || "") + '</td>' +
+      '<td style="white-space:nowrap;text-align:center;"><b class="num">' + (it.count || 1) + '회</b></td>' +
+      '<td style="white-space:nowrap;"><div class="police-act-btns">' +
         '<button class="btn btn-sm btn-quiet" type="button" data-act-block="' + escapePoliceHtml(it.caller || "") + '" title="신고자 차단">차단</button>' +
         '<button class="btn btn-sm btn-quiet" type="button" data-act-del-target="' + escapePoliceHtml(it.target || "") + '" title="대상 기록 초기화">대상초기화</button>' +
-        '<button class="btn btn-sm btn-quiet" type="button" data-act-del-log="' + escapePoliceHtml(it.id || "") + '" title="로그 항목 삭제">삭제</button>' +
+        '<button class="btn btn-sm btn-quiet btn-del-log" type="button" data-act-del-log="' + escapePoliceHtml(it.id || "") + '" title="로그 항목 삭제">삭제</button>' +
       '</div></td>' +
       '</tr>';
   }).join("");
