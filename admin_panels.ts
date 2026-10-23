@@ -195,7 +195,7 @@ export const ADMIN_SIDE_HTML = `<aside class="side" id="adminSide">
   </section>
 
   <section class="card" data-tab="police">
-    <div class="card-title">피신고자 보호 대상 (화이트리스트) <span class="card-hint">신고 접수 불가 대상</span></div>
+    <div class="card-title">피신고자 보호 대상(화이트리스트) <span class="card-hint">신고 접수 불가 대상</span></div>
     <div style="display:flex;gap:8px;align-items:center;margin-top:4px;">
       <input class="field" type="text" id="policeProtectInput" maxlength="100" autocomplete="off" style="flex:1;min-width:0" placeholder="보호할 닉네임 (스트리머, 매니저, 게스트 등)">
       <button class="btn btn-sm btn-primary" id="policeProtectAddBtn" type="button">${icon("shield")} 보호 추가</button>
