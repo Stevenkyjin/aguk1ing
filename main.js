@@ -17267,6 +17267,21 @@ init_core();
 init_notify();
 var FEATURE_REPORT_DISABLED_PREFIX = "feature_report_disabled_";
 var FEATURE_REPORT_BLOCKED_PREFIX = "feature_report_blocked_";
+var FEATURE_REPORT_TARGETS_PREFIX = "feature_report_targets_";
+function extractReportTarget(content) {
+  const trimmed = toNfc(String(content || "")).replace(/\s+/g, " ").trim();
+  const match = trimmed.match(/^@?([^\s,]+)(?:\s+(.*))?$/);
+  if (!match) return {
+    target: "\uC2E0\uACE0\uB300\uC0C1",
+    reason: trimmed
+  };
+  const target = match[1].replace(/^@+/, "").trim();
+  const reason = (match[2] ?? "").trim();
+  return {
+    target: target || "\uC2E0\uACE0\uB300\uC0C1",
+    reason
+  };
+}
 function normalizeReporterName(name) {
   return toNfc(String(name || "")).trim().replace(/^@+/, "").toLowerCase();
 }
@@ -17408,8 +17423,51 @@ async function handleReport(blob, channel, caller, rawContent) {
         at: isoNow
       });
     }
+    const { target } = extractReportTarget(content);
+    const targetNorm = normalizeReporterName(target);
+    const targetsKey = `${FEATURE_REPORT_TARGETS_PREFIX}${channel}`;
+    const targetsMap = await getJSONOr(blob, targetsKey, {});
+    for (const [k, v] of Object.entries(targetsMap)) {
+      if (now - Date.parse(v?.at || "") > 24 * 60 * 60 * 1e3) {
+        delete targetsMap[k];
+      }
+    }
+    const cName = callerKey !== "anonymous" ? callerKey : "\uC2DC\uCCAD\uC790";
+    const existing = targetsMap[targetNorm];
+    let cumulativeReporters;
+    let cumulativeCount;
+    if (!existing) {
+      cumulativeReporters = [
+        cName
+      ];
+      cumulativeCount = 1;
+      targetsMap[targetNorm] = {
+        target,
+        reporters: [
+          cName
+        ],
+        count: 1,
+        at: isoNow
+      };
+    } else {
+      existing.target = target;
+      existing.count = (existing.count || 0) + 1;
+      existing.at = isoNow;
+      if (!Array.isArray(existing.reporters)) existing.reporters = [];
+      if (!existing.reporters.includes(cName)) {
+        existing.reporters.push(cName);
+      }
+      cumulativeReporters = [
+        ...existing.reporters
+      ];
+      cumulativeCount = existing.count;
+    }
+    await blob.setJSON(targetsKey, targetsMap);
     return {
-      send: true
+      send: true,
+      target,
+      reporters: cumulativeReporters,
+      count: cumulativeCount
     };
   });
   if (!decision.send) {
@@ -17420,15 +17478,20 @@ async function handleReport(blob, channel, caller, rawContent) {
     const remainSec = decision.reason === "caller" ? Math.ceil((CALLER_COOLDOWN_MS - decision.since) / 1e3) : Math.ceil((CHANNEL_COOLDOWN_MS - decision.since) / 1e3);
     return `\u{1F645} \uC2E0\uACE0\uB294 \uC7A0\uC2DC \uD6C4\uC5D0 \uB2E4\uC2DC \uC811\uC218\uD560 \uC218 \uC788\uC5B4\uC694. (${remainSec}\uCD08 \uB300\uAE30)`;
   }
+  const targetFact = decision.target || "\uC2E0\uACE0\uB300\uC0C1";
+  const callerFact = caller ? `${caller}` : "\uC2DC\uCCAD\uC790";
+  const reportersText = decision.reporters && decision.reporters.length > 0 ? decision.reporters.join(", ") : callerFact;
+  const count = decision.count || 1;
   await notifyTelegram(blob, "\u{1F46E} \uCC44\uD305 \uC2E0\uACE0 \uC811\uC218", {
     facts: [
-      caller ? `${caller}\uB2D8` : "\uC2DC\uCCAD\uC790",
-      channelTag(channel)
+      callerFact,
+      targetFact
     ],
     lines: [
-      `\uC2E0\uACE0 \uB0B4\uC6A9: ${content}`
+      `\uC2E0\uACE0 \uB0B4\uC6A9: ${content}`,
+      `\uC2E0\uACE0\uC790(\uB204\uC801) : ${reportersText} (\uCD1D ${count}\uD68C)`
     ],
-    hint: "\uD544\uC694\uD558\uBA74 /ban \uB300\uC0C1 \uC73C\uB85C \uC870\uCE58\uD558\uC138\uC694."
+    hint: `\uD544\uC694\uD558\uBA74 /ban ${targetFact} \uC73C\uB85C \uC870\uCE58\uD558\uC138\uC694.`
   }, void 0, {
     level: "warning"
   });
