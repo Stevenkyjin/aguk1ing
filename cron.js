@@ -1039,6 +1039,10 @@ var init_notify = __esm({
         description: "!\uC2E0\uACE0 \uAE30\uB2A5 \uCF1C\uAE30/\uB044\uAE30 (/police on|off)"
       },
       {
+        command: "blacklist",
+        description: "\uC2E0\uACE0 \uBE14\uB799\uB9AC\uC2A4\uD2B8 \uC870\uD68C (/blacklist, /police blacklist)"
+      },
+      {
         command: "briefing",
         description: "\uC624\uC804 9\uC2DC \uC815\uAE30 \uC548\uC2EC \uBE0C\uB9AC\uD551 (/briefing)"
       },

@@ -2622,7 +2622,8 @@ function helpReply() {
         "\u2022 `/maint` : \uD604\uC7AC \uC810\uAC80 \uBAA8\uB4DC \uD655\uC778",
         "\u2022 `/call [on|off]` : !\uD638\uCD9C \uAE30\uB2A5 \uD65C\uC131\uD654 / \uBE44\uD65C\uC131\uD654",
         "\u2022 `/police [on|off]` : !\uC2E0\uACE0 \uAE30\uB2A5 \uD65C\uC131\uD654 / \uBE44\uD65C\uC131\uD654",
-        "\u2022 `/police block [\uC720\uC800]` : \uC545\uC131 \uC2E0\uACE0\uC790 \uCC28\uB2E8 (/police unblock \uC73C\uB85C \uD574\uC81C)",
+        "\u2022 `/black [\uC720\uC800]` : \uC545\uC131 \uC2E0\uACE0\uC790 \uBE14\uB799\uB9AC\uC2A4\uD2B8 \uB4F1\uB85D (/unblack \uC73C\uB85C \uD574\uC81C)",
+        "\u2022 `/blacklist` : \uC2E0\uACE0 \uCC28\uB2E8 \uBE14\uB799\uB9AC\uC2A4\uD2B8 \uBAA9\uB85D \uC870\uD68C",
         "\u2022 `/stackoff` / `/stackon` : \uC2A4\uD0DD \uAE30\uB2A5 \uC77C\uC2DC\uC815\uC9C0 / \uC7AC\uAC1C",
         "\u2022 `/exceloff` / `/excelon` : \uC5D1\uC140 \uAE30\uB2A5 \uC77C\uC2DC\uC815\uC9C0 / \uC7AC\uAC1C",
         "\u2022 `/pause` / `/resume` : \uC804\uCCB4 \uAE30\uB2A5 \uC77C\uC2DC\uC815\uC9C0 / \uC7AC\uAC1C",
@@ -3010,6 +3011,10 @@ var init_notify = __esm({
         description: "!\uC2E0\uACE0 \uAE30\uB2A5 \uCF1C\uAE30/\uB044\uAE30 (/police on|off)"
       },
       {
+        command: "blacklist",
+        description: "\uC2E0\uACE0 \uBE14\uB799\uB9AC\uC2A4\uD2B8 \uC870\uD68C (/blacklist, /police blacklist)"
+      },
+      {
         command: "briefing",
         description: "\uC624\uC804 9\uC2DC \uC815\uAE30 \uC548\uC2EC \uBE0C\uB9AC\uD551 (/briefing)"
       },
@@ -3032,6 +3037,8 @@ var init_notify = __esm({
       \uD638\uCD9C: "call",
       \uD3F4\uB9AC\uC2A4: "police",
       \uC2E0\uACE0: "police",
+      \uBE14\uB799: "blacklist",
+      \uBE14\uB799\uB9AC\uC2A4\uD2B8: "blacklist",
       \uC54C\uB9BC: "alerts",
       \uC9C4\uB2E8: "diag",
       \uCCB4\uD06C: "check",
@@ -18841,6 +18848,10 @@ function telegramCommands(blob, url) {
       case "policeon":
       case "policeoff":
         return await featureToggleReply(blob, "report", name === "police" ? args : name === "policeon" ? "on " + args : "off " + args, who);
+      case "black":
+      case "unblack":
+      case "blacklist":
+        return await featureToggleReply(blob, "report", name === "blacklist" ? "blacklist" : `${name} ${args}`, who);
       case "report": {
         const lowerArgs = args.trim().toLowerCase();
         if (lowerArgs.startsWith("on") || lowerArgs.startsWith("off") || lowerArgs.startsWith("\uC628") || lowerArgs.startsWith("\uC624\uD504") || lowerArgs.startsWith("status") || lowerArgs.startsWith("\uC0C1\uD0DC")) {
@@ -19240,28 +19251,29 @@ async function featureToggleReply(blob, feature, args, who) {
   const isCall = feature === "call";
   const featureLabel = isCall ? "!\uD638\uCD9C" : "!\uC2E0\uACE0";
   if (!isCall) {
-    if (first === "block" || first === "\uCC28\uB2E8") {
+    if (first === "black" || first === "block" || first === "\uCC28\uB2E8") {
       const targetUser = parts.slice(1).join(" ").trim();
       const ch2 = PRIMARY_CHANNEL;
       if (!targetUser) {
         return {
-          title: "\uC2E0\uACE0 \uCC28\uB2E8 \uC0AC\uC6A9\uBC95",
+          title: "\uC2E0\uACE0 \uBE14\uB799\uB9AC\uC2A4\uD2B8 \uC0AC\uC6A9\uBC95",
           body: {
             facts: [
               actorFact("telegram", who)
             ],
             lines: [
-              "\uCC28\uB2E8\uD560 \uC2E0\uACE0\uC790\uC758 \uB2C9\uB124\uC784\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694.",
-              "\u2022 \uC0AC\uC6A9\uBC95: `/police block [\uB2C9\uB124\uC784]` (\uC608: `/police block \uC218\uBCA0so`)"
+              "\uBE14\uB799\uB9AC\uC2A4\uD2B8\uC5D0 \uB4F1\uB85D\uD560 \uC2E0\uACE0\uC790\uC758 \uB2C9\uB124\uC784\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694.",
+              "\u2022 \uC0AC\uC6A9\uBC95: `/police black [\uB2C9\uB124\uC784]` (\uB610\uB294 `/black [\uB2C9\uB124\uC784]`)",
+              "\uC608\uC2DC: `/police black \uC218\uBCA0so`"
             ],
-            hint: "\uD574\uC81C\uB294 /police unblock [\uB2C9\uB124\uC784]"
+            hint: "\uD574\uC81C\uB294 /police unblack [\uB2C9\uB124\uC784] \uB610\uB294 /unblack [\uB2C9\uB124\uC784]"
           }
         };
       }
       const { list } = await blockReporter(blob, ch2, targetUser);
       return {
         level: "warning",
-        title: "\u{1F6AB} \uC2E0\uACE0 \uCC28\uB2E8 \uB4F1\uB85D \uC644\uB8CC",
+        title: "\u{1F6AB} \uC2E0\uACE0 \uBE14\uB799\uB9AC\uC2A4\uD2B8 \uB4F1\uB85D \uC644\uB8CC",
         suffix: channelTag(ch2),
         body: {
           facts: [
@@ -19270,34 +19282,34 @@ async function featureToggleReply(blob, feature, args, who) {
           lines: [
             `\u2022 \uB300\uC0C1 \uC720\uC800: **${targetUser}**`,
             `\uD574\uB2F9 \uC0AC\uC6A9\uC790\uC758 !\uC2E0\uACE0 \uBA85\uB839\uC5B4\uB294 \uB354 \uC774\uC0C1 \uC811\uC218\uB418\uC9C0 \uC54A\uC73C\uBA70 \uC54C\uB9BC\uB3C4 \uBC1C\uC1A1\uB418\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`,
-            `\u2022 \uD604\uC7AC \uCC28\uB2E8 \uCD1D\uC6D0: ${list.length}\uBA85`
+            `\u2022 \uD604\uC7AC \uBE14\uB799\uB9AC\uC2A4\uD2B8 \uCD1D\uC6D0: ${list.length}\uBA85`
           ],
-          hint: `\uCC28\uB2E8\uC744 \uD574\uC81C\uD558\uB824\uBA74 /police unblock ${targetUser}`
+          hint: `\uD574\uC81C\uD558\uB824\uBA74 /police unblack ${targetUser}`
         }
       };
     }
-    if (first === "unblock" || first === "\uD574\uC81C") {
+    if (first === "unblack" || first === "unblock" || first === "\uD574\uC81C") {
       const targetUser = parts.slice(1).join(" ").trim();
       const ch2 = PRIMARY_CHANNEL;
       if (!targetUser) {
         return {
-          title: "\uC2E0\uACE0 \uCC28\uB2E8 \uD574\uC81C \uC0AC\uC6A9\uBC95",
+          title: "\uC2E0\uACE0 \uBE14\uB799\uB9AC\uC2A4\uD2B8 \uD574\uC81C \uC0AC\uC6A9\uBC95",
           body: {
             facts: [
               actorFact("telegram", who)
             ],
             lines: [
-              "\uCC28\uB2E8 \uD574\uC81C\uD560 \uC2E0\uACE0\uC790\uC758 \uB2C9\uB124\uC784\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694.",
-              "\u2022 \uC0AC\uC6A9\uBC95: `/police unblock [\uB2C9\uB124\uC784]`"
+              "\uBE14\uB799\uB9AC\uC2A4\uD2B8\uC5D0\uC11C \uD574\uC81C\uD560 \uC2E0\uACE0\uC790\uC758 \uB2C9\uB124\uC784\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694.",
+              "\u2022 \uC0AC\uC6A9\uBC95: `/police unblack [\uB2C9\uB124\uC784]` (\uB610\uB294 `/unblack [\uB2C9\uB124\uC784]`)"
             ],
-            hint: "\uCC28\uB2E8 \uBAA9\uB85D\uC740 /police blocklist"
+            hint: "\uBAA9\uB85D\uC740 /police blacklist \uB610\uB294 /blacklist"
           }
         };
       }
       const { removed, list } = await unblockReporter(blob, ch2, targetUser);
       return {
         level: "resolved",
-        title: removed ? "\u2705 \uC2E0\uACE0 \uCC28\uB2E8 \uD574\uC81C \uC644\uB8CC" : "\u2139\uFE0F \uCC28\uB2E8 \uBAA9\uB85D\uC5D0 \uC5C6\uB294 \uC0AC\uC6A9\uC790",
+        title: removed ? "\u2705 \uC2E0\uACE0 \uBE14\uB799\uB9AC\uC2A4\uD2B8 \uD574\uC81C \uC644\uB8CC" : "\u2139\uFE0F \uBE14\uB799\uB9AC\uC2A4\uD2B8\uC5D0 \uC5C6\uB294 \uC0AC\uC6A9\uC790",
         suffix: channelTag(ch2),
         body: {
           facts: [
@@ -19305,18 +19317,18 @@ async function featureToggleReply(blob, feature, args, who) {
           ],
           lines: [
             `\u2022 \uB300\uC0C1 \uC720\uC800: **${targetUser}**`,
-            removed ? `\uD574\uB2F9 \uC0AC\uC6A9\uC790\uC758 !\uC2E0\uACE0 \uAE30\uB2A5 \uC81C\uD55C\uC774 \uD574\uC81C\uB418\uC5C8\uC2B5\uB2C8\uB2E4.` : `\uD574\uB2F9 \uC0AC\uC6A9\uC790\uB294 \uCC28\uB2E8 \uBAA9\uB85D\uC5D0 \uB4F1\uB85D\uB418\uC5B4 \uC788\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`,
-            `\u2022 \uD604\uC7AC \uCC28\uB2E8 \uCD1D\uC6D0: ${list.length}\uBA85`
+            removed ? `\uD574\uB2F9 \uC0AC\uC6A9\uC790\uC758 !\uC2E0\uACE0 \uAE30\uB2A5 \uC81C\uD55C\uC774 \uD574\uC81C\uB418\uC5C8\uC2B5\uB2C8\uB2E4.` : `\uD574\uB2F9 \uC0AC\uC6A9\uC790\uB294 \uBE14\uB799\uB9AC\uC2A4\uD2B8\uC5D0 \uB4F1\uB85D\uB418\uC5B4 \uC788\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`,
+            `\u2022 \uD604\uC7AC \uBE14\uB799\uB9AC\uC2A4\uD2B8 \uCD1D\uC6D0: ${list.length}\uBA85`
           ],
-          hint: "\uBAA9\uB85D\uC744 \uBCF4\uB824\uBA74 /police blocklist"
+          hint: "\uBAA9\uB85D\uC744 \uBCF4\uB824\uBA74 /police blacklist"
         }
       };
     }
-    if (first === "blocklist" || first === "\uCC28\uB2E8\uBAA9\uB85D" || first === "list" || first === "\uBAA9\uB85D") {
+    if (first === "blacklist" || first === "blocklist" || first === "\uCC28\uB2E8\uBAA9\uB85D" || first === "list" || first === "\uBAA9\uB85D") {
       const ch2 = PRIMARY_CHANNEL;
       const list = await getBlockedReporters(blob, ch2);
       return {
-        title: "\u{1F6AB} \uC2E0\uACE0 \uCC28\uB2E8 \uC720\uC800 \uBAA9\uB85D",
+        title: "\u{1F6AB} \uC2E0\uACE0 \uBE14\uB799\uB9AC\uC2A4\uD2B8 \uBAA9\uB85D",
         suffix: channelTag(ch2),
         body: {
           facts: [
@@ -19324,9 +19336,9 @@ async function featureToggleReply(blob, feature, args, who) {
             `\uCD1D ${list.length}\uBA85`
           ],
           lines: list.length > 0 ? list.map((u, i) => `${i + 1}. **${u}**`) : [
-            "\uD604\uC7AC \uCC28\uB2E8\uB41C \uC2E0\uACE0\uC790\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4."
+            "\uD604\uC7AC \uB4F1\uB85D\uB41C \uBE14\uB799\uB9AC\uC2A4\uD2B8\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4."
           ],
-          hint: "\uCD94\uAC00: /police block [\uB2C9\uB124\uC784] | \uD574\uC81C: /police unblock [\uB2C9\uB124\uC784]"
+          hint: "\uCD94\uAC00: /police black [\uB2C9\uB124\uC784] | \uD574\uC81C: /police unblack [\uB2C9\uB124\uC784]"
         }
       };
     }
@@ -19346,7 +19358,7 @@ async function featureToggleReply(blob, feature, args, who) {
   if (action === "status") {
     const enabled = isCall ? await isCallEnabled(blob, ch) : await isReportEnabled(blob, ch);
     const blockedList = !isCall ? await getBlockedReporters(blob, ch) : [];
-    const blockedSummary = blockedList.length > 0 ? `\u2022 \u{1F6AB} \uCC28\uB2E8\uB41C \uC2E0\uACE0\uC790 (${blockedList.length}\uBA85): ${blockedList.slice(0, 5).join(", ")}${blockedList.length > 5 ? ` \uC678 ${blockedList.length - 5}\uBA85` : ""}` : isCall ? null : "\u2022 \u{1F6AB} \uCC28\uB2E8\uB41C \uC2E0\uACE0\uC790: \uC5C6\uC74C";
+    const blockedSummary = blockedList.length > 0 ? `\u2022 \u{1F6AB} \uBE14\uB799\uB9AC\uC2A4\uD2B8 (${blockedList.length}\uBA85): ${blockedList.slice(0, 5).join(", ")}${blockedList.length > 5 ? ` \uC678 ${blockedList.length - 5}\uBA85` : ""}` : isCall ? null : "\u2022 \u{1F6AB} \uBE14\uB799\uB9AC\uC2A4\uD2B8: \uC5C6\uC74C";
     return {
       title: `${featureLabel} \uAE30\uB2A5 \uC0C1\uD0DC`,
       suffix: channelTag(ch),
@@ -19361,7 +19373,7 @@ async function featureToggleReply(blob, feature, args, who) {
             blockedSummary
           ] : []
         ],
-        hint: isCall ? `\uC0C1\uD0DC\uB97C \uBCC0\uACBD\uD558\uB824\uBA74 /call on \uB610\uB294 /call off` : `\uC0C1\uD0DC \uBCC0\uACBD: /police on|off, \uC545\uC131 \uC2E0\uACE0\uC790 \uCC28\uB2E8: /police block [\uB2C9\uB124\uC784]`
+        hint: isCall ? `\uC0C1\uD0DC\uB97C \uBCC0\uACBD\uD558\uB824\uBA74 /call on \uB610\uB294 /call off` : `\uC0C1\uD0DC \uBCC0\uACBD: /police on|off, \uC720\uC800 \uCC28\uB2E8: /black [\uB2C9\uB124\uC784] (\uBAA9\uB85D: /blacklist)`
       }
     };
   }
