@@ -1061,6 +1061,7 @@ const BACKUP_KEYS = new Set([
   "monitor_tokens", // 방송 화면 짧은 주소
   "telegram_settings", // 텔레그램 알림 받는 사람
   "telegram_events", // 텔레그램 알려 주는 알림 종류 (방송·관리 변경) 켜짐/꺼짐
+  "ytchat_reports", // 시청자 신고 누적 집계 (/reports)
 ]);
 // 참고: ops_runs(하루 실행 수)·telegram_alerts(알린 문제)는 그날그날의 상태라 백업하지 않는다.
 // 이 프로젝트가 쓰는 blob 키 (앞부분이 같은 것). 채널 이름이 뒤에 붙는다.

@@ -18,6 +18,7 @@
 import { toNfc } from "./shared.ts";
 import { type BlobStore, getJSONOr, withBlobGuard } from "./core.ts";
 import { channelTag, notifyTelegram } from "./notify.ts";
+import { readReports, REPORTS_KEY } from "./ytchat.ts";
 
 export const FEATURE_REPORT_DISABLED_PREFIX = "feature_report_disabled_";
 export const FEATURE_REPORT_BLOCKED_PREFIX = "feature_report_blocked_";
@@ -238,46 +239,26 @@ export async function handleReport(
         await blob.setJSON(callerCooldownKey, { at: isoNow });
       }
 
-      // 대상별 누적 신고 집계 기록
+      // 대상별 누적 신고 집계 기록 (/reports 와 동일한 ytchat_reports 단일 저장소 연동)
       const { target } = extractReportTarget(content);
-      const targetNorm = normalizeReporterName(target);
-      const targetsKey = `${FEATURE_REPORT_TARGETS_PREFIX}${channel}`;
-      const targetsMap = await getJSONOr<Record<string, TargetReportRecord>>(blob, targetsKey, {});
+      const targetKey = target.toLowerCase();
+      const rs = await readReports(blob);
+      if (!rs.targets) rs.targets = {};
 
-      // 24시간 지난 오래된 대상 기록 정리
-      for (const [k, v] of Object.entries(targetsMap)) {
-        if (now - Date.parse(v?.at || "") > 24 * 60 * 60 * 1000) {
-          delete targetsMap[k];
-        }
-      }
+      const existing = rs.targets[targetKey];
+      const t = existing ?? { target, reporters: {}, alerted: 0 };
+      t.target = target; // 최신 표기명 유지
 
-      const cName = callerKey !== "anonymous" ? callerKey : "시청자";
-      const existing = targetsMap[targetNorm];
-      let cumulativeReporters: string[];
-      let cumulativeCount: number;
+      const cKey = callerKey !== "anonymous" ? callerKey.replace(/^@+/, "").toLowerCase() : `anon_${now}`;
+      const cName = caller ? toNfc(caller).trim() : "시청자";
+      t.reporters[cKey] = cName;
+      t.alerted = Object.keys(t.reporters).length;
+      rs.targets[targetKey] = t;
 
-      if (!existing) {
-        cumulativeReporters = [cName];
-        cumulativeCount = 1;
-        targetsMap[targetNorm] = {
-          target,
-          reporters: [cName],
-          count: 1,
-          at: isoNow,
-        };
-      } else {
-        existing.target = target;
-        existing.count = (existing.count || 0) + 1;
-        existing.at = isoNow;
-        if (!Array.isArray(existing.reporters)) existing.reporters = [];
-        if (!existing.reporters.includes(cName)) {
-          existing.reporters.push(cName);
-        }
-        cumulativeReporters = [...existing.reporters];
-        cumulativeCount = existing.count;
-      }
+      await blob.setJSON(REPORTS_KEY, rs);
 
-      await blob.setJSON(targetsKey, targetsMap);
+      const cumulativeReporters = Object.values(t.reporters);
+      const cumulativeCount = cumulativeReporters.length;
 
       return {
         send: true,
@@ -314,7 +295,7 @@ export async function handleReport(
       facts: [callerFact, targetFact],
       lines: [
         `신고 내용: ${content}`,
-        `신고자(누적) : ${reportersText} (총 ${count}회)`,
+        `신고자(누적) : ${reportersText} (총 ${count}명)`,
       ],
       hint: `필요하면 /ban ${targetFact} 으로 조치하세요.`,
     },

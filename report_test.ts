@@ -42,14 +42,14 @@ Deno.test("!신고: 내용이 있으면 정상 접수되고 접수 확인 메시
   assertEquals(Boolean(chRec?.at), true);
   assertEquals(chRec?.by, "신고자A");
 
-  // 대상별 누적 기록 확인
-  const targets = blob.data[`feature_report_targets_${CHANNEL}`] as Record<string, { count: number; reporters: string[]; target: string }>;
-  assertEquals(targets?.홍길동?.count, 1);
-  assertEquals(targets?.홍길동?.reporters, ["신고자A"]);
-  assertEquals(targets?.홍길동?.target, "홍길동");
+  // /reports 와 공유되는 ytchat_reports 에 정상 누적 기록 확인
+  const rs = blob.data["ytchat_reports"] as { targets?: Record<string, { target: string; reporters: Record<string, string> }> };
+  assertEquals(Object.keys(rs?.targets?.홍길동?.reporters || {}).length, 1);
+  assertEquals(Object.values(rs?.targets?.홍길동?.reporters || {}), ["신고자A"]);
+  assertEquals(rs?.targets?.홍길동?.target, "홍길동");
 });
 
-Deno.test("!신고: 동일 대상 중복 신고 시 누적 신고자 및 횟수가 집계된다", async () => {
+Deno.test("!신고: 동일 대상 중복 신고 시 누적 신고자 및 횟수가 집계되고 /reports 와 연동된다", async () => {
   const blob = memoryBlob();
   await handleReport(blob, CHANNEL, "신고자1", "홍길동 도배 및 욕설");
 
@@ -58,9 +58,14 @@ Deno.test("!신고: 동일 대상 중복 신고 시 누적 신고자 및 횟수�
 
   await handleReport(blob, CHANNEL, "신고자2", "홍길동 분란 조장");
 
-  const targets = blob.data[`feature_report_targets_${CHANNEL}`] as Record<string, { count: number; reporters: string[]; target: string }>;
-  assertEquals(targets?.홍길동?.count, 2);
-  assertEquals(targets?.홍길동?.reporters, ["신고자1", "신고자2"]);
+  const rs = blob.data["ytchat_reports"] as { targets?: Record<string, { target: string; reporters: Record<string, string> }> };
+  assertEquals(Object.keys(rs?.targets?.홍길동?.reporters || {}).length, 2);
+  assertEquals(Object.values(rs?.targets?.홍길동?.reporters || {}), ["신고자1", "신고자2"]);
+
+  // 텔레그램 /reports 명령어 결과에서도 2명으로 일치하는지 검증
+  const hook = telegramCommands(blob, new URL("https://example.com"));
+  const resReports = await hook("reports", "", "관리자");
+  assertMatch(String(resReports?.body?.lines?.[1] || ""), /홍길동 — 2명/);
 });
 
 Deno.test("!신고: 내용이 없으면 사용법을 안내한다", async () => {
