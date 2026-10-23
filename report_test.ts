@@ -1,0 +1,116 @@
+// 2026.10.23 Ver. 2.0.0
+// report_test.ts — "!신고" 접수 및 텔레그램 On/Off 토글 기능 테스트.
+import { handleReport, isReportEnabled, setReportEnabled } from "./report.ts";
+import { handleCall, isCallEnabled, setCallEnabled } from "./call.ts";
+import { telegramCommands } from "./tg_commands.ts";
+import type { BlobStore } from "./core.ts";
+import { assertEquals, assertMatch } from "jsr:@std/assert@1";
+
+import { PRIMARY_CHANNEL } from "./shared.ts";
+
+const CHANNEL = PRIMARY_CHANNEL;
+
+function memoryBlob(init: Record<string, unknown> = {}): BlobStore & { data: Record<string, unknown> } {
+  const data: Record<string, unknown> = { ...init };
+  return {
+    data,
+    getJSON: async (key: string) => data[key],
+    setJSON: async (key: string, value: unknown) => {
+      data[key] = value;
+    },
+    delete: async (key: string) => {
+      delete data[key];
+    },
+  } as unknown as BlobStore & { data: Record<string, unknown> };
+}
+
+Deno.test("!신고: 내용이 있으면 정상 접수되고 접수 확인 메시지를 돌려준다", async () => {
+  const blob = memoryBlob();
+  const reply = await handleReport(blob, CHANNEL, "신고자A", "홍길동 악성 도배");
+  assertEquals(reply, "🚨 [신고 접수] 신고가 관리자에게 전달되었습니다!");
+
+  // 채널 쿨다운 및 신고자 쿨다운 기록 확인
+  const chRec = blob.data[`report_cooldown_ch_${CHANNEL}`] as { at?: string; by?: string } | undefined;
+  assertEquals(Boolean(chRec?.at), true);
+  assertEquals(chRec?.by, "신고자A");
+});
+
+Deno.test("!신고: 내용이 없으면 사용법을 안내한다", async () => {
+  const blob = memoryBlob();
+  const reply = await handleReport(blob, CHANNEL, "신고자A", "");
+  assertMatch(reply, /^사용법/);
+});
+
+Deno.test("!신고: 쿨다운 중 중복 호출 시 대기 안내를 보낸다", async () => {
+  const blob = memoryBlob();
+  const r1 = await handleReport(blob, CHANNEL, "신고자A", "1차 신고");
+  assertEquals(r1, "🚨 [신고 접수] 신고가 관리자에게 전달되었습니다!");
+
+  const r2 = await handleReport(blob, CHANNEL, "신고자A", "2차 연속 신고");
+  assertMatch(r2, /잠시 후에 다시/);
+});
+
+Deno.test("!신고: 기능이 비활성화(OFF)되면 꺼져 있다는 안내를 반환한다", async () => {
+  const blob = memoryBlob();
+  await setReportEnabled(blob, CHANNEL, false);
+  assertEquals(await isReportEnabled(blob, CHANNEL), false);
+
+  const reply = await handleReport(blob, CHANNEL, "신고자A", "홍길동 도배");
+  assertEquals(reply, "🙅 현재 신고 기능이 꺼져 있습니다.");
+
+  // 다시 켜기
+  await setReportEnabled(blob, CHANNEL, true);
+  assertEquals(await isReportEnabled(blob, CHANNEL), true);
+  const replyAfter = await handleReport(blob, CHANNEL, "신고자A", "홍길동 도배");
+  assertEquals(replyAfter, "🚨 [신고 접수] 신고가 관리자에게 전달되었습니다!");
+});
+
+Deno.test("!호출: 기능이 비활성화(OFF)되면 꺼져 있다는 안내를 반환한다", async () => {
+  const blob = memoryBlob();
+  await setCallEnabled(blob, CHANNEL, false);
+  assertEquals(await isCallEnabled(blob, CHANNEL), false);
+
+  const reply = await handleCall(blob, CHANNEL, "시청자A", "진");
+  assertEquals(reply, "🙅 현재 호출 기능이 꺼져 있습니다.");
+
+  // 다시 켜기
+  await setCallEnabled(blob, CHANNEL, true);
+  assertEquals(await isCallEnabled(blob, CHANNEL), true);
+  const replyAfter = await handleCall(blob, CHANNEL, "시청자A", "진");
+  assertEquals(replyAfter.startsWith("🚨"), true);
+});
+
+Deno.test("텔레그램 명령어: /call 및 /singo 로 기능 켜기/끄기 및 상태 조회", async () => {
+  const blob = memoryBlob();
+  const hook = telegramCommands(blob, new URL("https://example.com"));
+
+  // 1. /call off
+  const resCallOff = await hook("call", "off", "관리자");
+  assertMatch(resCallOff?.title || "", /!호출 기능 꺼짐/);
+  assertEquals(await isCallEnabled(blob, CHANNEL), false);
+
+  // 2. /call status (상태 조회)
+  const resCallStatus = await hook("call", "", "관리자");
+  assertMatch(resCallStatus?.title || "", /!호출 기능 상태/);
+  assertMatch(String(resCallStatus?.body?.lines?.[0] || ""), /🔴 꺼짐/);
+
+  // 3. /call on
+  const resCallOn = await hook("call", "on", "관리자");
+  assertMatch(resCallOn?.title || "", /!호출 기능 켜짐/);
+  assertEquals(await isCallEnabled(blob, CHANNEL), true);
+
+  // 4. /singo off
+  const resSingoOff = await hook("singo", "off", "관리자");
+  assertMatch(resSingoOff?.title || "", /!신고 기능 꺼짐/);
+  assertEquals(await isReportEnabled(blob, CHANNEL), false);
+
+  // 5. /singo on
+  const resSingoOn = await hook("singo", "on", "관리자");
+  assertMatch(resSingoOn?.title || "", /!신고 기능 켜짐/);
+  assertEquals(await isReportEnabled(blob, CHANNEL), true);
+
+  // 6. /report off / on 호환성
+  const resReportOff = await hook("report", "off", "관리자");
+  assertMatch(resReportOff?.title || "", /!신고 기능 꺼짐/);
+  assertEquals(await isReportEnabled(blob, CHANNEL), false);
+});

@@ -154,6 +154,7 @@ import {
 } from "./youtube_mod.ts";
 import { changeMaintenance, maintenanceBody } from "./bot_control.ts";
 import { handleCall } from "./call.ts";
+import { handleReport } from "./report.ts";
 import { telegramCommands } from "./tg_commands.ts";
 import {
   handleNightbotCommands,
@@ -819,6 +820,23 @@ async function handleNightbotRequest(
         channel,
         nightbotUserName(req),
         requestedQuery.replace(/^호출\s*/, ""),
+      ),
+    );
+  }
+
+  // !신고 : 시청자 신고 접수 및 텔레그램 긴급 알림 (report.ts, 2.0.0)
+  // Nightbot 명령어 !신고 가 q=신고%20$(querystring) 으로 부른다.
+  if (/^신고(\s|$)/.test(requestedQuery)) {
+    if (isNightbotTimer(req)) return textResponse("");
+    if ((await getMaintenanceState(blob)).full) {
+      return textResponse(MAINTENANCE_MESSAGE);
+    }
+    return textResponse(
+      await handleReport(
+        blob,
+        channel,
+        nightbotUserName(req),
+        requestedQuery.replace(/^신고\s*/, ""),
       ),
     );
   }

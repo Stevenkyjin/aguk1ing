@@ -179,7 +179,10 @@ function buildChannelCommands() {
       text: "$(urlfetch " + EXCEL_ORIGIN + "/?ch=" + enc + "&q=&key=" + key + ")" },
     // !호출 진 → 텔레그램 알림 (call.ts, 1.5.0). 서버에도 같은 대상 5분 쿨타임이 있다.
     { label: "!호출 명령어", kind: "command", name: "!호출", needsKey: true, coolDown: 10,
-      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=호출%20$(querystring)&key=" + key + ")" }
+      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=호출%20$(querystring)&key=" + key + ")" },
+    // !신고 → 텔레그램 긴급 알림 (report.ts, 2.0.0). 시청자 채팅 신고 접수.
+    { label: "!신고 명령어", kind: "command", name: "!신고", needsKey: true, coolDown: 5,
+      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=신고%20$(querystring)&key=" + key + ")" }
   ];
 }
 function renderChannelCommands() {
@@ -284,7 +287,7 @@ async function applyChannelCommand(c, btn) {
     loadNightbotTimers();
   }
 }
-// 전용 key 를 만들거나 다시 만든 직후: 명령어·타이머 5개(!호출 포함)를 한 번에 Nightbot 에 등록한다.
+// 전용 key 를 만들거나 다시 만든 직후: 명령어·타이머 6개(!호출·!신고 포함)를 한 번에 Nightbot 에 등록한다.
 async function applyAllChannelItems() {
   const lists = {};
   const done = [], failed = [];
@@ -384,7 +387,7 @@ chKeyRegenBtn.onclick = async () => {
   if (nightbotConnected) {
     const account = nightbotAccountName || "연결된 계정";
     box.innerHTML = '<label class="set-row"><span>Nightbot에도 바로 적용' +
-      "<small>" + escText(account) + " 계정의 !스택·!엑셀·!호출 명령어와 스택·엑셀 타이머를 새 key로 등록해요. " +
+      "<small>" + escText(account) + " 계정의 !스택·!엑셀·!호출·!신고 명령어와 스택·엑셀 타이머를 새 key로 등록해요. " +
       "다른 채널용 key라면 끄세요.</small></span>" +
       '<input class="switch" type="checkbox"></label>';
     applySwitch = box.querySelector("input");

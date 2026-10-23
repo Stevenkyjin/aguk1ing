@@ -1071,6 +1071,7 @@ const BACKUP_PREFIXES = [
   "donation_choice_", // 선택 대기 후원
   "monitor_look_", // 방송 화면 모양
   "monitor_pos_", // 방송 화면 배지 자리 (1.8.2)
+  "feature_", // 기능 On/Off 설정 (!호출/!신고)
 ];
 // 빠지는 것: Nightbot 로그인 토큰(다시 연결하면 됨), 잠금·중복 방지용 임시값, 상태 기록(ops_)
 // 스택 잠금 키는 lock_stack_<채널> 이라 위 앞부분과 겹치지 않는다.

@@ -28,6 +28,32 @@ const CALL_COOLDOWN_MS = 5 * 60 * 1000; // 같은 대상 5분에 한 번
 const USAGE_COOLDOWN_MS = 5 * 60 * 1000; // 사용법 안내는 채널당 5분에 한 번
 const WAIT_NOTICE_COOLDOWN_MS = 1 * 60 * 1000; // 남은 시간 안내는 대상당 1분에 한 번
 
+export const FEATURE_CALL_DISABLED_PREFIX = "feature_call_disabled_";
+
+export async function isCallEnabled(
+  blob: BlobStore,
+  channel: string,
+): Promise<boolean> {
+  const disabled = await getJSONOr<boolean>(
+    blob,
+    `${FEATURE_CALL_DISABLED_PREFIX}${channel}`,
+    false,
+  );
+  return !disabled;
+}
+
+export async function setCallEnabled(
+  blob: BlobStore,
+  channel: string,
+  enabled: boolean,
+): Promise<void> {
+  if (enabled) {
+    await blob.delete(`${FEATURE_CALL_DISABLED_PREFIX}${channel}`);
+  } else {
+    await blob.setJSON(`${FEATURE_CALL_DISABLED_PREFIX}${channel}`, true);
+  }
+}
+
 // key 에 기록된 시각으로부터 cooldownMs 가 지났으면 지금 시각을 기록하고 true.
 // 아직이면 아무것도 안 하고 false.
 async function passCooldown(
@@ -48,6 +74,10 @@ export async function handleCall(
   caller: string,
   rawTarget: unknown,
 ): Promise<string> {
+  if (!(await isCallEnabled(blob, channel))) {
+    return "🙅 현재 호출 기능이 꺼져 있습니다.";
+  }
+
   const target = toNfc(String(rawTarget ?? "")).replace(/^@+/, "").trim();
   const names = Object.keys(CALL_TARGETS);
   if (!Object.hasOwn(CALL_TARGETS, target)) {

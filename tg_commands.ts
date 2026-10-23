@@ -73,6 +73,8 @@ import {
   readVote,
   VOTE_KEY,
 } from "./ytchat.ts";
+import { isCallEnabled, setCallEnabled } from "./call.ts";
+import { isReportEnabled, setReportEnabled } from "./report.ts";
 
 const PENDING_KEY_RE = /^donation_pending_(.+)_[0-9a-f]{32}$/;
 const PENDING_RESEND_MAX = 10;
@@ -302,8 +304,26 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
       }
       case "briefing":
       case "morning":
-      case "report":
         return await checkDailyMorningBriefing(blob, true);
+      case "call":
+      case "callon":
+      case "calloff":
+        return await featureToggleReply(blob, "call", name === "call" ? args : (name === "callon" ? "on " + args : "off " + args), who);
+      case "singo":
+      case "singon":
+      case "singoff":
+        return await featureToggleReply(blob, "report", name === "singo" ? args : (name === "singon" ? "on " + args : "off " + args), who);
+      case "report": {
+        const lowerArgs = args.trim().toLowerCase();
+        if (
+          lowerArgs.startsWith("on") || lowerArgs.startsWith("off") ||
+          lowerArgs.startsWith("온") || lowerArgs.startsWith("오프") ||
+          lowerArgs.startsWith("status") || lowerArgs.startsWith("상태")
+        ) {
+          return await featureToggleReply(blob, "report", args, who);
+        }
+        return await checkDailyMorningBriefing(blob, true);
+      }
       case "tamper_test":
       case "test_tamper": {
         const ALERT_KEY = "code_tamper_detected";
@@ -757,6 +777,75 @@ async function toggleReply(
     body: {
       facts: [actorFact("telegram", who), ch ? `채널 ${ch}` : "전체 채널"],
       lines: [desc, timersLine(r.timers, r.timerError)],
+    },
+  };
+}
+
+async function featureToggleReply(
+  blob: BlobStore,
+  feature: "call" | "report",
+  args: string,
+  who: string,
+): Promise<TgReply> {
+  const parts = args.trim().split(/\s+/).filter(Boolean);
+  const first = (parts[0] || "").toLowerCase();
+  let action: "on" | "off" | "status" = "status";
+  let chArg = "";
+
+  if (first === "on" || first === "온" || first === "켜기" || first === "1") {
+    action = "on";
+    chArg = parts.slice(1).join(" ");
+  } else if (first === "off" || first === "오프" || first === "끄기" || first === "0") {
+    action = "off";
+    chArg = parts.slice(1).join(" ");
+  } else {
+    // 인자가 없거나 채널명만 있는 경우 -> 상태 조회
+    chArg = parts.join(" ");
+  }
+
+  const ch = pickChannel(chArg) || PRIMARY_CHANNEL;
+  const isCall = feature === "call";
+  const featureLabel = isCall ? "!호출" : "!신고";
+
+  if (action === "status") {
+    const enabled = isCall
+      ? await isCallEnabled(blob, ch)
+      : await isReportEnabled(blob, ch);
+    return {
+      title: `${featureLabel} 기능 상태`,
+      suffix: channelTag(ch),
+      body: {
+        facts: [actorFact("telegram", who)],
+        lines: [
+          `• 상태: ${enabled ? "🟢 켜짐 (ON)" : "🔴 꺼짐 (OFF)"}`,
+          enabled
+            ? `방송 채팅창에서 ${featureLabel} 명령어가 정상 동작 중입니다.`
+            : `방송 채팅창에서 ${featureLabel} 명령어가 비활성화(OFF)되어 있습니다.`,
+        ],
+        hint: `상태를 변경하려면 /${isCall ? "call" : "singo"} on 또는 /${isCall ? "call" : "singo"} off`,
+      },
+    };
+  }
+
+  const turnOn = action === "on";
+  if (isCall) {
+    await setCallEnabled(blob, ch, turnOn);
+  } else {
+    await setReportEnabled(blob, ch, turnOn);
+  }
+
+  return {
+    level: turnOn ? "resolved" : "warning",
+    title: `${featureLabel} 기능 ${turnOn ? "켜짐 (ON)" : "꺼짐 (OFF)"}`,
+    suffix: channelTag(ch),
+    body: {
+      facts: [actorFact("telegram", who)],
+      lines: [
+        turnOn
+          ? `✅ 방송 채팅창의 ${featureLabel} 명령어가 활성화되었습니다.`
+          : `⛔ 방송 채팅창의 ${featureLabel} 명령어가 비활성화되었습니다. (시청자 입력 시 안내 메시지 출력)`,
+      ],
+      hint: `다시 변경하려면 /${isCall ? "call" : "singo"} ${turnOn ? "off" : "on"}`,
     },
   };
 }
