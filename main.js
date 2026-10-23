@@ -15078,7 +15078,8 @@ function formatReportAlert(alert) {
   ];
 }
 function formatReportList(state) {
-  const rows = Object.values(state.targets ?? {}).map((t) => ({
+  const ignore = reportIgnore();
+  const rows = Object.values(state.targets ?? {}).filter((t) => !ignore.includes(t.target.trim().replace(/^@+/, "").toLowerCase())).map((t) => ({
     target: t.target,
     count: Object.keys(t.reporters).length
   })).filter((r) => r.count > 0).sort((a, b) => b.count - a.count).slice(0, 15);
@@ -15091,9 +15092,25 @@ function formatReportList(state) {
   ];
 }
 async function readReports(blob) {
-  return await getJSONOr(blob, REPORTS_KEY, null) ?? {
+  const rs = await getJSONOr(blob, REPORTS_KEY, null) ?? {
     targets: {}
   };
+  if (!rs.targets) rs.targets = {};
+  const ignore = reportIgnore();
+  if (ignore.length > 0) {
+    let changed = false;
+    for (const k of Object.keys(rs.targets)) {
+      const norm = (rs.targets[k]?.target || k).trim().replace(/^@+/, "").toLowerCase();
+      if (ignore.includes(k) || ignore.includes(norm)) {
+        delete rs.targets[k];
+        changed = true;
+      }
+    }
+    if (changed && "setJSON" in blob) {
+      await blob.setJSON(REPORTS_KEY, rs);
+    }
+  }
+  return rs;
 }
 async function clearReports(blob, target) {
   const rs = await readReports(blob);
@@ -17313,9 +17330,11 @@ function normalizeReporterName(name) {
   return toNfc(String(name || "")).trim().replace(/^@+/, "").toLowerCase();
 }
 function getEnvBlockedReporters() {
-  const raw = ((typeof Deno !== "undefined" ? Deno.env.get("REPORT_BLOCKED_USERS") || Deno.env.get("YT_REPORT_BLOCKED_USERS") : "") || "").trim();
-  if (!raw) return [];
-  return raw.split(",").map(normalizeReporterName).filter(Boolean);
+  const rawBlocked = ((typeof Deno !== "undefined" ? Deno.env.get("REPORT_BLOCKED_USERS") || Deno.env.get("YT_REPORT_BLOCKED_USERS") : "") || "").trim();
+  const rawIgnore = (typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_IGNORE") : "") || "";
+  const combined = `${rawBlocked},${rawIgnore}`.trim();
+  if (!combined) return [];
+  return combined.split(",").map(normalizeReporterName).filter(Boolean);
 }
 async function getBlockedReporters(blob, channel) {
   const envBlocked = getEnvBlockedReporters();
@@ -17415,6 +17434,14 @@ async function handleReport(blob, channel, caller, rawContent) {
     }
     return "\uC0AC\uC6A9\uBC95 : !\uC2E0\uACE0 [\uB300\uC0C1] [\uC0AC\uC720] (\uC608: !\uC2E0\uACE0 \uD64D\uAE38\uB3D9 \uB3C4\uBC30 \uBC0F \uC695\uC124)";
   }
+  const { target } = extractReportTarget(content);
+  const ignoreList = reportIgnore();
+  if (ignoreList.includes(target.toLowerCase())) {
+    return "\u{1F645} \uBCF4\uD638 \uB300\uC0C1(\uC2A4\uD2B8\uB9AC\uBA38/\uB9E4\uB2C8\uC800 \uB4F1)\uC740 \uC2E0\uACE0\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.";
+  }
+  if (caller && target.toLowerCase() === caller.trim().replace(/^@+/, "").toLowerCase()) {
+    return "\u{1F645} \uC790\uAE30 \uC790\uC2E0\uC740 \uC2E0\uACE0\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.";
+  }
   const callerKey = caller ? toNfc(caller).trim().slice(0, 50) : "anonymous";
   const channelCooldownKey = `report_cooldown_ch_${channel}`;
   const callerCooldownKey = `report_cooldown_u_${channel}_${callerKey}`;
@@ -17450,17 +17477,17 @@ async function handleReport(blob, channel, caller, rawContent) {
         at: isoNow
       });
     }
-    const { target, reason } = extractReportTarget(content);
-    const targetKey = target.toLowerCase();
+    const { target: target2, reason } = extractReportTarget(content);
+    const targetKey = target2.toLowerCase();
     const rs = await readReports(blob);
     if (!rs.targets) rs.targets = {};
     const existing = rs.targets[targetKey];
     const t = existing ?? {
-      target,
+      target: target2,
       reporters: {},
       alerted: 0
     };
-    t.target = target;
+    t.target = target2;
     const cKey = callerKey !== "anonymous" ? callerKey.replace(/^@+/, "").toLowerCase() : `anon_${now}`;
     const cName = caller ? toNfc(caller).trim() : "\uC2DC\uCCAD\uC790";
     t.reporters[cKey] = cName;
@@ -17471,7 +17498,7 @@ async function handleReport(blob, channel, caller, rawContent) {
     const cumulativeCount = cumulativeReporters.length;
     return {
       send: true,
-      target,
+      target: target2,
       reason,
       reporters: cumulativeReporters,
       count: cumulativeCount
