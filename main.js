@@ -3104,6 +3104,18 @@ var init_notify = __esm({
         description: "\uC624\uC804 9\uC2DC \uC815\uAE30 \uC548\uC2EC \uBE0C\uB9AC\uD551 (/briefing)"
       },
       {
+        command: "quiz",
+        description: "\uC2A4\uD53C\uB4DC \uD034\uC988 \uC2DC\uC791/\uC0C1\uD0DC (/quiz [\uC815\uB2F5] [\uC9C8\uBB38], /quizend)"
+      },
+      {
+        command: "attendance",
+        description: "\uC624\uB298 \uCD9C\uC11D\uCCB4\uD06C \uD604\uD669 (/\uCD9C\uC11D)"
+      },
+      {
+        command: "draw",
+        description: "\uC2DC\uCCAD\uC790 \uC989\uC11D \uCD94\uCCA8 (/draw [\uC8FC\uC81C], /drawpick, /drawreset)"
+      },
+      {
         command: "help",
         description: "\uBA85\uB839\uC5B4 \uBAA9\uB85D"
       }
@@ -3141,7 +3153,18 @@ var init_notify = __esm({
       \uC2E0\uACE0\uB9AC\uC14B: "reportreset",
       \uBE0C\uB9AC\uD551: "briefing",
       \uBAA8\uB2DD: "briefing",
-      \uB9AC\uD3EC\uD2B8: "briefing"
+      \uB9AC\uD3EC\uD2B8: "briefing",
+      \uD034\uC988: "quiz",
+      \uD034\uC988\uB05D: "quizend",
+      \uCD9C\uC11D: "attendance",
+      \uCD9C\uC11D\uCCB4\uD06C: "attendance",
+      \uCD9C\uCCB5: "attendance",
+      \uCD94\uCCA8: "draw",
+      \uCD94\uCCA8\uD558\uAE30: "drawpick",
+      \uCD94\uCCA8\uBF51\uAE30: "drawpick",
+      \uCD94\uCCA8\uBAA9\uB85D: "drawlist",
+      \uCD94\uCCA8\uCD08\uAE30\uD654: "drawreset",
+      \uCD94\uCCA8\uB9AC\uC14B: "drawreset"
     };
     DOT = {
       critical: "\u{1F534}",
@@ -15298,6 +15321,409 @@ init_usage();
 // ytchat.ts
 init_core();
 init_shared();
+
+// engagement.ts
+init_core();
+init_shared();
+var QUIZ_STATE_KEY = "engagement_quiz";
+function normalizeQuizAnswer(raw) {
+  return toNfc(String(raw || "")).toLowerCase().replace(/[!?,.~@#$%^&*()_+\-=[\]{};':"\\|<>/`\s]/g, "").trim();
+}
+async function readQuizState(blob) {
+  return await getJSONOr(blob, QUIZ_STATE_KEY, null);
+}
+async function startQuiz(blob, answer, question) {
+  const norm = normalizeQuizAnswer(answer);
+  if (!norm) {
+    throw new Error("\uD034\uC988 \uC815\uB2F5\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694.");
+  }
+  const now = Date.now();
+  const state = {
+    active: true,
+    displayAnswer: answer.trim(),
+    normalizedAnswer: norm,
+    question: question?.trim() || void 0,
+    startedAt: new Date(now).toISOString(),
+    startedAtMs: now
+  };
+  await blob.setJSON(QUIZ_STATE_KEY, state);
+  return state;
+}
+async function stopQuiz(blob) {
+  const state = await readQuizState(blob);
+  if (!state || !state.active) return state;
+  state.active = false;
+  await blob.setJSON(QUIZ_STATE_KEY, state);
+  return state;
+}
+async function checkAndClaimQuiz(blob, author, authorId, text, nowMs = Date.now()) {
+  const state = await readQuizState(blob);
+  if (!state || !state.active || state.winner) return null;
+  const norm = normalizeQuizAnswer(text);
+  if (norm !== state.normalizedAnswer) return null;
+  const elapsedSec = Math.max(0.1, Math.round((nowMs - state.startedAtMs) / 1e3 * 10) / 10);
+  const winner = {
+    author: author.trim() || "\uC2DC\uCCAD\uC790",
+    authorId: authorId.trim() || author.trim(),
+    text: text.trim(),
+    elapsedSec,
+    at: new Date(nowMs).toISOString()
+  };
+  state.active = false;
+  state.winner = winner;
+  await blob.setJSON(QUIZ_STATE_KEY, state);
+  return winner;
+}
+var ATTENDANCE_KEY = "engagement_attendance";
+async function readAttendanceState(blob) {
+  const curDay = broadcastDay();
+  const st = await getJSONOr(blob, ATTENDANCE_KEY, null);
+  if (!st || st.dayKey !== curDay) {
+    return {
+      dayKey: curDay,
+      entries: {},
+      total: 0
+    };
+  }
+  return st;
+}
+async function recordAttendance(blob, author, authorId, dayKey) {
+  const curDay = dayKey || broadcastDay();
+  let st = await getJSONOr(blob, ATTENDANCE_KEY, null);
+  if (!st || st.dayKey !== curDay) {
+    st = {
+      dayKey: curDay,
+      entries: {},
+      total: 0
+    };
+  }
+  const id = (authorId || author).trim().toLowerCase();
+  if (st.entries[id]) {
+    return {
+      isFirst: false,
+      entry: st.entries[id],
+      total: st.total
+    };
+  }
+  st.total++;
+  const entry = {
+    seq: st.total,
+    author: author.trim() || "\uC2DC\uCCAD\uC790",
+    authorId: (authorId || author).trim(),
+    at: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  st.entries[id] = entry;
+  await blob.setJSON(ATTENDANCE_KEY, st);
+  return {
+    isFirst: true,
+    entry,
+    total: st.total
+  };
+}
+var CHAT_ACTIVITY_KEY = "engagement_chat_activity";
+async function readChatActivityState(blob) {
+  return await getJSONOr(blob, CHAT_ACTIVITY_KEY, null) ?? {
+    authors: {}
+  };
+}
+function tallyChatActivity(state, messages) {
+  for (const m of messages) {
+    const id = (m.authorId || m.author || "").trim();
+    if (!id) continue;
+    const name = (m.author || "\uC2DC\uCCAD\uC790").trim();
+    const cur = state.authors[id] ?? {
+      author: name,
+      count: 0
+    };
+    cur.count++;
+    if (name) cur.author = name;
+    state.authors[id] = cur;
+  }
+}
+function getTopChatters(state, limit = 3) {
+  return Object.values(state.authors).filter((a) => a.count > 0).sort((a, b) => b.count - a.count).slice(0, limit);
+}
+var DRAW_STATE_KEY = "engagement_draw";
+async function readDrawState(blob) {
+  return await getJSONOr(blob, DRAW_STATE_KEY, null) ?? {
+    active: false,
+    entries: {},
+    history: []
+  };
+}
+async function startDraw(blob, title) {
+  const state = {
+    active: true,
+    title: title?.trim() || void 0,
+    entries: {},
+    history: []
+  };
+  await blob.setJSON(DRAW_STATE_KEY, state);
+  return state;
+}
+async function addDrawEntry(blob, author, authorId, text) {
+  const state = await readDrawState(blob);
+  if (!state.active) {
+    return {
+      success: false,
+      isNew: false,
+      total: 0
+    };
+  }
+  const id = (authorId || author).trim().toLowerCase();
+  const isNew = !state.entries[id];
+  state.entries[id] = {
+    author: author.trim() || "\uC2DC\uCCAD\uC790",
+    authorId: (authorId || author).trim(),
+    text: (text || "").trim(),
+    at: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  await blob.setJSON(DRAW_STATE_KEY, state);
+  return {
+    success: true,
+    isNew,
+    total: Object.keys(state.entries).length,
+    title: state.title
+  };
+}
+async function pickDrawWinner(blob) {
+  const state = await readDrawState(blob);
+  const items = Object.values(state.entries);
+  if (!items.length) {
+    return {
+      winner: null,
+      total: 0
+    };
+  }
+  const idx = Math.floor(Math.random() * items.length);
+  const picked = items[idx];
+  const winner = {
+    entry: picked,
+    drawnAt: (/* @__PURE__ */ new Date()).toISOString(),
+    animationKey: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+  };
+  state.winner = winner;
+  state.history = [
+    winner,
+    ...state.history || []
+  ].slice(0, 20);
+  await blob.setJSON(DRAW_STATE_KEY, state);
+  return {
+    winner,
+    total: items.length
+  };
+}
+async function resetDraw(blob) {
+  await blob.setJSON(DRAW_STATE_KEY, {
+    active: false,
+    entries: {},
+    history: []
+  });
+}
+function renderDrawOverlay() {
+  return `<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>\uC2DC\uCCAD\uC790 \uCD94\uCCA8\uAE30 \uC624\uBC84\uB808\uC774</title>
+<style>
+  :root { color-scheme: light dark; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: transparent; overflow: hidden;
+    font-family: Pretendard, system-ui, -apple-system, sans-serif;
+  }
+  #widget {
+    position: absolute; top: 20px; left: 20px;
+    display: none; align-items: center; gap: 10px;
+    background: rgba(18, 20, 28, 0.88);
+    border: 2px solid rgba(255, 180, 50, 0.6);
+    border-radius: 14px; padding: 10px 18px;
+    color: #fff; box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+    backdrop-filter: blur(8px);
+    transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  #badge-icon { font-size: 24px; animation: bounce 2s infinite ease-in-out; }
+  #badge-title { font-size: 15px; font-weight: 800; color: #ffb432; }
+  #badge-cmd { font-size: 13px; color: #e0e0e0; margin-top: 2px; }
+  #badge-count {
+    background: #ff5f6d; color: #fff; font-size: 12px;
+    font-weight: 800; padding: 3px 8px; border-radius: 999px;
+    margin-left: 6px;
+  }
+  @keyframes bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+
+  /* \uD31D\uC5C5 \uB2F9\uCCA8 \uC5F0\uCD9C */
+  #winner-modal {
+    position: fixed; inset: 0; display: none;
+    align-items: center; justify-content: center;
+    pointer-events: none;
+  }
+  #roulette-box {
+    background: linear-gradient(145deg, #1f1b2e, #110f1a);
+    border: 3px solid #ffd700; border-radius: 24px;
+    padding: 30px 50px; text-align: center; color: #fff;
+    box-shadow: 0 0 50px rgba(255, 215, 0, 0.6), inset 0 0 20px rgba(255, 215, 0, 0.2);
+    transform: scale(0.8); opacity: 0;
+    transition: all 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  }
+  #roulette-box.show { transform: scale(1); opacity: 1; }
+  #roulette-title { font-size: 22px; font-weight: 700; color: #ffd700; letter-spacing: 2px; }
+  #roulette-name {
+    font-size: 42px; font-weight: 900; margin: 16px 0;
+    color: #fff; text-shadow: 0 0 20px rgba(255,255,255,0.8);
+    min-height: 50px;
+  }
+  #roulette-text { font-size: 18px; color: #ddd; max-width: 420px; word-break: break-all; }
+  canvas#confetti { position: fixed; inset: 0; pointer-events: none; z-index: 99; }
+</style>
+</head>
+<body>
+<canvas id="confetti"></canvas>
+
+<!-- \uD3C9\uC0C1\uC2DC \uC88C\uC0C1\uB2E8 \uCC38\uC5EC \uC548\uB0B4 \uBC30\uC9C0 -->
+<div id="widget">
+  <div id="badge-icon">\u{1F3B0}</div>
+  <div>
+    <div id="badge-title">\uC2DC\uCCAD\uC790 \uC2E4\uC2DC\uAC04 \uCD94\uCCA8 \uC911</div>
+    <div id="badge-cmd">\uCC44\uD305\uC5D0 <strong style="color:#ffd700">!\uCC38\uC5EC [\uB0B4\uC6A9]</strong> \uC785\uB825<span id="badge-count">0\uBA85</span></div>
+  </div>
+</div>
+
+<!-- \uCD94\uCCA8 \uB2F9\uCCA8 \uD31D\uC5C5 \uBAA8\uB2EC -->
+<div id="winner-modal">
+  <div id="roulette-box">
+    <div id="roulette-title">\u{1F389} \uB2F9\uCCA8\uC744 \uCD95\uD558\uD569\uB2C8\uB2E4! \u{1F389}</div>
+    <div id="roulette-name">\uCD94\uCCA8 \uC911...</div>
+    <div id="roulette-text"></div>
+  </div>
+</div>
+
+<script>
+let lastAnimationKey = "";
+let isSpinning = false;
+
+async function poll() {
+  try {
+    const res = await fetch("/api/draw");
+    if (!res.ok) return;
+    const data = await res.json();
+    updateUI(data);
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+function updateUI(data) {
+  const widget = document.getElementById("widget");
+  const badgeTitle = document.getElementById("badge-title");
+  const badgeCount = document.getElementById("badge-count");
+
+  if (data.active && !isSpinning) {
+    widget.style.display = "flex";
+    badgeTitle.textContent = data.title ? ("\u{1F3B0} " + data.title) : "\u{1F3B0} \uC2DC\uCCAD\uC790 \uC2E4\uC2DC\uAC04 \uCD94\uCCA8 \uC911";
+    const count = Object.keys(data.entries || {}).length;
+    badgeCount.textContent = count + "\uBA85";
+  } else if (!isSpinning) {
+    widget.style.display = "none";
+  }
+
+  // \uC0C8\uB85C\uC6B4 \uB2F9\uCCA8\uC790 \uD2B8\uB9AC\uAC70 \uAC10\uC9C0
+  if (data.winner && data.winner.animationKey && data.winner.animationKey !== lastAnimationKey) {
+    lastAnimationKey = data.winner.animationKey;
+    triggerRoulette(data.winner, Object.values(data.entries || {}));
+  }
+}
+
+function triggerRoulette(winner, entries) {
+  isSpinning = true;
+  document.getElementById("widget").style.display = "none";
+  const modal = document.getElementById("winner-modal");
+  const box = document.getElementById("roulette-box");
+  const nameEl = document.getElementById("roulette-name");
+  const textEl = document.getElementById("roulette-text");
+
+  modal.style.display = "flex";
+  box.classList.add("show");
+  textEl.textContent = "";
+
+  // \uB8F0\uB81B \uD68C\uC804 \uC560\uB2C8\uBA54\uC774\uC158 (\uC2DC\uCCAD\uC790 \uC774\uB984\uB4E4\uC774 \uD719\uD719 \uC9C0\uB098\uAC10)
+  const names = entries.map(e => e.author);
+  if (!names.includes(winner.entry.author)) names.push(winner.entry.author);
+
+  let step = 0;
+  const maxSteps = 25;
+  let speed = 60;
+
+  function spin() {
+    nameEl.textContent = names[Math.floor(Math.random() * names.length)];
+    step++;
+    if (step < maxSteps) {
+      speed += 10;
+      setTimeout(spin, speed);
+    } else {
+      // \uB2F9\uCCA8\uC790 \uD655\uC815 \uCFF5!
+      nameEl.textContent = "\u{1F451} " + winner.entry.author;
+      textEl.textContent = winner.entry.text ? ('"' + winner.entry.text + '"') : "";
+      shootConfetti();
+
+      // 10\uCD08 \uD6C4 \uD31D\uC5C5 \uB2EB\uAE30
+      setTimeout(() => {
+        box.classList.remove("show");
+        setTimeout(() => {
+          modal.style.display = "none";
+          isSpinning = false;
+        }, 500);
+      }, 10000);
+    }
+  }
+  spin();
+}
+
+// \uAC04\uB2E8\uD55C \uD3ED\uC8FD/\uCEE8\uD398\uD2F0 \uC774\uD399\uD2B8
+function shootConfetti() {
+  const canvas = document.getElementById("confetti");
+  const ctx = canvas.getContext("2d");
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+
+  const particles = [];
+  const colors = ["#ffd700", "#ff5f6d", "#ffb020", "#4cd964", "#5ac8fa"];
+  for (let i = 0; i < 100; i++) {
+    particles.push({
+      x: canvas.width / 2, y: canvas.height / 2,
+      vx: (Math.random() - 0.5) * 16, vy: (Math.random() - 0.7) * 16,
+      size: Math.random() * 8 + 4, color: colors[Math.floor(Math.random() * colors.length)],
+      life: 80,
+    });
+  }
+
+  function render() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    let alive = false;
+    for (const p of particles) {
+      if (p.life > 0) {
+        alive = true;
+        p.x += p.vx; p.y += p.vy; p.vy += 0.3; p.life--;
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x, p.y, p.size, p.size);
+      }
+    }
+    if (alive) requestAnimationFrame(render);
+    else ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+  render();
+}
+
+setInterval(poll, 2000);
+poll();
+<\/script>
+</body>
+</html>`;
+}
+
+// ytchat.ts
 var YT_CHAT_STATE_KEY = "ytchat_state";
 var BUCKET_MS = 3e4;
 var MIN_MSGS = 28;
@@ -15896,6 +16322,43 @@ async function ingestChatConsumers(blob, videoId, messages) {
     reports: [],
     timeouts: []
   };
+  let quizWinner;
+  try {
+    const quiz = await readQuizState(blob);
+    if (quiz?.active) {
+      for (const m of messages) {
+        const win = await checkAndClaimQuiz(blob, m.author || "\uC2DC\uCCAD\uC790", m.authorId, m.text);
+        if (win) {
+          quizWinner = win;
+          break;
+        }
+      }
+    }
+  } catch (err) {
+    console.error("\uD034\uC988 \uAC10\uC9C0 \uC624\uB958:", String(err));
+  }
+  for (const m of messages) {
+    const txt = m.text.trim();
+    if (/^!(출석|출첵)(\s|$)/.test(txt)) {
+      await recordAttendance(blob, m.author || "\uC2DC\uCCAD\uC790", m.authorId).catch(() => {
+      });
+    } else if (/^!(참여|응모)(\s|$)/.test(txt)) {
+      const entryText = txt.replace(/^!(참여|응모)\s*/, "");
+      await addDrawEntry(blob, m.author || "\uC2DC\uCCAD\uC790", m.authorId, entryText).catch(() => {
+      });
+    }
+  }
+  try {
+    const act = await readChatActivityState(blob);
+    if (videoId && act.videoId !== videoId) {
+      act.videoId = videoId;
+      act.authors = {};
+    }
+    tallyChatActivity(act, messages);
+    await blob.setJSON(CHAT_ACTIVITY_KEY, act);
+  } catch (err) {
+    console.error("\uCC44\uD305 \uD65C\uB825 \uC9D1\uACC4 \uC624\uB958:", String(err));
+  }
   try {
     const vote = await readVote(blob);
     if (vote?.active) {
@@ -15954,7 +16417,8 @@ async function ingestChatConsumers(blob, videoId, messages) {
   return {
     modHits,
     reports,
-    timeouts
+    timeouts,
+    quizWinner
   };
 }
 
@@ -18993,7 +19457,16 @@ async function handleAnnouncementRunDue(req, url, blob) {
           const st = await getJSONOr(blob, STREAM_REMINDER_STATE_KEY, null);
           if (st?.videoId && st.startedAt && st.live !== false) {
             const { messages } = await pollLiveChat(blob, url, st);
-            const { modHits, reports, timeouts } = await ingestChatConsumers(blob, st.videoId, messages);
+            const { modHits, reports, timeouts, quizWinner } = await ingestChatConsumers(blob, st.videoId, messages);
+            if (quizWinner) {
+              await notifyAlert(blob, "info", "\u{1F3AF} \uD034\uC988 \uC815\uB2F5\uC790 \uD0C4\uC0DD!", {
+                lines: [
+                  `1\uB4F1: **@${quizWinner.author}** (${quizWinner.elapsedSec}\uCD08 \uCEF7!)`,
+                  `\uC815\uB2F5: \`${quizWinner.text}\``,
+                  "\uC2A4\uD53C\uB4DC \uD034\uC988\uAC00 \uC131\uACF5\uC801\uC73C\uB85C \uB9C8\uAC10\uB418\uC5C8\uC2B5\uB2C8\uB2E4."
+                ]
+              });
+            }
             if (moderationEnabled()) {
               if (modHits.length) {
                 await reportProblem(blob, "ytchat_mod", "\u26A0\uFE0F \uCC44\uD305 \uC704\uBC18 \uC758\uC2EC \uAC10\uC9C0", {
@@ -19266,10 +19739,24 @@ function notifyStreamEnd(blob, s, endIso) {
     suffix: duration
   });
 }
-function buildStreamSettlement(s, endIso, donation, stack) {
+function buildStreamSettlement(s, endIso, donation, stack, engagement) {
   const start = s.startedAt ?? endIso;
   const duration = spanText(Date.parse(endIso) - Date.parse(start));
   const items = Object.entries(donation.items).filter(([, n]) => n);
+  const lines = [
+    `\u{1F552} ${kstClock2(start)} ~ ${kstClock2(endIso, start)}`,
+    `\u{1F4B8} \uD6C4\uC6D0 ${donation.count}\uAC74 \xB7 ${won(donation.won)}` + (donation.count ? ` (\uBC14\uB85C \uC801\uB9BD ${donation.matched} \xB7 \uC120\uD0DD \uB300\uAE30 ${donation.pending} \xB7 \uB2E8\uAC00 \uC544\uB2D8 ${donation.ignored})` : ""),
+    items.length ? `\u2795 \uC801\uB9BD: ${items.map(([it, n]) => `${label(it)} +${roundAmount(n)}`).join(" \xB7 ")}` : "\u2795 \uD6C4\uC6D0\uC73C\uB85C \uC801\uB9BD\uD55C \uAC83 \uC5C6\uC74C",
+    `\u{1F4E6} ${formatStackForChat(stack).replace(/^📢\s*/, "")}`
+  ];
+  if (engagement?.attendanceFirst) {
+    lines.push(`\u{1F947} \uC624\uB298 \uCD9C\uC11D 1\uB4F1: @${engagement.attendanceFirst}`);
+  }
+  if (engagement?.topChatters?.length) {
+    const chattersText = engagement.topChatters.map((c, i) => `${i + 1}\uC704 @${c.author}(${c.count}\uAC1C)`).join(" \xB7 ");
+    lines.push(`\u{1F4AC} \uC624\uB298 \uCC44\uD305 \uD65C\uB825\uC655: ${chattersText}`);
+  }
+  lines.push("\uC624\uB298\uB3C4 \uBC29\uC1A1 \uC218\uACE0 \uB9CE\uC73C\uC168\uC2B5\uB2C8\uB2E4! \u{1F389}");
   return {
     title: "\uBC29\uC1A1 \uACB0\uC0B0",
     suffix: duration,
@@ -19278,23 +19765,30 @@ function buildStreamSettlement(s, endIso, donation, stack) {
         `\uCD1D \uBC29\uC1A1 \uC2DC\uAC04: ${duration}`,
         s.title ? `\u{1F3AC} ${s.title}` : "\u{1F4FA} YouTube Live"
       ],
-      lines: [
-        `\u{1F552} ${kstClock2(start)} ~ ${kstClock2(endIso, start)}`,
-        `\u{1F4B8} \uD6C4\uC6D0 ${donation.count}\uAC74 \xB7 ${won(donation.won)}` + (donation.count ? ` (\uBC14\uB85C \uC801\uB9BD ${donation.matched} \xB7 \uC120\uD0DD \uB300\uAE30 ${donation.pending} \xB7 \uB2E8\uAC00 \uC544\uB2D8 ${donation.ignored})` : ""),
-        items.length ? `\u2795 \uC801\uB9BD: ${items.map(([it, n]) => `${label(it)} +${roundAmount(n)}`).join(" \xB7 ")}` : "\u2795 \uD6C4\uC6D0\uC73C\uB85C \uC801\uB9BD\uD55C \uAC83 \uC5C6\uC74C",
-        `\u{1F4E6} ${formatStackForChat(stack).replace(/^📢\s*/, "")}`,
-        "\uC624\uB298\uB3C4 \uBC29\uC1A1 \uC218\uACE0 \uB9CE\uC73C\uC168\uC2B5\uB2C8\uB2E4! \u{1F389}"
-      ]
+      lines
     }
   };
 }
 async function notifyStreamSettlement(blob, s, endIso) {
   try {
-    const [donation, stack] = await Promise.all([
+    const [donation, stack, attendance, chatAct] = await Promise.all([
       readDonationToday(blob, PRIMARY_CHANNEL),
-      readStack(blob, PRIMARY_CHANNEL)
+      readStack(blob, PRIMARY_CHANNEL),
+      readAttendanceState(blob).catch(() => ({
+        dayKey: "",
+        entries: {},
+        total: 0
+      })),
+      readChatActivityState(blob).catch(() => ({
+        authors: {}
+      }))
     ]);
-    const card = buildStreamSettlement(s, endIso, donation, stack);
+    const topChatters = getTopChatters(chatAct, 3);
+    const topAttendance = Object.values(attendance.entries).find((e) => e.seq === 1);
+    const card = buildStreamSettlement(s, endIso, donation, stack, {
+      attendanceFirst: topAttendance?.author,
+      topChatters
+    });
     await notifyEvent(blob, "stream", card.title, card.body, {
       suffix: card.suffix
     });
@@ -19728,6 +20222,203 @@ function telegramCommands(blob, url) {
           body: {
             lines: [
               "\uD22C\uD45C\uB97C \uCDE8\uC18C\uD588\uC5B4\uC694."
+            ]
+          }
+        };
+      }
+      case "quiz": {
+        const parts = args.trim().split(/\s+/).filter(Boolean);
+        if (parts.length > 0) {
+          const ans = parts[0];
+          const q = parts.slice(1).join(" ");
+          const st2 = await startQuiz(blob, ans, q || void 0);
+          return {
+            level: "action",
+            title: "\u{1F3AF} \uC2A4\uD53C\uB4DC \uD034\uC988 \uC2DC\uC791",
+            body: {
+              facts: [
+                actorFact("telegram", who)
+              ],
+              lines: [
+                st2.question ? `\uC9C8\uBB38: **${st2.question}**` : "\uC9C8\uBB38: \uBC29\uC1A1 \uC9C4\uD589 \uC911!",
+                `\uC815\uB2F5: \`${st2.displayAnswer}\``,
+                "",
+                "\uCC44\uD305\uCC3D\uC5D0\uC11C \uAC00\uC7A5 \uBA3C\uC800 \uC815\uB2F5\uC744 \uB9DE\uD78C \uC2DC\uCCAD\uC790\uAC00 \uB098\uC624\uBA74 \uBD07\uC774 \uC790\uB3D9\uC73C\uB85C \uC54C\uB9AC\uACE0 \uB9C8\uAC10\uD569\uB2C8\uB2E4.",
+                "\uC218\uB3D9 \uB9C8\uAC10: `/quizend`"
+              ]
+            }
+          };
+        }
+        const st = await readQuizState(blob);
+        if (!st) {
+          return {
+            level: "log",
+            title: "\uC2A4\uD53C\uB4DC \uD034\uC988",
+            body: {
+              lines: [
+                "\uC9C4\uD589 \uC911\uC778 \uD034\uC988\uAC00 \uC5C6\uC5B4\uC694.",
+                "\uC2DC\uC791: `/quiz [\uC815\uB2F5] [\uC9C8\uBB38(\uC120\uD0DD)]` (\uC608: `/quiz \uC6B0\uB7ED \uBC29\uAE08 \uC7A1\uC740 \uBB3C\uACE0\uAE30\uB294?`)"
+              ]
+            }
+          };
+        }
+        if (st.active) {
+          return {
+            level: "action",
+            title: "\u{1F3AF} \uC2A4\uD53C\uB4DC \uD034\uC988 \uC9C4\uD589 \uC911",
+            body: {
+              lines: [
+                st.question ? `\uC9C8\uBB38: **${st.question}**` : "\uC9C8\uBB38: \uBC29\uC1A1 \uC9C4\uD589 \uC911!",
+                `\uC815\uB2F5: \`${st.displayAnswer}\``,
+                `\uC2DC\uC791 \uC2DC\uAC01: ${st.startedAt.slice(11, 19)}`,
+                "",
+                "\uB9C8\uAC10: `/quizend`"
+              ]
+            }
+          };
+        }
+        return {
+          level: "resolved",
+          title: "\u{1F3AF} \uCD5C\uADFC \uD034\uC988 \uACB0\uACFC",
+          body: {
+            lines: [
+              `\uC815\uB2F5: \`${st.displayAnswer}\``,
+              st.winner ? `\uC6B0\uC2B9\uC790: **@${st.winner.author}** (${st.winner.elapsedSec}\uCD08 \uB9CC\uC5D0 \uC815\uB2F5!)` : "\uC6B0\uC2B9\uC790 \uC5C6\uC774 \uB9C8\uAC10\uB428"
+            ]
+          }
+        };
+      }
+      case "quizend": {
+        const st = await stopQuiz(blob);
+        return {
+          level: "log",
+          title: "\uC2A4\uD53C\uB4DC \uD034\uC988 \uB9C8\uAC10",
+          body: {
+            lines: st?.winner ? [
+              `\uC815\uB2F5: \`${st.displayAnswer}\``,
+              `\uC6B0\uC2B9\uC790: **@${st.winner.author}** (${st.winner.elapsedSec}\uCD08 \uCEF7!)`
+            ] : [
+              "\uD034\uC988\uB97C \uB9C8\uAC10\uD588\uC5B4\uC694."
+            ]
+          }
+        };
+      }
+      case "attendance": {
+        const st = await readAttendanceState(blob);
+        const top10 = Object.values(st.entries).sort((a, b) => a.seq - b.seq).slice(0, 10);
+        return {
+          level: "log",
+          title: `\uCD9C\uC11D\uCCB4\uD06C \uD604\uD669 (${st.dayKey})`,
+          suffix: `${st.total}\uBA85 \uCD9C\uC11D`,
+          body: {
+            lines: [
+              `\uC624\uB298 \uCD1D **${st.total}\uBA85**\uC758 \uC2DC\uCCAD\uC790\uAC00 \uCD9C\uC11D\uD588\uC5B4\uC694.`,
+              ...top10.length ? [
+                "",
+                "\u{1F3C6} **\uC5BC\uB9AC\uBC84\uB4DC \uCD9C\uC11D \uBA85\uC608\uC758 \uC804\uB2F9**"
+              ] : [],
+              ...top10.map((e) => `${e.seq}\uB4F1. @${e.author} (${e.at.slice(11, 19)})`),
+              st.total > top10.length ? `\u2026\uC678 ${st.total - top10.length}\uBA85 \uCD9C\uC11D \uC644\uB8CC` : "",
+              "",
+              "\uC2DC\uCCAD\uC790\uB294 \uCC44\uD305\uC5D0 `!\uCD9C\uC11D` \uC744 \uCE58\uBA74 \uC790\uB3D9\uC73C\uB85C \uCD9C\uC11D \uBC88\uD638\uAC00 \uBD80\uC5EC\uB429\uB2C8\uB2E4."
+            ].filter(Boolean)
+          }
+        };
+      }
+      case "draw": {
+        const title = args.trim();
+        if (title) {
+          const st2 = await startDraw(blob, title);
+          return {
+            level: "action",
+            title: "\u{1F3B0} \uC2DC\uCCAD\uC790 \uC989\uC11D \uCD94\uCCA8 \uC2DC\uC791",
+            body: {
+              facts: [
+                actorFact("telegram", who)
+              ],
+              lines: [
+                `\uC8FC\uC81C: **${st2.title}**`,
+                "",
+                "\uC2DC\uCCAD\uC790\uB294 \uCC44\uD305\uCC3D\uC5D0 `!\uCC38\uC5EC [\uB0B4\uC6A9]` \uC744 \uC785\uB825\uD558\uBA74 \uC2E4\uC2DC\uAC04\uC73C\uB85C \uC751\uBAA8\uB429\uB2C8\uB2E4.",
+                "OBS \uD654\uBA74(`/overlay/draw`)\uC5D0 \uCD94\uCCA8 \uBC30\uC9C0\uAC00 \uC2E4\uC2DC\uAC04\uC73C\uB85C \uD45C\uC2DC\uB429\uB2C8\uB2E4.",
+                "\uCD94\uCCA8 \uC2E4\uD589: `/drawpick` \xB7 \uCD08\uAE30\uD654: `/drawreset`"
+              ]
+            }
+          };
+        }
+        const st = await readDrawState(blob);
+        const count = Object.keys(st.entries).length;
+        return {
+          level: "log",
+          title: st.active ? "\u{1F3B0} \uCD94\uCCA8 \uC9C4\uD589 \uC911" : "\u{1F3B0} \uC2DC\uCCAD\uC790 \uCD94\uCCA8 \uD604\uD669",
+          suffix: `${count}\uBA85 \uC751\uBAA8`,
+          body: {
+            lines: [
+              st.title ? `\uC8FC\uC81C: **${st.title}**` : "\uC8FC\uC81C: \uC2DC\uCCAD\uC790 \uC989\uC11D \uCD94\uCCA8",
+              `\uD604\uC7AC \uC751\uBAA8\uC790: **${count}\uBA85**`,
+              st.winner ? `\uCD5C\uADFC \uB2F9\uCCA8\uC790: **@${st.winner.entry.author}** (${st.winner.entry.text || "\uB0B4\uC6A9 \uC5C6\uC74C"})` : "",
+              "",
+              "\uC0C8 \uCD94\uCCA8 \uC2DC\uC791: `/draw [\uC8FC\uC81C]`",
+              "\uB2F9\uCCA8\uC790 \uCD94\uCCA8: `/drawpick` (OBS \uB8F0\uB81B \uC5F0\uB3D9)",
+              "\uCD94\uCCA8 \uCD08\uAE30\uD654: `/drawreset`"
+            ].filter(Boolean)
+          }
+        };
+      }
+      case "drawlist": {
+        const st = await readDrawState(blob);
+        const list = Object.values(st.entries);
+        return {
+          level: "log",
+          title: "\u{1F3B0} \uCD94\uCCA8 \uCC38\uC5EC\uC790 \uBAA9\uB85D",
+          suffix: `${list.length}\uBA85`,
+          body: {
+            lines: [
+              `\uCD1D **${list.length}\uBA85** \uCC38\uC5EC \uC911`,
+              ...list.slice(0, 15).map((e, i) => `${i + 1}. @${e.author}${e.text ? ` - "${e.text}"` : ""}`),
+              list.length > 15 ? `\u2026\uC678 ${list.length - 15}\uBA85` : ""
+            ].filter(Boolean)
+          }
+        };
+      }
+      case "drawpick": {
+        const res = await pickDrawWinner(blob);
+        if (!res.winner) {
+          return {
+            level: "warning",
+            title: "\uCD94\uCCA8 \uC2E4\uD328",
+            body: {
+              lines: [
+                "\uC751\uBAA8\uD55C \uC2DC\uCCAD\uC790\uAC00 \uC5C6\uC5B4\uC694. `!\uCC38\uC5EC [\uB0B4\uC6A9]` \uC73C\uB85C \uBA3C\uC800 \uC751\uBAA8\uB97C \uBC1B\uC544\uC8FC\uC138\uC694."
+              ]
+            }
+          };
+        }
+        return {
+          level: "resolved",
+          title: "\u{1F389} \uB2F9\uCCA8\uC790 \uBC1C\uD45C!",
+          suffix: `\uCD1D ${res.total}\uBA85 \uC911 \uB2F9\uCCA8`,
+          body: {
+            facts: [
+              actorFact("telegram", who)
+            ],
+            lines: [
+              `\u{1F451} \uB2F9\uCCA8\uC790: **@${res.winner.entry.author}**`,
+              res.winner.entry.text ? `\u{1F4AC} \uB0B4\uC6A9: "${res.winner.entry.text}"` : "",
+              "",
+              "OBS \uBC29\uC1A1 \uD654\uBA74(`/overlay/draw`)\uC5D0\uC11C \uCD95\uD558 \uB8F0\uB81B \uBC0F \uD3ED\uC8FD \uC560\uB2C8\uBA54\uC774\uC158\uC774 10\uCD08\uAC04 \uC7AC\uC0DD\uB429\uB2C8\uB2E4!"
+            ].filter(Boolean)
+          }
+        };
+      }
+      case "drawreset": {
+        await resetDraw(blob);
+        return {
+          level: "resolved",
+          title: "\u{1F3B0} \uCD94\uCCA8 \uCD08\uAE30\uD654 \uC644\uB8CC",
+          body: {
+            lines: [
+              "\uCD94\uCCA8 \uCC38\uC5EC\uC790 \uBAA9\uB85D\uC744 \uAE68\uB057\uC774 \uBE44\uC6E0\uC5B4\uC694."
             ]
           }
         };
@@ -21123,6 +21814,32 @@ async function handleNightbotRequest(req, url, blob) {
     }
     return textResponse(await handleReport(blob, channel, nightbotUserName(req), requestedQuery.replace(/^신고\s*/, "")));
   }
+  if (/^(출석|출첵)(\s|$)/.test(requestedQuery)) {
+    if (isNightbotTimer(req)) return textResponse("");
+    const res = await recordAttendance(blob, nightbotUserName(req), nightbotUserName(req));
+    if (res.isFirst) {
+      return textResponse(`\u{1F389} ${res.entry.author}\uB2D8, \uC624\uB298 ${res.entry.seq}\uBC88\uC9F8 \uCD9C\uC11D \uC644\uB8CC! (\uCD1D ${res.total}\uBA85)`);
+    }
+    return textResponse(`\u{1F4CC} ${res.entry.author}\uB2D8\uC740 \uC774\uBBF8 \uC624\uB298 ${res.entry.seq}\uBC88\uC9F8\uB85C \uCD9C\uC11D\uD558\uC168\uC5B4\uC694!`);
+  }
+  if (/^(참여|응모)(\s|$)/.test(requestedQuery)) {
+    if (isNightbotTimer(req)) return textResponse("");
+    const text = requestedQuery.replace(/^(참여|응모)\s*/, "");
+    const res = await addDrawEntry(blob, nightbotUserName(req), nightbotUserName(req), text);
+    if (!res.success) {
+      return textResponse("\uC9C4\uD589 \uC911\uC778 \uC2DC\uCCAD\uC790 \uCD94\uCCA8\uC774 \uC5C6\uC5B4\uC694.");
+    }
+    return textResponse(`\u{1F39F}\uFE0F ${nightbotUserName(req)}\uB2D8 \uC751\uBAA8 \uC644\uB8CC! (\uD604\uC7AC \uCD1D ${res.total}\uBA85 \uCC38\uC5EC \uC911)`);
+  }
+  if (/^정답(\s|$)/.test(requestedQuery)) {
+    if (isNightbotTimer(req)) return textResponse("");
+    const text = requestedQuery.replace(/^정답\s*/, "");
+    const win = await checkAndClaimQuiz(blob, nightbotUserName(req), nightbotUserName(req), text);
+    if (win) {
+      return textResponse(`\u{1F389} \uC815\uB2F5! ${win.author}\uB2D8\uC774 \uAC00\uC7A5 \uBA3C\uC800 \uB9DE\uD788\uC168\uC2B5\uB2C8\uB2E4! (${win.elapsedSec}\uCD08 \uCEF7)`);
+    }
+    return textResponse("");
+  }
   const toggle = botToggleWord(requestedQuery);
   if (toggle !== null) {
     if (!canToggleFromNightbot(req)) return textResponse("");
@@ -21341,6 +22058,15 @@ async function route(req, url, blob) {
       ok: true,
       channel,
       target
+    });
+  }
+  if (url.pathname === "/draw" || url.pathname === "/overlay/draw") {
+    return htmlResponse(renderDrawOverlay());
+  }
+  if (url.pathname === "/api/draw") {
+    return jsonResponse({
+      ok: true,
+      ...await readDrawState(blob)
     });
   }
   const shortMatch = url.pathname.match(/^\/m\/([^/]+)\/?$/);

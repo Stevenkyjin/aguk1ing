@@ -2276,6 +2276,18 @@ var init_notify = __esm({
         description: "\uC624\uC804 9\uC2DC \uC815\uAE30 \uC548\uC2EC \uBE0C\uB9AC\uD551 (/briefing)"
       },
       {
+        command: "quiz",
+        description: "\uC2A4\uD53C\uB4DC \uD034\uC988 \uC2DC\uC791/\uC0C1\uD0DC (/quiz [\uC815\uB2F5] [\uC9C8\uBB38], /quizend)"
+      },
+      {
+        command: "attendance",
+        description: "\uC624\uB298 \uCD9C\uC11D\uCCB4\uD06C \uD604\uD669 (/\uCD9C\uC11D)"
+      },
+      {
+        command: "draw",
+        description: "\uC2DC\uCCAD\uC790 \uC989\uC11D \uCD94\uCCA8 (/draw [\uC8FC\uC81C], /drawpick, /drawreset)"
+      },
+      {
         command: "help",
         description: "\uBA85\uB839\uC5B4 \uBAA9\uB85D"
       }
@@ -2313,7 +2325,18 @@ var init_notify = __esm({
       \uC2E0\uACE0\uB9AC\uC14B: "reportreset",
       \uBE0C\uB9AC\uD551: "briefing",
       \uBAA8\uB2DD: "briefing",
-      \uB9AC\uD3EC\uD2B8: "briefing"
+      \uB9AC\uD3EC\uD2B8: "briefing",
+      \uD034\uC988: "quiz",
+      \uD034\uC988\uB05D: "quizend",
+      \uCD9C\uC11D: "attendance",
+      \uCD9C\uC11D\uCCB4\uD06C: "attendance",
+      \uCD9C\uCCB5: "attendance",
+      \uCD94\uCCA8: "draw",
+      \uCD94\uCCA8\uD558\uAE30: "drawpick",
+      \uCD94\uCCA8\uBF51\uAE30: "drawpick",
+      \uCD94\uCCA8\uBAA9\uB85D: "drawlist",
+      \uCD94\uCCA8\uCD08\uAE30\uD654: "drawreset",
+      \uCD94\uCCA8\uB9AC\uC14B: "drawreset"
     };
     DOT = {
       critical: "\u{1F534}",
