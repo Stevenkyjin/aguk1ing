@@ -80,7 +80,7 @@ Deno.test("!호출: 기능이 비활성화(OFF)되면 꺼져 있다는 안내를
   assertEquals(replyAfter.startsWith("🚨"), true);
 });
 
-Deno.test("텔레그램 명령어: /call 및 /police (/singo) 로 기능 켜기/끄기 및 상태 조회", async () => {
+Deno.test("텔레그램 명령어: /call 및 /police 로 기능 켜기/끄기 및 상태 조회", async () => {
   const blob = memoryBlob();
   const hook = telegramCommands(blob, new URL("https://example.com"));
 
@@ -114,12 +114,17 @@ Deno.test("텔레그램 명령어: /call 및 /police (/singo) 로 기능 켜기/
   assertMatch(resPoliceOn?.title || "", /!신고 기능 켜짐/);
   assertEquals(await isReportEnabled(blob, CHANNEL), true);
 
-  // 7. /singo off / on 호환성
-  const resSingoOff = await hook("singo", "off", "관리자");
-  assertMatch(resSingoOff?.title || "", /!신고 기능 꺼짐/);
+  // 7. /policeoff 단축 명령어
+  const resPoliceOffShort = await hook("policeoff", "", "관리자");
+  assertMatch(resPoliceOffShort?.title || "", /!신고 기능 꺼짐/);
   assertEquals(await isReportEnabled(blob, CHANNEL), false);
 
-  // 8. /report off / on 호환성
+  // 8. /policeon 단축 명령어
+  const resPoliceOnShort = await hook("policeon", "", "관리자");
+  assertMatch(resPoliceOnShort?.title || "", /!신고 기능 켜짐/);
+  assertEquals(await isReportEnabled(blob, CHANNEL), true);
+
+  // 9. /report on 호환성
   const resReportOn = await hook("report", "on", "관리자");
   assertMatch(resReportOn?.title || "", /!신고 기능 켜짐/);
   assertEquals(await isReportEnabled(blob, CHANNEL), true);

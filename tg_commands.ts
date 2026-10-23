@@ -312,13 +312,10 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
       case "police":
       case "policeon":
       case "policeoff":
-      case "singo":
-      case "singon":
-      case "singoff":
         return await featureToggleReply(
           blob,
           "report",
-          (name === "police" || name === "singo") ? args : (name.endsWith("on") ? "on " + args : "off " + args),
+          name === "police" ? args : (name === "policeon" ? "on " + args : "off " + args),
           who,
         );
       case "report": {
