@@ -7,7 +7,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.22 Ver. 1.9.12
+// 2026.10.23 Ver. 2.0.0
 // restore_sqlite.ts — SQLite 표 교체를 분리해 실패 주입 테스트가 가능하도록 한다.
 
 export type RestoreSqlite = {
