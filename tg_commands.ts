@@ -48,6 +48,7 @@ import {
 } from "./youtube_mod.ts";
 import {
   checkAndClaimQuiz,
+  formatMention,
   getTopChatters,
   pickDrawWinner,
   readAttendanceState,
@@ -365,7 +366,7 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
             lines: [
               `정답: \`${st.displayAnswer}\``,
               st.winner
-                ? `우승자: **@${st.winner.author}** (${st.winner.elapsedSec}초 만에 정답!)`
+                ? `우승자: **${formatMention(st.winner.author)}** (${st.winner.elapsedSec}초 만에 정답!)`
                 : "우승자 없이 마감됨",
             ],
           },
@@ -380,7 +381,7 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
             lines: st?.winner
               ? [
                   `정답: \`${st.displayAnswer}\``,
-                  `우승자: **@${st.winner.author}** (${st.winner.elapsedSec}초 컷!)`,
+                  `우승자: **${formatMention(st.winner.author)}** (${st.winner.elapsedSec}초 컷!)`,
                 ]
               : ["퀴즈를 마감했어요."],
           },
@@ -399,7 +400,7 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
             lines: [
               `오늘 총 **${st.total}명**의 시청자가 출석했어요.`,
               ...(top10.length ? ["", "🏆 **얼리버드 출석 명예의 전당**"] : []),
-              ...top10.map((e) => `${e.seq}등. @${e.author} (${e.at.slice(11, 19)})`),
+              ...top10.map((e) => `${e.seq}등. ${formatMention(e.author)} (${e.at.slice(11, 19)})`),
               st.total > top10.length ? `…외 ${st.total - top10.length}명 출석 완료` : "",
               "",
               "시청자는 채팅에 `!출석` 을 치면 자동으로 출석 번호가 부여됩니다.",
@@ -436,7 +437,7 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
             lines: [
               st.title ? `주제: **${st.title}**` : "주제: 시청자 즉석 추첨",
               `현재 응모자: **${count}명**`,
-              st.winner ? `최근 당첨자: **@${st.winner.entry.author}** (${st.winner.entry.text || "내용 없음"})` : "",
+              st.winner ? `최근 당첨자: **${formatMention(st.winner.entry.author)}** (${st.winner.entry.text || "내용 없음"})` : "",
               "",
               "새 추첨 시작: `/draw [주제]`",
               "당첨자 추첨: `/drawpick` (OBS 룰렛 연동)",
@@ -455,7 +456,7 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
           body: {
             lines: [
               `총 **${list.length}명** 참여 중`,
-              ...list.slice(0, 15).map((e, i) => `${i + 1}. @${e.author}${e.text ? ` - "${e.text}"` : ""}`),
+              ...list.slice(0, 15).map((e, i) => `${i + 1}. ${formatMention(e.author)}${e.text ? ` - "${e.text}"` : ""}`),
               list.length > 15 ? `…외 ${list.length - 15}명` : "",
             ].filter(Boolean),
           },
@@ -477,7 +478,7 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
           body: {
             facts: [actorFact("telegram", who)],
             lines: [
-              `👑 당첨자: **@${res.winner.entry.author}**`,
+              `👑 당첨자: **${formatMention(res.winner.entry.author)}**`,
               res.winner.entry.text ? `💬 내용: "${res.winner.entry.text}"` : "",
               "",
               "OBS 방송 화면(`/overlay/draw`)에서 축하 룰렛 및 폭죽 애니메이션이 10초간 재생됩니다!",

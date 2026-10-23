@@ -24,6 +24,12 @@ import { type BlobStore, broadcastDay, getJSONOr } from "./core.ts";
 import { escapeHtml } from "./notify.ts";
 import { toNfc } from "./shared.ts";
 
+// 닉네임 앞의 중복 @를 정리하여 항상 @ 1개로 통일 ("@@홍길동" -> "@홍길동")
+export function formatMention(name?: string | null): string {
+  const clean = toNfc(String(name || "")).trim().replace(/^[@＠]+/, "");
+  return clean ? `@${clean}` : "@시청자";
+}
+
 // ── 1. 스피드 퀴즈 (Speed Quiz) ───────────────────────────────────
 
 export const QUIZ_STATE_KEY = "engagement_quiz";

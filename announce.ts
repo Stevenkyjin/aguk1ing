@@ -57,6 +57,7 @@ import { type DonationToday, readDonationToday } from "./donation.ts";
 import { countYouTube } from "./usage.ts";
 import { banUser, pollLiveChat, postVodComment } from "./youtube_mod.ts";
 import {
+  formatMention,
   getTopChatters,
   readAttendanceState,
   readChatActivityState,
@@ -879,7 +880,7 @@ export async function handleAnnouncementRunDue(
               if (quizWinner) {
                 await notifyAlert(blob, "info", "🎯 퀴즈 정답자 탄생!", {
                   lines: [
-                    `1등: **@${quizWinner.author}** (${quizWinner.elapsedSec}초 컷!)`,
+                    `1등: **${formatMention(quizWinner.author)}** (${quizWinner.elapsedSec}초 컷!)`,
                     `정답: \`${quizWinner.text}\``,
                     "스피드 퀴즈가 성공적으로 마감되었습니다.",
                   ],
@@ -1271,11 +1272,11 @@ export function buildStreamSettlement(
     `📦 ${formatStackForChat(stack).replace(/^📢\s*/, "")}`,
   ];
   if (engagement?.attendanceFirst) {
-    lines.push(`🥇 오늘 출석 1등: @${engagement.attendanceFirst}`);
+    lines.push(`🥇 오늘 출석 1등: ${formatMention(engagement.attendanceFirst)}`);
   }
   if (engagement?.topChatters?.length) {
     const chattersText = engagement.topChatters
-      .map((c, i) => `${i + 1}위 @${c.author}(${c.count}개)`)
+      .map((c, i) => `${i + 1}위 ${formatMention(c.author)}(${c.count}개)`)
       .join(" · ");
     lines.push(`💬 오늘 채팅 활력왕: ${chattersText}`);
   }

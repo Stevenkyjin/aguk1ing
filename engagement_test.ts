@@ -2,6 +2,7 @@ import { assertEquals, assertNotEquals } from "https://deno.land/std@0.224.0/ass
 import {
   addDrawEntry,
   checkAndClaimQuiz,
+  formatMention,
   getTopChatters,
   normalizeQuizAnswer,
   pickDrawWinner,
@@ -32,6 +33,18 @@ function memoryBlob(seed: Record<string, unknown> = {}) {
     list: () => Promise.resolve([...store.keys()].map((key) => ({ key }))),
   } as any;
 }
+
+Deno.test("formatMention: 중복 @ 기호 방어 및 @ 1개로 통일", () => {
+  assertEquals(formatMention("JiN_KY_00"), "@JiN_KY_00");
+  assertEquals(formatMention("@JiN_KY_00"), "@JiN_KY_00");
+  assertEquals(formatMention("@@JiN_KY_00"), "@JiN_KY_00");
+  assertEquals(formatMention("@@@수맘WantYou"), "@수맘WantYou");
+  assertEquals(formatMention("＠전각골뱅이"), "@전각골뱅이");
+  assertEquals(formatMention("  @공백포함  "), "@공백포함");
+  assertEquals(formatMention(""), "@시청자");
+  assertEquals(formatMention(null), "@시청자");
+  assertEquals(formatMention(undefined), "@시청자");
+});
 
 Deno.test("normalizeQuizAnswer: 공백·특수문자 무시 및 정규화", () => {
   assertEquals(normalizeQuizAnswer("  우럭!  "), "우럭");
