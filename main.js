@@ -56,16 +56,29 @@ function originOf(raw, fallback) {
 }
 function extractReportTarget(content) {
   const trimmed = toNfc(String(content || "")).replace(/\s+/g, " ").trim();
-  const match = trimmed.match(/^@?([^\s,]+)(?:\s+(.*))?$/);
-  if (!match) return {
-    target: "\uC2E0\uACE0\uB300\uC0C1",
-    reason: trimmed
-  };
-  const target = match[1].replace(/^@+/, "").trim();
+  const hasAt = /^[@＠]/.test(trimmed);
+  const match = trimmed.match(/^[@＠]+([^\s,]+)(?:\s+(.*))?$/);
+  if (!match) {
+    const fallbackMatch = trimmed.match(/^([^\s,]+)(?:\s+(.*))?$/);
+    if (!fallbackMatch) return {
+      target: "\uC2E0\uACE0\uB300\uC0C1",
+      reason: trimmed,
+      hasAt: false
+    };
+    const target2 = fallbackMatch[1].replace(/^[@＠]+/, "").trim();
+    const reason2 = (fallbackMatch[2] ?? "").trim();
+    return {
+      target: target2 || "\uC2E0\uACE0\uB300\uC0C1",
+      reason: reason2,
+      hasAt: false
+    };
+  }
+  const target = match[1].replace(/^[@＠]+/, "").trim();
   const reason = (match[2] ?? "").trim();
   return {
     target: target || "\uC2E0\uACE0\uB300\uC0C1",
-    reason
+    reason,
+    hasAt: true
   };
 }
 var EMOJI_MAP, PRIMARY_CHANNEL, STACK_ORIGIN, EXCEL_ORIGIN, RESERVED_NAMES, MAX_CHANNEL_LENGTH, MAX_ITEM_LENGTH;
@@ -15394,7 +15407,8 @@ function timeoutSeconds() {
 function parseReport(text) {
   const m = (text || "").trim().match(/^!(?:신고|report)\s+(.+)/i);
   if (!m) return null;
-  const { target } = extractReportTarget(m[1]);
+  const { target, hasAt } = extractReportTarget(m[1]);
+  if (!hasAt) return null;
   if (!target || target === "\uC2E0\uACE0\uB300\uC0C1" || target.length < 2) return null;
   if (/^!/.test(target)) return null;
   if (/https?:\/\/|www\.|[\w-]+\.(?:com|net|kr|gg|io|xyz|link|tv|me)\b/i.test(target)) return null;
@@ -17975,9 +17989,15 @@ async function handleReport(blob, channel, caller, rawContent) {
     if (!await passCooldown2(blob, `report_usage_${channel}`, USAGE_COOLDOWN_MS2)) {
       return "";
     }
-    return "\uC0AC\uC6A9\uBC95 : !\uC2E0\uACE0 [\uB300\uC0C1] [\uC0AC\uC720] (\uC608: !\uC2E0\uACE0 \uD64D\uAE38\uB3D9 \uB3C4\uBC30 \uBC0F \uC695\uC124)";
+    return "\uC0AC\uC6A9\uBC95 : !\uC2E0\uACE0 @[\uB300\uC0C1] [\uC0AC\uC720] (\uC608: !\uC2E0\uACE0 @\uD64D\uAE38\uB3D9 \uB3C4\uBC30 \uBC0F \uC695\uC124)";
   }
-  const { target } = extractReportTarget(content);
+  const { target, reason, hasAt } = extractReportTarget(content);
+  if (!hasAt || !target || target === "\uC2E0\uACE0\uB300\uC0C1") {
+    if (!await passCooldown2(blob, `report_usage_${channel}`, USAGE_COOLDOWN_MS2)) {
+      return "";
+    }
+    return "\u{1F645} \uC2E0\uACE0 \uB300\uC0C1 \uB2C9\uB124\uC784 \uC55E\uC5D0 @\uB97C \uBD99\uC5EC\uC8FC\uC138\uC694. (\uC608: !\uC2E0\uACE0 @\uB2C9\uB124\uC784 \uC0AC\uC720)";
+  }
   if (await isTargetProtected(blob, channel, target)) {
     return "\u{1F645} \uD654\uC774\uD2B8\uB9AC\uC2A4\uD2B8\uB294 \uC2E0\uACE0\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.";
   }
@@ -18019,7 +18039,7 @@ async function handleReport(blob, channel, caller, rawContent) {
         at: isoNow
       });
     }
-    const { target: target2, reason } = extractReportTarget(content);
+    const { target: target2, reason: reason2 } = extractReportTarget(content);
     const targetKey = target2.toLowerCase();
     const rs = await readReports(blob);
     if (!rs.targets) rs.targets = {};
@@ -18054,7 +18074,7 @@ async function handleReport(blob, channel, caller, rawContent) {
       atKst,
       caller: caller ? toNfc(caller).trim() : "\uC2DC\uCCAD\uC790",
       target: target2,
-      reason: reason || "(\uC0AC\uC720 \uBBF8\uAE30\uC7AC)",
+      reason: reason2 || "(\uC0AC\uC720 \uBBF8\uAE30\uC7AC)",
       count: cumulativeCount
     };
     const logsKey = `${FEATURE_REPORT_LOGS_PREFIX}${channel}`;
@@ -18067,7 +18087,7 @@ async function handleReport(blob, channel, caller, rawContent) {
     return {
       send: true,
       target: target2,
-      reason,
+      reason: reason2,
       reporters: cumulativeReporters,
       count: cumulativeCount
     };
