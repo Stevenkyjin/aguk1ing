@@ -15301,11 +15301,13 @@ init_shared();
 var YT_CHAT_STATE_KEY = "ytchat_state";
 var BUCKET_MS = 3e4;
 var MIN_MSGS = 20;
-var SPIKE_FACTOR = 2;
+var MIN_LAUGH_MSGS = 18;
+var SUPER_MSGS = 35;
+var SPIKE_FACTOR = 2.5;
 var LAUGH_PCT = 60;
-var RECENT_WINDOW = 10;
+var RECENT_WINDOW = 20;
 var MAX_HIGHLIGHTS = 100;
-var MERGE_GAP_MS = BUCKET_MS;
+var MERGE_GAP_MS = 6e4;
 function isLaughMessage(text) {
   if (!text) return false;
   const kh = (text.match(/[ㅋㅎ]/g) || []).length;
@@ -15330,23 +15332,34 @@ function median(nums) {
   const mid = Math.floor(a.length / 2);
   return a.length % 2 ? a[mid] : (a[mid - 1] + a[mid]) / 2;
 }
-function evaluateBucket(msgs, laughs, recent) {
-  if (msgs < MIN_MSGS) return null;
+function evaluateBucket(msgs, laughs, recent, minMsgs) {
+  const threshold = minMsgs ?? MIN_MSGS;
+  if (msgs < Math.min(threshold, MIN_LAUGH_MSGS)) return null;
   const laughPct = msgs > 0 ? Math.round(laughs / msgs * 100) : 0;
-  const base = Math.max(MIN_MSGS, median(recent) * SPIKE_FACTOR);
-  if (msgs >= base) return {
+  const med = median(recent);
+  const spikeThreshold = Math.max(threshold, med * SPIKE_FACTOR);
+  const isBurst = msgs >= spikeThreshold;
+  const isLaugh = laughPct >= LAUGH_PCT && msgs >= Math.min(threshold, MIN_LAUGH_MSGS);
+  if (!isBurst && !isLaugh) return null;
+  const isSuper = msgs >= SUPER_MSGS || med >= 10 && msgs >= med * 3.5;
+  let kind = "burst";
+  if (isBurst && isLaugh) {
+    kind = "combo";
+  } else if (isSuper) {
+    kind = "super";
+  } else if (isLaugh) {
+    kind = "laugh";
+  }
+  const laughBonus = laughPct >= 50 ? 1 + laughPct / 100 * 0.4 : 1;
+  const superBonus = isSuper ? 1.5 : kind === "combo" ? 1.3 : 1;
+  const score = Math.round(msgs * laughBonus * superBonus);
+  return {
     atMs: 0,
     msgs,
     laughPct,
-    kind: "burst"
+    kind,
+    score
   };
-  if (laughPct >= LAUGH_PCT) return {
-    atMs: 0,
-    msgs,
-    laughPct,
-    kind: "laugh"
-  };
-  return null;
 }
 function finalizeBuckets(state, now) {
   if (!state.startedAt) return;
@@ -15368,7 +15381,11 @@ function finalizeBuckets(state, now) {
     delete buckets[idx];
   }
   highlights = mergeConsecutiveHighlights(highlights);
-  while (highlights.length > MAX_HIGHLIGHTS) highlights.shift();
+  if (highlights.length > MAX_HIGHLIGHTS) {
+    highlights.sort((a, b) => (b.score ?? b.msgs) - (a.score ?? a.msgs));
+    highlights = highlights.slice(0, MAX_HIGHLIGHTS);
+    highlights.sort((a, b) => a.atMs - b.atMs);
+  }
   state.buckets = buckets;
   state.recent = recent;
   state.highlights = highlights;
@@ -15398,17 +15415,40 @@ function mergeConsecutiveHighlights(highlights) {
 function pickPeak(group) {
   let peak = group[0];
   let maxLaughPct = group[0].laughPct;
-  let hasLaugh = group[0].kind === "laugh";
+  let maxScore = group[0].score ?? group[0].msgs;
+  let hasLaugh = group[0].kind === "laugh" || group[0].kind === "combo";
+  let hasBurst = group[0].kind === "burst" || group[0].kind === "super" || group[0].kind === "combo";
+  let hasSuper = group[0].kind === "super" || group[0].msgs >= SUPER_MSGS;
+  let totalMsgs = group[0].msgs;
   for (let i = 1; i < group.length; i++) {
-    if (group[i].msgs > peak.msgs) peak = group[i];
-    if (group[i].laughPct > maxLaughPct) maxLaughPct = group[i].laughPct;
-    if (group[i].kind === "laugh") hasLaugh = true;
+    const h = group[i];
+    totalMsgs += h.msgs;
+    if (h.msgs > peak.msgs) peak = h;
+    if (h.laughPct > maxLaughPct) maxLaughPct = h.laughPct;
+    if ((h.score ?? h.msgs) > maxScore) maxScore = h.score ?? h.msgs;
+    if (h.kind === "laugh" || h.kind === "combo") hasLaugh = true;
+    if (h.kind === "burst" || h.kind === "super" || h.kind === "combo") hasBurst = true;
+    if (h.kind === "super" || h.msgs >= SUPER_MSGS) hasSuper = true;
   }
+  let kind = peak.kind;
+  if (hasBurst && hasLaugh) {
+    kind = "combo";
+  } else if (hasSuper) {
+    kind = "super";
+  } else if (hasLaugh) {
+    kind = "laugh";
+  } else {
+    kind = "burst";
+  }
+  const durationSec = Math.max(30, Math.round((group[group.length - 1].atMs - group[0].atMs) / 1e3) + 30);
   return {
     atMs: peak.atMs,
     msgs: peak.msgs,
     laughPct: maxLaughPct,
-    kind: hasLaugh ? "laugh" : peak.kind
+    kind,
+    score: maxScore,
+    totalMsgs: group.length > 1 ? totalMsgs : void 0,
+    durationSec: group.length > 1 ? durationSec : void 0
   };
 }
 function addMessages(state, messages) {
@@ -15429,7 +15469,31 @@ function addMessages(state, messages) {
   }
   state.buckets = buckets;
 }
-function formatHighlightTimeline(highlights) {
+function highlightTag(h) {
+  if (h.kind === "combo") {
+    return {
+      icon: "\u{1F525}\u{1F923}",
+      tag: "\uD3ED\uBC1C+\uBE75\uD130\uC9D0"
+    };
+  }
+  if (h.kind === "super") {
+    return {
+      icon: "\u{1F4A5}",
+      tag: "\uCD08\uB300\uBC15 \uD3ED\uBC1C"
+    };
+  }
+  if (h.kind === "laugh") {
+    return {
+      icon: "\u{1F602}",
+      tag: "\uBE75\uD130\uC9D0"
+    };
+  }
+  return {
+    icon: "\u{1F525}",
+    tag: "\uCC44\uD305 \uD3ED\uBC1C"
+  };
+}
+function formatHighlightTimeline(highlights, videoId) {
   if (!highlights.length) {
     return [
       "\uC544\uC9C1 \uAE30\uB85D\uB41C \uD558\uC774\uB77C\uC774\uD2B8\uAC00 \uC5C6\uC5B4\uC694.",
@@ -15440,9 +15504,12 @@ function formatHighlightTimeline(highlights) {
     ...highlights
   ].sort((a, b) => a.atMs - b.atMs);
   return top.map((h) => {
-    const icon2 = h.kind === "laugh" ? "\u{1F602}" : "\u{1F525}";
-    const tag = h.kind === "laugh" ? "\uBE75\uD130\uC9D0" : "\uCC44\uD305 \uD3ED\uBC1C";
-    return `${icon2} \`${clockFromMs(h.atMs)}\` ${tag} (${h.msgs}\uAC1C${h.laughPct ? `, \u314B ${h.laughPct}%` : ""})`;
+    const { icon: icon2, tag } = highlightTag(h);
+    const timeStr = clockFromMs(h.atMs);
+    const timeDisplay = videoId ? `[${timeStr}](https://youtu.be/${videoId}?t=${Math.floor(h.atMs / 1e3)})` : `\`${timeStr}\``;
+    const laughInfo = h.laughPct ? `, \u314B ${h.laughPct}%` : "";
+    const durationInfo = h.durationSec && h.durationSec > 30 ? `, ${Math.round(h.durationSec / 60 * 10) / 10}\uBD84 \uC9C0\uC18D` : "";
+    return `${icon2} ${timeDisplay} ${tag} (${h.msgs}\uAC1C${laughInfo}${durationInfo})`;
   });
 }
 async function readChatState(blob) {
@@ -15459,17 +15526,17 @@ function formatHighlightComment(highlights) {
     ...highlights
   ].sort((a, b) => a.atMs - b.atMs);
   const lines = top.map((h) => {
-    const icon2 = h.kind === "laugh" ? "\u{1F602}" : "\u{1F525}";
-    const tag = h.kind === "laugh" ? "\uBE75\uD130\uC9D0" : "\uCC44\uD305 \uD3ED\uBC1C";
+    const { icon: icon2, tag } = highlightTag(h);
     const extra = h.laughPct ? `, \u314B ${h.laughPct}%` : "";
-    return `${clockFromMs(h.atMs)} ${icon2} ${tag} (${h.msgs}\uAC1C${extra})`;
+    const durationInfo = h.durationSec && h.durationSec > 30 ? ` [${Math.round(h.durationSec / 60 * 10) / 10}\uBD84 \uC9C0\uC18D]` : "";
+    return `${clockFromMs(h.atMs)} ${icon2} ${tag} (${h.msgs}\uAC1C${extra}${durationInfo})`;
   });
   return [
-    "\u{1F4FA} \uC624\uB298 \uBC29\uC1A1 \uD558\uC774\uB77C\uC774\uD2B8 \uD0C0\uC784\uB77C\uC778",
+    "\u{1F4FA} \uC624\uB298 \uBC29\uC1A1 \uD558\uC774\uB77C\uC774\uD2B8 \uD0C0\uC784\uB77C\uC778 (\uC561\uAE30\uC2A4)",
     "",
     ...lines,
     "",
-    "\u203B \uCC44\uD305 \uBC18\uC751\uC744 \uBCF4\uACE0 AguKing_Timeline_Bot\uC774 \uC790\uB3D9\uC73C\uB85C \uD45C\uC2DC\uD55C \uAD6C\uAC04\uC774\uC5D0\uC694. \uC2DC\uAC01\uC744 \uB204\uB974\uBA74 \uADF8 \uC7A5\uBA74\uC73C\uB85C \uC774\uB3D9\uD569\uB2C8\uB2E4."
+    "\u203B \uCC44\uD305 \uBC18\uC751\uC744 \uBCF4\uACE0 AguKing_Timeline_Bot\uC774 \uC790\uB3D9\uC73C\uB85C \uC120\uBCC4\uD55C \uBA85\uC7A5\uBA74 \uAD6C\uAC04\uC774\uC5D0\uC694. \uC2DC\uAC01\uC744 \uB204\uB974\uBA74 \uADF8 \uC7A5\uBA74\uC73C\uB85C \uC774\uB3D9\uD569\uB2C8\uB2E4."
   ].join("\n");
 }
 var REPORTS_KEY = "ytchat_reports";
@@ -19571,16 +19638,16 @@ function telegramCommands(blob, url) {
       case "highlights":
       case "timeline": {
         const st = await readChatState(blob);
-        const lines = formatHighlightTimeline(st.highlights ?? []);
+        const lines = formatHighlightTimeline(st.highlights ?? [], st.videoId);
         return {
           level: "log",
-          title: "\uCC44\uD305 \uD558\uC774\uB77C\uC774\uD2B8 \uD0C0\uC784\uB77C\uC778",
+          title: "\uCC44\uD305 \uD558\uC774\uB77C\uC774\uD2B8 \uC561\uAE30\uC2A4",
           suffix: st.highlights?.length ? `${st.highlights.length}\uAD6C\uAC04` : void 0,
           body: {
             lines: [
               ...lines,
               "",
-              "\uBC29\uC1A1 \uC2DC\uC791 \uAE30\uC900 \uC2DC\uAC01\uC774\uC5D0\uC694. VOD \uB2E4\uC2DC\uBCF4\uAE30\uC5D0\uC11C \uADF8 \uC9C0\uC810\uC744 \uCC3E\uC73C\uBA74 \uB429\uB2C8\uB2E4."
+              "\uC2DC\uAC01\uC744 \uB204\uB974\uBA74 VOD \uB2E4\uC2DC\uBCF4\uAE30 \uD574\uB2F9 \uC7A5\uBA74\uC73C\uB85C \uC774\uB3D9\uD569\uB2C8\uB2E4."
             ]
           }
         };
