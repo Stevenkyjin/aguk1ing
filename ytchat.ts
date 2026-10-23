@@ -16,18 +16,25 @@ import { deduplicateReporters, extractReportTarget, normalizeReporterName } from
 
 export const YT_CHAT_STATE_KEY = "ytchat_state";
 export const BUCKET_MS = 30_000; // 30초 버킷
-const MIN_MSGS = 20; // 버킷이 하이라이트가 되려면 최소 메시지 수 (30초당 20개 이상)
-const SPIKE_FACTOR = 2; // 최근 평균 대비 이 배수 이상이면 폭발
-const LAUGH_PCT = 60; // 웃음 비율(%) 이 이상이면 "빵 터진" 구간
-const RECENT_WINDOW = 10; // 평균 계산에 쓰는 최근 버킷 수
-const MAX_HIGHLIGHTS = 100; // 보관하는 하이라이트 최대 수
-const MERGE_GAP_MS = BUCKET_MS; // 이 간격 이내의 연속 하이라이트를 1개로 합친다 (30초)
+export const MIN_MSGS = 20; // 일반 폭발 기준: 30초당 20개 이상 (환경변수 YT_HIGHLIGHT_MIN 으로 조절 가능)
+export const MIN_LAUGH_MSGS = 18; // 빵터짐 최소 기준: 30초당 18개 이상
+export const SUPER_MSGS = 35; // 초대박 폭발 최소 기준: 30초당 35개 이상
+export const SPIKE_FACTOR = 2.5; // 최근 평균 대비 배수 (2.5배 이상 급증)
+export const LAUGH_PCT = 60; // 웃음 비율(%) 60% 이상이면 "빵 터진" 구간
+export const RECENT_WINDOW = 20; // 최근 20개 버킷 (10분 윈도우) 평균 계산용
+export const MAX_HIGHLIGHTS = 100; // 보관하는 하이라이트 최대 수
+export const MERGE_GAP_MS = 60_000; // 1분 이내 연속 하이라이트는 1개 씬으로 합침 (피크 선별)
+
+export type HighlightKind = "burst" | "laugh" | "combo" | "super";
 
 export type Highlight = {
   atMs: number; // 방송 시작 기준 경과(ms)
-  msgs: number; // 그 30초 메시지 수
+  msgs: number; // 그 30초 메시지 수 (피크)
   laughPct: number; // 웃음 비율(%)
-  kind: "burst" | "laugh"; // 폭발(물량) · 빵터짐(웃음)
+  kind: HighlightKind; // burst(채팅 폭발) | laugh(빵터짐) | combo(폭발+빵터짐) | super(초대박 폭발)
+  score?: number; // 화력 점수 (액기스 랭킹 및 장시간 방송 보존용)
+  totalMsgs?: number; // 클러스터 씬 내 누적 메시지 수
+  durationSec?: number; // 클러스터 씬 지속 시간(초)
 };
 
 export type YtChatState = {
@@ -74,13 +81,37 @@ export function evaluateBucket(
   msgs: number,
   laughs: number,
   recent: number[],
+  minMsgs?: number,
 ): Highlight | null {
-  if (msgs < MIN_MSGS) return null;
+  const threshold = minMsgs ?? MIN_MSGS;
+  if (msgs < Math.min(threshold, MIN_LAUGH_MSGS)) return null;
+
   const laughPct = msgs > 0 ? Math.round((laughs / msgs) * 100) : 0;
-  const base = Math.max(MIN_MSGS, median(recent) * SPIKE_FACTOR);
-  if (msgs >= base) return { atMs: 0, msgs, laughPct, kind: "burst" };
-  if (laughPct >= LAUGH_PCT) return { atMs: 0, msgs, laughPct, kind: "laugh" };
-  return null;
+  const med = median(recent);
+  const spikeThreshold = Math.max(threshold, med * SPIKE_FACTOR);
+
+  const isBurst = msgs >= spikeThreshold;
+  const isLaugh = laughPct >= LAUGH_PCT && msgs >= Math.min(threshold, MIN_LAUGH_MSGS);
+
+  if (!isBurst && !isLaugh) return null;
+
+  const isSuper = msgs >= SUPER_MSGS || (med >= 10 && msgs >= med * 3.5);
+
+  let kind: HighlightKind = "burst";
+  if (isBurst && isLaugh) {
+    kind = "combo";
+  } else if (isSuper) {
+    kind = "super";
+  } else if (isLaugh) {
+    kind = "laugh";
+  }
+
+  // 화력 점수: 메시지 수 기본 + 웃음 가산 + 초대박/콤보 가산 (액기스 우선순위 산정용)
+  const laughBonus = laughPct >= 50 ? 1 + (laughPct / 100) * 0.4 : 1.0;
+  const superBonus = isSuper ? 1.5 : (kind === "combo" ? 1.3 : 1.0);
+  const score = Math.round(msgs * laughBonus * superBonus);
+
+  return { atMs: 0, msgs, laughPct, kind, score };
 }
 
 // 지금 시각(now)까지 완료된 버킷을 평가해 하이라이트를 뽑고, state 를 정리한다. (순수 함수)
@@ -104,9 +135,18 @@ export function finalizeBuckets(state: YtChatState, now: number): void {
     while (recent.length > RECENT_WINDOW) recent.shift();
     delete buckets[idx];
   }
-  // 연속 구간 합치기: 30초 이내 연속 하이라이트는 피크(메시지 수 최대)만 남긴다
+  // 연속 구간 합치기: 1분 이내 연속 하이라이트는 1개 씬으로 합치고 피크 선정
   highlights = mergeConsecutiveHighlights(highlights);
-  while (highlights.length > MAX_HIGHLIGHTS) highlights.shift();
+
+  // 보관 개수(MAX_HIGHLIGHTS)를 초과할 경우:
+  // 단순히 시간순 앞부분을 삭제(FIFO)하면 장시간 방송에서 초반 하이라이트가 유실되므로,
+  // 화력 점수(score)가 가장 낮은 하이라이트를 삭제하여 방송 전체의 최고 액기스 명장면들을 보존한다.
+  if (highlights.length > MAX_HIGHLIGHTS) {
+    highlights.sort((a, b) => (b.score ?? b.msgs) - (a.score ?? a.msgs));
+    highlights = highlights.slice(0, MAX_HIGHLIGHTS);
+    highlights.sort((a, b) => a.atMs - b.atMs);
+  }
+
   state.buckets = buckets;
   state.recent = recent;
   state.highlights = highlights;
@@ -138,17 +178,44 @@ export function mergeConsecutiveHighlights(highlights: Highlight[]): Highlight[]
 function pickPeak(group: Highlight[]): Highlight {
   let peak = group[0];
   let maxLaughPct = group[0].laughPct;
-  let hasLaugh = group[0].kind === "laugh";
+  let maxScore = group[0].score ?? group[0].msgs;
+  let hasLaugh = group[0].kind === "laugh" || group[0].kind === "combo";
+  let hasBurst = group[0].kind === "burst" || group[0].kind === "super" || group[0].kind === "combo";
+  let hasSuper = group[0].kind === "super" || group[0].msgs >= SUPER_MSGS;
+  let totalMsgs = group[0].msgs;
+
   for (let i = 1; i < group.length; i++) {
-    if (group[i].msgs > peak.msgs) peak = group[i];
-    if (group[i].laughPct > maxLaughPct) maxLaughPct = group[i].laughPct;
-    if (group[i].kind === "laugh") hasLaugh = true;
+    const h = group[i];
+    totalMsgs += h.msgs;
+    if (h.msgs > peak.msgs) peak = h;
+    if (h.laughPct > maxLaughPct) maxLaughPct = h.laughPct;
+    if ((h.score ?? h.msgs) > maxScore) maxScore = h.score ?? h.msgs;
+    if (h.kind === "laugh" || h.kind === "combo") hasLaugh = true;
+    if (h.kind === "burst" || h.kind === "super" || h.kind === "combo") hasBurst = true;
+    if (h.kind === "super" || h.msgs >= SUPER_MSGS) hasSuper = true;
   }
+
+  let kind: HighlightKind = peak.kind;
+  if (hasBurst && hasLaugh) {
+    kind = "combo";
+  } else if (hasSuper) {
+    kind = "super";
+  } else if (hasLaugh) {
+    kind = "laugh";
+  } else {
+    kind = "burst";
+  }
+
+  const durationSec = Math.max(30, Math.round((group[group.length - 1].atMs - group[0].atMs) / 1000) + 30);
+
   return {
     atMs: peak.atMs,
     msgs: peak.msgs,
     laughPct: maxLaughPct,
-    kind: hasLaugh ? "laugh" : peak.kind,
+    kind,
+    score: maxScore,
+    totalMsgs: group.length > 1 ? totalMsgs : undefined,
+    durationSec: group.length > 1 ? durationSec : undefined,
   };
 }
 
@@ -172,16 +239,35 @@ export function addMessages(
   state.buckets = buckets;
 }
 
+// 하이라이트 종류별 아이콘 및 태그 문구 판정
+export function highlightTag(h: Highlight): { icon: string; tag: string } {
+  if (h.kind === "combo") {
+    return { icon: "🔥🤣", tag: "폭발+빵터짐" };
+  }
+  if (h.kind === "super") {
+    return { icon: "💥", tag: "초대박 폭발" };
+  }
+  if (h.kind === "laugh") {
+    return { icon: "😂", tag: "빵터짐" };
+  }
+  return { icon: "🔥", tag: "채팅 폭발" };
+}
+
 // 하이라이트 타임라인을 텔레그램 카드 본문 줄로 만든다.
-export function formatHighlightTimeline(highlights: Highlight[]): string[] {
+export function formatHighlightTimeline(highlights: Highlight[], videoId?: string): string[] {
   if (!highlights.length) {
     return ["아직 기록된 하이라이트가 없어요.", "방송 중 채팅이 폭발하거나 빵 터진 구간이 자동으로 쌓입니다."];
   }
   const top = [...highlights].sort((a, b) => a.atMs - b.atMs);
   return top.map((h) => {
-    const icon = h.kind === "laugh" ? "😂" : "🔥";
-    const tag = h.kind === "laugh" ? "빵터짐" : "채팅 폭발";
-    return `${icon} \`${clockFromMs(h.atMs)}\` ${tag} (${h.msgs}개${h.laughPct ? `, ㅋ ${h.laughPct}%` : ""})`;
+    const { icon, tag } = highlightTag(h);
+    const timeStr = clockFromMs(h.atMs);
+    const timeDisplay = videoId
+      ? `[${timeStr}](https://youtu.be/${videoId}?t=${Math.floor(h.atMs / 1000)})`
+      : `\`${timeStr}\``;
+    const laughInfo = h.laughPct ? `, ㅋ ${h.laughPct}%` : "";
+    const durationInfo = h.durationSec && h.durationSec > 30 ? `, ${Math.round((h.durationSec / 60) * 10) / 10}분 지속` : "";
+    return `${icon} ${timeDisplay} ${tag} (${h.msgs}개${laughInfo}${durationInfo})`;
   });
 }
 
@@ -205,17 +291,17 @@ export function vodCommentEnabled(): boolean {
 export function formatHighlightComment(highlights: Highlight[]): string {
   const top = [...highlights].sort((a, b) => a.atMs - b.atMs);
   const lines = top.map((h) => {
-    const icon = h.kind === "laugh" ? "😂" : "🔥";
-    const tag = h.kind === "laugh" ? "빵터짐" : "채팅 폭발";
+    const { icon, tag } = highlightTag(h);
     const extra = h.laughPct ? `, ㅋ ${h.laughPct}%` : "";
-    return `${clockFromMs(h.atMs)} ${icon} ${tag} (${h.msgs}개${extra})`;
+    const durationInfo = h.durationSec && h.durationSec > 30 ? ` [${Math.round((h.durationSec / 60) * 10) / 10}분 지속]` : "";
+    return `${clockFromMs(h.atMs)} ${icon} ${tag} (${h.msgs}개${extra}${durationInfo})`;
   });
   return [
-    "📺 오늘 방송 하이라이트 타임라인",
+    "📺 오늘 방송 하이라이트 타임라인 (액기스)",
     "",
     ...lines,
     "",
-    "※ 채팅 반응을 보고 AguKing_Timeline_Bot이 자동으로 표시한 구간이에요. 시각을 누르면 그 장면으로 이동합니다.",
+    "※ 채팅 반응을 보고 AguKing_Timeline_Bot이 자동으로 선별한 명장면 구간이에요. 시각을 누르면 그 장면으로 이동합니다.",
   ].join("\n");
 }
 

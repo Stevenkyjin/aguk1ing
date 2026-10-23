@@ -225,16 +225,16 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
       case "highlights":
       case "timeline": {
         const st = await readChatState(blob);
-        const lines = formatHighlightTimeline(st.highlights ?? []);
+        const lines = formatHighlightTimeline(st.highlights ?? [], st.videoId);
         return {
           level: "log",
-          title: "채팅 하이라이트 타임라인",
+          title: "채팅 하이라이트 액기스",
           suffix: st.highlights?.length ? `${st.highlights.length}구간` : undefined,
           body: {
             lines: [
               ...lines,
               "",
-              "방송 시작 기준 시각이에요. VOD 다시보기에서 그 지점을 찾으면 됩니다.",
+              "시각을 누르면 VOD 다시보기 해당 장면으로 이동합니다.",
             ],
           },
         };

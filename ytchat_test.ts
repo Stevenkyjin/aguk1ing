@@ -44,13 +44,17 @@ Deno.test("clockFromMs: 방송 상대 시각을 H:MM:SS / M:SS 로", () => {
   assertEquals(clockFromMs(3_661_000), "1:01:01");
 });
 
-Deno.test("evaluateBucket: 최소치 미만은 무시, 폭증은 burst, 웃음 비율 높으면 laugh", () => {
-  assertEquals(evaluateBucket(15, 15, [3, 2, 3]), null); // 최소 20 미만
-  assertEquals(evaluateBucket(19, 10, [5, 4, 6]), null); // 19개도 최소 미만
+Deno.test("evaluateBucket: 최소치 미만은 무시, 폭증은 burst, 웃음 비율 높으면 laugh, 둘다면 combo, 초대박은 super", () => {
+  assertEquals(evaluateBucket(15, 15, [3, 2, 3]), null); // 최소 18 미만
+  assertEquals(evaluateBucket(19, 10, [5, 4, 6]), null); // 최소 20 미만
   const burst = evaluateBucket(30, 2, [5, 4, 6]); // 평균 대비 폭증
   assert(burst && burst.kind === "burst");
   const laugh = evaluateBucket(22, 16, [30, 32, 28]); // 물량은 평범해도 웃음 73%
   assert(laugh && laugh.kind === "laugh");
+  const combo = evaluateBucket(30, 20, [5, 4, 6]); // 폭발 + 웃음 67%
+  assert(combo && combo.kind === "combo");
+  const superBurst = evaluateBucket(45, 2, [5, 4, 6]); // 35개 이상 초대박 폭발
+  assert(superBurst && superBurst.kind === "super");
 });
 
 Deno.test("addMessages + finalizeBuckets: 폭발 구간을 타임라인으로 기록한다", () => {
@@ -91,16 +95,58 @@ Deno.test("mergeConsecutiveHighlights: 30초 이내 연속 하이라이트를 �
   assertEquals(merged2[0].msgs, 25);
   assertEquals(merged2[1].msgs, 30);
 
-  // laugh 가 하나라도 있으면 대표도 laugh
+  // burst 와 laugh 가 함께 있으면 콤보(combo)
   const withLaugh = [h(15_000, 20, 10, "burst"), h(45_000, 25, 70, "laugh")];
   const merged3 = mergeConsecutiveHighlights(withLaugh);
   assertEquals(merged3.length, 1);
-  assertEquals(merged3[0].kind, "laugh");
+  assertEquals(merged3[0].kind, "combo");
   assertEquals(merged3[0].msgs, 25);
+  assertEquals(merged3[0].totalMsgs, 45); // 20 + 25 누적 메시지
+  assertEquals(merged3[0].durationSec, 60); // 15s to 45s + 30s = 60s 지속
 
   // 빈 배열 / 1개는 그대로
   assertEquals(mergeConsecutiveHighlights([]).length, 0);
   assertEquals(mergeConsecutiveHighlights([h(0, 30)]).length, 1);
+});
+
+Deno.test("finalizeBuckets: 100개 초과 시 오래된 앞부분이 아닌 최하위 화력 점수를 제거하여 초반 명장면을 보존한다", () => {
+  const start = Date.parse("2026-10-21T10:00:00.000Z");
+  const state: YtChatState = {
+    startedAt: new Date(start).toISOString(),
+    buckets: {},
+    recent: [],
+    // 방송 10분 시점의 초대박 명장면 (화력 50개)
+    highlights: [{ atMs: 600_000, msgs: 50, laughPct: 80, kind: "combo", score: 100 }],
+  };
+
+  // 이후 약한 하이라이트(화력 20개, score 20) 105개를 시간순으로 추가
+  for (let i = 1; i <= 105; i++) {
+    state.highlights!.push({
+      atMs: 600_000 + i * 120_000, // 2분 간격으로 떨어져 있음
+      msgs: 20,
+      laughPct: 0,
+      kind: "burst",
+      score: 20,
+    });
+  }
+
+  // 이제 총 106개 상태에서 finalizeBuckets 호출
+  finalizeBuckets(state, start + 300 * BUCKET_MS);
+
+  // 최대 100개로 압축됨
+  assertEquals(state.highlights?.length, 100);
+  // 방송 초반(600_000)의 초대박 명장면이 FIFO로 잘리지 않고 100개 안에 살아남았는지 검증!
+  const earlyLegend = state.highlights?.find((h) => h.atMs === 600_000);
+  assert(earlyLegend, "초반 초대박 명장면이 보존되지 않고 잘림");
+  assertEquals(earlyLegend!.msgs, 50);
+});
+
+Deno.test("formatHighlightTimeline: videoId 가 있으면 유튜브 타임스탬프 바로가기 링크를 생성한다", () => {
+  const lines = formatHighlightTimeline(
+    [{ atMs: 90_000, msgs: 30, laughPct: 0, kind: "burst" }],
+    "TEST_VID_123",
+  );
+  assertEquals(lines[0].includes("[1:30](https://youtu.be/TEST_VID_123?t=90)"), true);
 });
 
 Deno.test("formatHighlightTimeline: 비어 있으면 안내, 있으면 시각순 줄", () => {
