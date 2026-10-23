@@ -260,7 +260,7 @@ Deno.test("!신고: 차단된 신고자는 접수가 거부되고 안내 메시�
   try {
     // 보호 대상(릴라rr) 신고 시 거부
     const rProtected = await handleReport(blob, CHANNEL, "선량한시청자", "릴라rr 욕설");
-    assertEquals(rProtected, "🙅 보호 대상(스트리머/매니저 등)은 신고할 수 없습니다.");
+    assertEquals(rProtected, "🙅 화이트리스트는 신고할 수 없습니다.");
 
     // 화이트리스트 대상자(수베so)가 타인을 신고할 때는 정상 접수됨 (상호 연동 분리)
     delete blob.data[`report_cooldown_ch_${CHANNEL}`];
@@ -353,9 +353,9 @@ Deno.test("피신고자 보호 대상(화이트리스트): 보호 등록 시 신
   assertEquals(list.includes("게스트1"), true);
   assertEquals(await isTargetProtected(blob, CHANNEL, "게스트1"), true);
 
-  // 3. 보호 대상 신고 시 즉시 거부 ("🙅 보호 대상은 신고할 수 없습니다.")
+  // 3. 보호 대상 신고 시 즉시 거부 ("🙅 화이트리스트는 신고할 수 없습니다.")
   const rProtected = await handleReport(blob, CHANNEL, "신고자B", "게스트1 분란");
-  assertEquals(rProtected, "🙅 보호 대상(스트리머/매니저 등)은 신고할 수 없습니다.");
+  assertEquals(rProtected, "🙅 화이트리스트는 신고할 수 없습니다.");
 
   // 4. 텔레그램 명령어 연동: /protect, /unprotect, /whitelist
   const hook = telegramCommands(blob, new URL("https://example.com"));

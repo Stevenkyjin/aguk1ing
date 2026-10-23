@@ -409,10 +409,10 @@ export async function handleReport(
     return "사용법 : !신고 [대상] [사유] (예: !신고 홍길동 도배 및 욕설)";
   }
 
-  // 2-1. 보호 대상(스트리머/매니저 등) 및 자기 자신 신고 방지
+  // 2-1. 보호 대상(화이트리스트) 및 자기 자신 신고 방지
   const { target } = extractReportTarget(content);
   if (await isTargetProtected(blob, channel, target)) {
-    return "🙅 보호 대상(스트리머/매니저 등)은 신고할 수 없습니다.";
+    return "🙅 화이트리스트는 신고할 수 없습니다.";
   }
   if (caller && target.toLowerCase() === caller.trim().replace(/^@+/, "").toLowerCase()) {
     return "🙅 자기 자신은 신고할 수 없습니다.";
