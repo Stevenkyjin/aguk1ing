@@ -113,6 +113,7 @@ var init_theme = __esm({
       "history": '<path d="M12 8l0 4l2 2"/> <path d="M3.05 11a9 9 0 1 1 .5 4m-.5 5v-5h5"/>',
       "speakerphone": '<path d="M18 8a3 3 0 0 1 0 6"/> <path d="M10 8v11a1 1 0 0 1 -1 1h-1a1 1 0 0 1 -1 -1v-5"/> <path d="M12 8h0l4.524 -3.77a.9 .9 0 0 1 1.476 .692v12.156a.9 .9 0 0 1 -1.476 .692l-4.524 -3.77h-8a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h8"/>',
       "robot": '<path d="M6 4m0 2a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2z"/> <path d="M12 2v2"/> <path d="M9 12v9"/> <path d="M15 12v9"/> <path d="M5 16l4 -2"/> <path d="M15 14l4 2"/> <path d="M9 18h6"/> <path d="M10 8v.01"/> <path d="M14 8v.01"/>',
+      "shield": '<path d="M12 3a12 12 0 0 0 8.5 3a12 12 0 0 1 -8.5 15a12 12 0 0 1 -8.5 -15a12 12 0 0 0 8.5 -3"/>',
       "settings": '<path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065z"/> <path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/>',
       "send": '<path d="M10 14l11 -11"/> <path d="M21 3l-6.5 18a.55 .55 0 0 1 -1 0l-3.5 -7l-7 -3.5a.55 .55 0 0 1 0 -1l18 -6.5"/>',
       "plus": '<path d="M12 5l0 14"/> <path d="M5 12l14 0"/>',
@@ -6882,6 +6883,7 @@ var ADMIN_TABS_HTML = `<nav class="tabbar" role="tablist" aria-label="\uAD00\uB9
   <button class="tab" type="button" role="tab" data-tab-btn="history">${icon("history")}<span>\uAE30\uB85D</span></button>
   <button class="tab" type="button" role="tab" data-tab-btn="announce">${icon("speakerphone")}<span>\uACF5\uC9C0</span></button>
   <button class="tab" type="button" role="tab" data-tab-btn="nightbot">${icon("robot")}<span>\uBD07</span></button>
+  <button class="tab" type="button" role="tab" data-tab-btn="police">${icon("shield")}<span>\uD3F4\uB9AC\uC2A4</span></button>
   <button class="tab" type="button" role="tab" data-tab-btn="api">${icon("chart-bar")}<span>API</span></button>
   <button class="tab" type="button" role="tab" data-tab-btn="settings">${icon("settings")}<span>\uC124\uC815</span></button>
   <div class="rail-sep"></div>
@@ -6889,7 +6891,7 @@ var ADMIN_TABS_HTML = `<nav class="tabbar" role="tablist" aria-label="\uAD00\uB9
   <a class="tab rail-only" id="railMonitor" href="/monitor">${icon("device-tv")}<span>\uBC29\uC1A1 \uD654\uBA74</span></a>
 </nav>`;
 var ADMIN_SIDE_JS = `
-const ADMIN_TABS = ["stack", "history", "announce", "nightbot", "api", "settings"];
+const ADMIN_TABS = ["stack", "history", "announce", "nightbot", "police", "api", "settings"];
 const adminSideEl = document.getElementById("adminSide");
 function showAdminTab(name) {
   if (!ADMIN_TABS.includes(name)) name = "stack";
@@ -6901,6 +6903,9 @@ function showAdminTab(name) {
   });
   // \uAE30\uB85D \uD0ED\uC5D0\uC11C\uB294 \uC624\uB978\uCABD \uD328\uB110 \uBB36\uC74C\uC774 \uBE44\uBBC0\uB85C \uC790\uB9AC\uB3C4 \uCC28\uC9C0\uD558\uC9C0 \uC54A\uAC8C \uC228\uAE34\uB2E4.
   adminSideEl.classList.toggle("tab-off", name === "history");
+  if (name === "police" && typeof loadPoliceData === "function") {
+    loadPoliceData(chInput.value.trim());
+  }
   writePref("stack-admin-tab", name);
 }
 document.querySelectorAll("[data-tab-btn]").forEach(btn => {
@@ -8679,13 +8684,15 @@ loadAdmin = async (ch, seq) => {
     loadMaintenanceStatus(ch),
     loadChannelSettings(ch),
     loadPendingDonations(ch),
-    loadOpsStatus()
+    loadOpsStatus(),
+    loadPoliceData(ch)
   ]);
 };
 setDefaultScheduleTime();
 loadMaintenanceStatus(chInput.value);
 loadNightbotStatus();
 loadYoutubeStatus();
+loadPoliceData(chInput.value);
 setTimeout(() => runDueAnnouncements(true), 1200);
 // \uD654\uBA74\uC774 \uAC00\uB824\uC838 \uC788\uC73C\uBA74(\uB2E4\uB978 \uD0ED\xB7\uCD5C\uC18C\uD654) \uC11C\uBC84\uB97C \uBD80\uB974\uC9C0 \uC54A\uB294\uB2E4.
 announceAdminDataTimer = setInterval(() => {
@@ -8696,6 +8703,234 @@ announceDueTimer = setInterval(() => {
   if (document.hidden || !claimDueLock()) return;
   runDueAnnouncements(true);
 }, 15000);
+`;
+var ADMIN_POLICE_JS = `
+let policeLogsData = [];
+let policeTargetsData = [];
+let policeBlockedData = [];
+let policeEnvBlockedData = [];
+
+function escapePoliceHtml(s) {
+  return String(s || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+async function loadPoliceData(ch) {
+  if (!ch) ch = chInput.value.trim();
+  const statusEl = document.getElementById("policeStatus");
+  if (statusEl) statusEl.textContent = "\uBD88\uB7EC\uC624\uB294 \uC911...";
+  try {
+    const data = await fetchJson(API + "admin/police-data?ch=" + encodeURIComponent(ch));
+    if (!data || !data.ok) throw new Error(data && data.error || "\uBD88\uB7EC\uC624\uAE30 \uC2E4\uD328");
+
+    const toggle = document.getElementById("policeEnabledToggle");
+    if (toggle) toggle.checked = Boolean(data.enabled);
+
+    policeTargetsData = Array.isArray(data.targets) ? data.targets : [];
+    policeLogsData = Array.isArray(data.logs) ? data.logs : [];
+    policeBlockedData = Array.isArray(data.blocked) ? data.blocked : [];
+    policeEnvBlockedData = Array.isArray(data.envBlocked) ? data.envBlocked : [];
+
+    const targetCountEl = document.getElementById("policeTargetCount");
+    if (targetCountEl) targetCountEl.textContent = policeTargetsData.length;
+    const logCountEl = document.getElementById("policeLogCount");
+    if (logCountEl) logCountEl.textContent = policeLogsData.length;
+    const blockedCountEl = document.getElementById("policeBlockedCount");
+    if (blockedCountEl) blockedCountEl.textContent = policeBlockedData.length;
+
+    renderPoliceBlacklist();
+    renderPoliceTargets();
+    renderPoliceLogs();
+
+    if (statusEl) statusEl.textContent = "";
+  } catch (e) {
+    if (statusEl) {
+      statusEl.textContent = "\uD3F4\uB9AC\uC2A4 \uB370\uC774\uD130 \uC870\uD68C \uC2E4\uD328: " + errorMessage(e);
+      statusEl.className = "card-note err";
+    }
+  }
+}
+
+function renderPoliceBlacklist() {
+  const container = document.getElementById("policeBlackList");
+  if (!container) return;
+  if (!policeBlockedData.length) {
+    container.innerHTML = '<span class="card-hint">\uB4F1\uB85D\uB41C \uCC28\uB2E8 \uC0AC\uC6A9\uC790\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.</span>';
+    return;
+  }
+  container.innerHTML = policeBlockedData.map(u => {
+    const isEnv = policeEnvBlockedData.includes(u.toLowerCase());
+    if (isEnv) {
+      return '<span class="police-chip env">\u{1F6E1}\uFE0F ' + escapePoliceHtml(u) + ' <small style="font-size:11px;opacity:0.8;">(\uAE30\uBCF8)</small></span>';
+    }
+    return '<span class="police-chip">\u{1F6AB} ' + escapePoliceHtml(u) +
+      ' <button type="button" title="\uCC28\uB2E8 \uD574\uC81C" data-unblock="' + escapePoliceHtml(u) + '">&times;</button></span>';
+  }).join("");
+
+  container.querySelectorAll("[data-unblock]").forEach(btn => {
+    btn.onclick = async () => {
+      const u = btn.dataset.unblock;
+      if (!(await uiConfirm("\uCC28\uB2E8\uC744 \uD574\uC81C\uD560\uAE4C\uC694?", u + " \uC0AC\uC6A9\uC790\uC758 \uC2E0\uACE0 \uC81C\uD55C\uC744 \uD574\uC81C\uD569\uB2C8\uB2E4.", "\uCC28\uB2E8 \uD574\uC81C"))) return;
+      await runPoliceAction({ action: "unblock", caller: u });
+    };
+  });
+}
+
+function renderPoliceTargets() {
+  const container = document.getElementById("policeTargetList");
+  if (!container) return;
+  if (!policeTargetsData.length) {
+    container.innerHTML = '<p class="card-hint">\uC774\uBC88 \uBC29\uC1A1\uC5D0 \uC811\uC218\uB41C \uC2E0\uACE0 \uB300\uC0C1\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.</p>';
+    return;
+  }
+  container.innerHTML = policeTargetsData.map((t, idx) => {
+    const reps = Array.isArray(t.reporters) ? t.reporters.join(", ") : "";
+    return '<div class="police-target-item">' +
+      '<div style="min-width:0;flex:1;">' +
+        '<div style="display:flex;align-items:center;gap:6px;">' +
+          '<b style="font-size:14px;">' + (idx + 1) + '. ' + escapePoliceHtml(t.target) + '</b>' +
+          '<span class="badge" style="color:var(--c-danger);border-color:var(--c-danger);margin:0;">' + t.count + '\uBA85</span>' +
+        '</div>' +
+        '<div style="font-size:12px;color:var(--c-text-3);margin-top:2px;">\uC2E0\uACE0\uC790: ' + escapePoliceHtml(reps) + '</div>' +
+      '</div>' +
+      '<button class="btn btn-sm btn-quiet" type="button" data-del-target="' + escapePoliceHtml(t.target) + '">\uCD08\uAE30\uD654</button>' +
+    '</div>';
+  }).join("");
+
+  container.querySelectorAll("[data-del-target]").forEach(btn => {
+    btn.onclick = async () => {
+      const target = btn.dataset.delTarget;
+      if (!(await uiConfirm("\uC2E0\uACE0 \uAE30\uB85D\uC744 \uCD08\uAE30\uD654\uD560\uAE4C\uC694?", target + " \uB300\uC0C1\uC758 \uC774\uBC88 \uBC29\uC1A1 \uC2E0\uACE0 \uAE30\uB85D\uC744 \uC9C0\uC6C1\uB2C8\uB2E4.", "\uCD08\uAE30\uD654", true))) return;
+      await runPoliceAction({ action: "resetTarget", target });
+    };
+  });
+}
+
+function renderPoliceLogs() {
+  const container = document.getElementById("policeLogTableContainer");
+  if (!container) return;
+  const q = (document.getElementById("policeLogSearch")?.value || "").trim().toLowerCase();
+  const filtered = policeLogsData.filter(it => {
+    if (!q) return true;
+    return (it.caller || "").toLowerCase().includes(q) ||
+      (it.target || "").toLowerCase().includes(q) ||
+      (it.reason || "").toLowerCase().includes(q);
+  });
+
+  if (!filtered.length) {
+    container.innerHTML = '<p class="card-hint" style="padding:16px 0;text-align:center;">\uC811\uC218\uB41C \uC2E0\uACE0 \uAE30\uB85D\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.</p>';
+    return;
+  }
+
+  let html = '<table class="police-table"><thead><tr>' +
+    '<th>\uC2DC\uAC01(KST)</th>' +
+    '<th>\uC2E0\uACE0\uC790</th>' +
+    '<th>\uC2E0\uACE0\uB300\uC0C1</th>' +
+    '<th>\uC2E0\uACE0\uC0AC\uC720</th>' +
+    '<th>\uB204\uC801</th>' +
+    '<th>\uC870\uCE58</th>' +
+    '</tr></thead><tbody>';
+
+  html += filtered.map(it => {
+    return '<tr>' +
+      '<td style="white-space:nowrap;color:var(--c-text-3);font-size:12px;">' + escapePoliceHtml(it.atKst || "") + '</td>' +
+      '<td><b>' + escapePoliceHtml(it.caller || "\uC2DC\uCCAD\uC790") + '</b></td>' +
+      '<td><span class="badge" style="color:var(--c-danger);border-color:var(--c-danger);margin:0;">' + escapePoliceHtml(it.target || "") + '</span></td>' +
+      '<td style="max-width:220px;word-break:break-all;">' + escapePoliceHtml(it.reason || "") + '</td>' +
+      '<td><b class="num">' + (it.count || 1) + '\uD68C</b></td>' +
+      '<td><div class="police-act-btns">' +
+        '<button class="btn btn-sm btn-quiet" type="button" data-act-block="' + escapePoliceHtml(it.caller || "") + '" title="\uC2E0\uACE0\uC790 \uCC28\uB2E8">\uCC28\uB2E8</button>' +
+        '<button class="btn btn-sm btn-quiet" type="button" data-act-del-target="' + escapePoliceHtml(it.target || "") + '" title="\uB300\uC0C1 \uAE30\uB85D \uCD08\uAE30\uD654">\uB300\uC0C1\uCD08\uAE30\uD654</button>' +
+        '<button class="btn btn-sm btn-quiet" type="button" data-act-del-log="' + escapePoliceHtml(it.id || "") + '" title="\uB85C\uADF8 \uD56D\uBAA9 \uC0AD\uC81C">\uC0AD\uC81C</button>' +
+      '</div></td>' +
+      '</tr>';
+  }).join("");
+
+  html += '</tbody></table>';
+  container.innerHTML = html;
+
+  container.querySelectorAll("[data-act-block]").forEach(btn => {
+    btn.onclick = async () => {
+      const u = btn.dataset.actBlock;
+      if (!u || u === "\uC2DC\uCCAD\uC790") return;
+      if (!(await uiConfirm("\uC2E0\uACE0\uC790\uB97C \uCC28\uB2E8\uD560\uAE4C\uC694?", u + " \uB2D8\uC744 \uBE14\uB799\uB9AC\uC2A4\uD2B8\uC5D0 \uCD94\uAC00\uD558\uC5EC \uC2E0\uACE0 \uAD8C\uD55C\uC744 \uC81C\uD55C\uD569\uB2C8\uB2E4.", "\uCC28\uB2E8"))) return;
+      await runPoliceAction({ action: "block", caller: u });
+    };
+  });
+  container.querySelectorAll("[data-act-del-target]").forEach(btn => {
+    btn.onclick = async () => {
+      const target = btn.dataset.actDelTarget;
+      if (!(await uiConfirm("\uC2E0\uACE0 \uAE30\uB85D\uC744 \uCD08\uAE30\uD654\uD560\uAE4C\uC694?", target + " \uB300\uC0C1\uC758 \uC2E0\uACE0 \uC9D1\uACC4\uC640 \uB85C\uADF8\uB97C \uC0AD\uC81C\uD569\uB2C8\uB2E4.", "\uCD08\uAE30\uD654", true))) return;
+      await runPoliceAction({ action: "resetTarget", target });
+    };
+  });
+  container.querySelectorAll("[data-act-del-log]").forEach(btn => {
+    btn.onclick = async () => {
+      const logId = btn.dataset.actDelLog;
+      await runPoliceAction({ action: "deleteLog", logId });
+    };
+  });
+}
+
+async function runPoliceAction(payload) {
+  const ch = chInput.value.trim();
+  const statusEl = document.getElementById("policeStatus");
+  if (statusEl) {
+    statusEl.textContent = "\uCC98\uB9AC \uC911...";
+    statusEl.className = "card-note";
+  }
+  try {
+    const res = await fetchJson(API + "admin/police-action", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...payload, channel: ch })
+    });
+    if (!res || !res.ok) throw new Error(res && res.error || "\uC694\uCCAD \uC2E4\uD328");
+    showToast("\uCC98\uB9AC \uC644\uB8CC", [res.message || "\uC815\uC0C1\uC801\uC73C\uB85C \uBC18\uC601\uB418\uC5C8\uC2B5\uB2C8\uB2E4."]);
+    await loadPoliceData(ch);
+  } catch (e) {
+    if (statusEl) {
+      statusEl.textContent = "\uC791\uC5C5 \uC2E4\uD328: " + errorMessage(e);
+      statusEl.className = "card-note err";
+    }
+  }
+}
+
+document.getElementById("policeRefreshBtn")?.addEventListener("click", () => {
+  loadPoliceData(chInput.value.trim());
+});
+
+document.getElementById("policeEnabledToggle")?.addEventListener("change", function() {
+  runPoliceAction({ action: "toggle", enabled: this.checked });
+});
+
+document.getElementById("policeResetAllBtn")?.addEventListener("click", async () => {
+  if (!(await uiConfirm("\uC2E0\uACE0 \uAE30\uB85D\uC744 \uC804\uCCB4 \uCD08\uAE30\uD654\uD560\uAE4C\uC694?", "\uC774\uBC88 \uBC29\uC1A1\uC758 \uBAA8\uB4E0 \uB204\uC801 \uC2E0\uACE0 \uD604\uD669\uACFC \uC0C1\uC138 \uC811\uC218 \uAE30\uB85D\uC774 \uCD08\uAE30\uD654\uB429\uB2C8\uB2E4. \uB418\uB3CC\uB9B4 \uC218 \uC5C6\uC5B4\uC694.", "\uC804\uCCB4 \uCD08\uAE30\uD654", true))) return;
+  await runPoliceAction({ action: "resetAll" });
+});
+
+document.getElementById("policeBlackAddBtn")?.addEventListener("click", () => {
+  const input = document.getElementById("policeBlackInput");
+  const val = (input?.value || "").trim();
+  if (!val) return;
+  runPoliceAction({ action: "block", caller: val }).then(() => {
+    if (input) input.value = "";
+  });
+});
+
+document.getElementById("policeBlackInput")?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    document.getElementById("policeBlackAddBtn")?.click();
+  }
+});
+
+document.getElementById("policeLogSearch")?.addEventListener("input", () => {
+  renderPoliceLogs();
+});
 `;
 
 // admin_panels.ts
@@ -8831,6 +9066,64 @@ var ADMIN_SIDE_HTML = `<aside class="side" id="adminSide">
     <input class="field" type="search" id="nbRegFilter" placeholder="\uBAA9\uB85D\uC5D0\uC11C \uCC3E\uAE30" style="margin-top:8px" hidden>
     <div id="nbRegList"></div>
     <p class="card-note" id="nbRegStatus">Nightbot\uC744 \uC5F0\uACB0\uD558\uBA74 \uBCF4\uC5EC\uC694.</p>
+  </section>
+
+  <h1 class="page-title" data-tab="police">\uD3F4\uB9AC\uC2A4<span class="page-sub">\uC2DC\uCCAD\uC790 \uC2E0\uACE0 \uBC0F \uBE14\uB799\uB9AC\uC2A4\uD2B8 \uAD00\uB9AC</span></h1>
+  <section class="card" data-tab="police">
+    <div class="card-title">\uC2E0\uACE0 \uAE30\uB2A5 \uBC0F \uD604\uD669
+      <span class="head-btns">
+        <button class="icon-btn" id="policeRefreshBtn" type="button" aria-label="\uD3F4\uB9AC\uC2A4 \uC0C8\uB85C\uACE0\uCE68">${icon("refresh")}</button>
+      </span>
+    </div>
+    <div class="set-rows">
+      <label class="set-row">
+        <span>\uC2DC\uCCAD\uC790 \uC2E0\uACE0 \uC811\uC218 \uD65C\uC131\uD654<small>\uCC44\uD305 !\uC2E0\uACE0 \uBC0F \uD154\uB808\uADF8\uB7A8 \uAE34\uAE09 \uC54C\uB9BC \uC811\uC218 \uC5EC\uBD80 (OFF \uC2DC \uC811\uC218 \uC911\uB2E8)</small></span>
+        <input class="switch" type="checkbox" id="policeEnabledToggle">
+      </label>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;margin-top:14px;">
+      <div style="background:var(--c-field);padding:12px;border-radius:12px;text-align:center;">
+        <div style="font-size:12px;color:var(--c-text-3);font-weight:600;">\uC2E0\uACE0 \uC811\uC218 \uB300\uC0C1</div>
+        <div style="font-size:24px;font-weight:800;color:var(--c-text);margin-top:2px;" id="policeTargetCount">0</div>
+      </div>
+      <div style="background:var(--c-field);padding:12px;border-radius:12px;text-align:center;">
+        <div style="font-size:12px;color:var(--c-text-3);font-weight:600;">\uC0C1\uC138 \uC811\uC218 \uB85C\uADF8</div>
+        <div style="font-size:24px;font-weight:800;color:var(--c-accent);margin-top:2px;" id="policeLogCount">0</div>
+      </div>
+      <div style="background:var(--c-field);padding:12px;border-radius:12px;text-align:center;">
+        <div style="font-size:12px;color:var(--c-text-3);font-weight:600;">\uBE14\uB799\uB9AC\uC2A4\uD2B8</div>
+        <div style="font-size:24px;font-weight:800;color:var(--c-danger);margin-top:2px;" id="policeBlockedCount">0</div>
+      </div>
+    </div>
+    <div class="btn-row" style="margin-top:14px;">
+      <button class="btn btn-danger" id="policeResetAllBtn" type="button">${icon("trash")} \uC2E0\uACE0 \uAE30\uB85D \uC804\uCCB4 \uCD08\uAE30\uD654</button>
+    </div>
+    <p class="card-note" id="policeStatus"></p>
+  </section>
+
+  <section class="card" data-tab="police">
+    <div class="card-title">\uC2E0\uACE0\uC790 \uBE14\uB799\uB9AC\uC2A4\uD2B8 <span class="card-hint">\uD5C8\uC704\xB7\uB3C4\uBC30 \uC2E0\uACE0\uC790 \uCC28\uB2E8</span></div>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:4px;">
+      <input class="field" type="text" id="policeBlackInput" maxlength="100" autocomplete="off" style="flex:1;min-width:0" placeholder="\uCC28\uB2E8\uD560 \uC2DC\uCCAD\uC790 \uB2C9\uB124\uC784 (\uC608: \uD64D\uAE38\uB3D9 \uB610\uB294 @\uD64D\uAE38\uB3D9)">
+      <button class="btn btn-sm btn-primary" id="policeBlackAddBtn" type="button">${icon("ban")} \uCC28\uB2E8 \uCD94\uAC00</button>
+    </div>
+    <p class="card-note">\uCC28\uB2E8\uB41C \uC0AC\uC6A9\uC790\uAC00 \uCC44\uD305\uC5D0\uC11C !\uC2E0\uACE0\uB97C \uC785\uB825\uD558\uBA74 \uC811\uC218\uB418\uC9C0 \uC54A\uACE0 \uAD8C\uD55C \uC81C\uD55C \uC548\uB0B4\uAC00 \uCD9C\uB825\uB429\uB2C8\uB2E4.</p>
+    <div id="policeBlackList" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;"></div>
+  </section>
+
+  <section class="card" data-tab="police">
+    <div class="card-title">\uC774\uBC88 \uBC29\uC1A1 \uC2E0\uACE0 \uB300\uC0C1 \uD604\uD669 <span class="card-hint">/reports \uC9D1\uACC4</span></div>
+    <div id="policeTargetList" style="margin-top:8px;"></div>
+  </section>
+
+  <section class="card" data-tab="police">
+    <div class="card-title">\uC0C1\uC138 \uC2E0\uACE0 \uC811\uC218 \uC774\uB825
+      <span class="card-hint" id="policeLogHint">\uCD5C\uC2E0 \uC811\uC218 \uC21C</span>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:8px;">
+      <input class="field" type="search" id="policeLogSearch" placeholder="\uC2E0\uACE0\uC790, \uD53C\uC2E0\uACE0\uB300\uC0C1, \uC0AC\uC720 \uAC80\uC0C9..." style="flex:1;min-width:0;">
+    </div>
+    <div id="policeLogTableContainer" style="margin-top:10px;overflow-x:auto;"></div>
   </section>
 
   <h1 class="page-title" data-tab="settings">\uC124\uC815</h1>
@@ -9605,6 +9898,18 @@ textarea.field.mono { font-size:13px; line-height:1.5; }
 .ops-row b { flex:1; min-width:0; font-weight:700; }
 .ops-row span { font-size:12px; color:var(--c-text-2); text-align:right; }
 .ops-row.bad span { color:var(--c-danger); }
+/* \u2500\u2500 \uD3F4\uB9AC\uC2A4 \u2500\u2500 */
+.police-chip { display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; background:var(--c-field); font-size:13px; font-weight:600; color:var(--c-text); border:1px solid var(--c-line); }
+.police-chip.env { border-color:var(--c-warn); color:var(--c-warn); }
+.police-chip button { display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; border:0; background:none; color:var(--c-text-3); cursor:pointer; padding:0; border-radius:50%; font-size:14px; line-height:1; }
+.police-chip button:hover { background:var(--c-danger); color:#fff; }
+.police-table { width:100%; border-collapse:collapse; font-size:13px; text-align:left; min-width:480px; }
+.police-table th { padding:8px 10px; border-bottom:1px solid var(--c-line); color:var(--c-text-3); font-size:12px; font-weight:700; white-space:nowrap; }
+.police-table td { padding:10px; border-bottom:1px solid var(--c-line); vertical-align:middle; }
+.police-table tr:hover td { background:rgba(127,127,127,0.04); }
+.police-act-btns { display:inline-flex; gap:4px; flex-wrap:wrap; }
+.police-target-item { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 0; border-bottom:1px solid var(--c-line); }
+.police-target-item:last-child { border-bottom:0; }
 @media (max-width:420px) {
   .page-title, .headline { font-size:25px; }
   .nb-row2 { grid-template-columns:1fr; }
@@ -10853,6 +11158,7 @@ if (new URLSearchParams(window.location.search).has("loggedout")) {
 ${ADMIN_MAINTENANCE_JS}
 ${ADMIN_REGULARS_JS}
 ${ADMIN_FOLD_JS}
+${ADMIN_POLICE_JS}
 ${ADMIN_SIDE_JS}
 ${ADMIN_TELEGRAM_JS}
 ${ADMIN_API_JS}
@@ -17312,6 +17618,49 @@ init_core();
 init_notify();
 var FEATURE_REPORT_DISABLED_PREFIX = "feature_report_disabled_";
 var FEATURE_REPORT_BLOCKED_PREFIX = "feature_report_blocked_";
+var FEATURE_REPORT_LOGS_PREFIX = "feature_report_logs_";
+async function getReportLogs(blob, channel) {
+  const logs = await getJSONOr(blob, `${FEATURE_REPORT_LOGS_PREFIX}${channel}`, []);
+  return Array.isArray(logs) ? logs : [];
+}
+async function deleteReportLog(blob, channel, logId) {
+  const current = await getReportLogs(blob, channel);
+  const next = current.filter((it) => it.id !== logId);
+  await blob.setJSON(`${FEATURE_REPORT_LOGS_PREFIX}${channel}`, next);
+  return next;
+}
+async function clearReportLogs(blob, channel, target) {
+  if (target && target.trim()) {
+    const normTarget = target.trim().replace(/^@+/, "").toLowerCase();
+    const current = await getReportLogs(blob, channel);
+    const next = current.filter((it) => it.target.replace(/^@+/, "").toLowerCase() !== normTarget);
+    await blob.setJSON(`${FEATURE_REPORT_LOGS_PREFIX}${channel}`, next);
+    return;
+  }
+  await blob.delete(`${FEATURE_REPORT_LOGS_PREFIX}${channel}`);
+}
+async function getPoliceData(blob, channel) {
+  const enabled = await isReportEnabled(blob, channel);
+  const blocked = await getBlockedReporters(blob, channel);
+  const envBlocked = getEnvBlockedReporters();
+  const dbBlocked = await getJSONOr(blob, `${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`, []);
+  const rs = await readReports(blob);
+  const targets = Object.values(rs.targets || {}).map((t) => ({
+    target: t.target,
+    reporters: Object.values(t.reporters || {}),
+    count: Object.keys(t.reporters || {}).length
+  })).sort((a, b) => b.count - a.count);
+  const logs = await getReportLogs(blob, channel);
+  return {
+    ok: true,
+    enabled,
+    blocked,
+    dbBlocked: Array.isArray(dbBlocked) ? dbBlocked : [],
+    envBlocked,
+    targets,
+    logs
+  };
+}
 function extractReportTarget(content) {
   const trimmed = toNfc(String(content || "")).replace(/\s+/g, " ").trim();
   const match = trimmed.match(/^@?([^\s,]+)(?:\s+(.*))?$/);
@@ -17496,6 +17845,25 @@ async function handleReport(blob, channel, caller, rawContent) {
     await blob.setJSON(REPORTS_KEY, rs);
     const cumulativeReporters = Object.values(t.reporters);
     const cumulativeCount = cumulativeReporters.length;
+    const kstDate = new Date(now + 9 * 3600 * 1e3);
+    const pad = (n) => String(n).padStart(2, "0");
+    const atKst = `${pad(kstDate.getUTCMonth() + 1)}.${pad(kstDate.getUTCDate())} ${pad(kstDate.getUTCHours())}:${pad(kstDate.getUTCMinutes())}`;
+    const logItem = {
+      id: `rep_${now}_${Math.random().toString(36).slice(2, 7)}`,
+      at: isoNow,
+      atKst,
+      caller: caller ? toNfc(caller).trim() : "\uC2DC\uCCAD\uC790",
+      target: target2,
+      reason: reason || "(\uC0AC\uC720 \uBBF8\uAE30\uC7AC)",
+      count: cumulativeCount
+    };
+    const logsKey = `${FEATURE_REPORT_LOGS_PREFIX}${channel}`;
+    const currentLogs = await getJSONOr(blob, logsKey, []);
+    const nextLogs = [
+      logItem,
+      ...Array.isArray(currentLogs) ? currentLogs : []
+    ].slice(0, 300);
+    await blob.setJSON(logsKey, nextLogs);
     return {
       send: true,
       target: target2,
@@ -20808,6 +21176,98 @@ async function route(req, url, blob) {
       timers: r.timers,
       timerError: r.timerError
     });
+  }
+  if (url.pathname === "/admin/police-data" || url.pathname === "/api/police/data") {
+    const adminUser = await getAuthenticatedAdminUser(req);
+    if (!adminUser) return unauthorizedResponse();
+    const ch = getValidatedChannel(url.searchParams.get("ch")) || PRIMARY_CHANNEL;
+    const data = await getPoliceData(blob, ch);
+    return jsonResponse(data);
+  }
+  if ((url.pathname === "/admin/police-action" || url.pathname === "/api/police/action") && req.method === "POST") {
+    const adminUser = await getAuthenticatedAdminUser(req);
+    if (!adminUser) return unauthorizedResponse();
+    if (!sameOrigin(req, url)) return forbiddenResponse();
+    const body = await readJsonBody(req);
+    if (!body || typeof body.action !== "string") {
+      return jsonResponse({
+        ok: false,
+        error: "action\uC774 \uD544\uC694\uD569\uB2C8\uB2E4."
+      }, 400);
+    }
+    const ch = getValidatedChannel(body.channel) || PRIMARY_CHANNEL;
+    const action = body.action;
+    if (action === "toggle") {
+      const enabled = Boolean(body.enabled);
+      await setReportEnabled(blob, ch, enabled);
+      return jsonResponse({
+        ok: true,
+        message: `\uC2E0\uACE0 \uAE30\uB2A5\uC774 ${enabled ? "\uCF1C\uC84C\uC2B5\uB2C8\uB2E4 (ON)" : "\uAEBC\uC84C\uC2B5\uB2C8\uB2E4 (OFF)"}.`
+      });
+    }
+    if (action === "block") {
+      const caller = String(body.caller || "").trim();
+      if (!caller) return jsonResponse({
+        ok: false,
+        error: "\uCC28\uB2E8\uD560 \uB2C9\uB124\uC784\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694."
+      }, 400);
+      const res = await blockReporter(blob, ch, caller);
+      return jsonResponse({
+        ok: true,
+        message: `${caller} \uC0AC\uC6A9\uC790\uAC00 \uBE14\uB799\uB9AC\uC2A4\uD2B8\uC5D0 \uCD94\uAC00\uB418\uC5C8\uC2B5\uB2C8\uB2E4.`,
+        list: res.list
+      });
+    }
+    if (action === "unblock") {
+      const caller = String(body.caller || "").trim();
+      if (!caller) return jsonResponse({
+        ok: false,
+        error: "\uD574\uC81C\uD560 \uB2C9\uB124\uC784\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694."
+      }, 400);
+      const res = await unblockReporter(blob, ch, caller);
+      return jsonResponse({
+        ok: true,
+        message: `${caller} \uC0AC\uC6A9\uC790\uC758 \uCC28\uB2E8\uC774 \uD574\uC81C\uB418\uC5C8\uC2B5\uB2C8\uB2E4.`,
+        list: res.list
+      });
+    }
+    if (action === "resetAll") {
+      await clearReports(blob);
+      await clearReportLogs(blob, ch);
+      return jsonResponse({
+        ok: true,
+        message: "\uBAA8\uB4E0 \uC2E0\uACE0 \uAE30\uB85D(\uC9D1\uACC4 \uBC0F \uC0C1\uC138 \uB85C\uADF8)\uC774 \uCD08\uAE30\uD654\uB418\uC5C8\uC2B5\uB2C8\uB2E4."
+      });
+    }
+    if (action === "resetTarget") {
+      const target = String(body.target || "").trim();
+      if (!target) return jsonResponse({
+        ok: false,
+        error: "\uCD08\uAE30\uD654\uD560 \uB300\uC0C1\uC744 \uC9C0\uC815\uD574\uC8FC\uC138\uC694."
+      }, 400);
+      await clearReports(blob, target);
+      await clearReportLogs(blob, ch, target);
+      return jsonResponse({
+        ok: true,
+        message: `${target} \uB300\uC0C1\uC758 \uC2E0\uACE0 \uAE30\uB85D\uC774 \uCD08\uAE30\uD654\uB418\uC5C8\uC2B5\uB2C8\uB2E4.`
+      });
+    }
+    if (action === "deleteLog") {
+      const logId = String(body.logId || "").trim();
+      if (!logId) return jsonResponse({
+        ok: false,
+        error: "\uC0AD\uC81C\uD560 \uB85C\uADF8 ID\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4."
+      }, 400);
+      await deleteReportLog(blob, ch, logId);
+      return jsonResponse({
+        ok: true,
+        message: "\uC120\uD0DD\uD55C \uC2E0\uACE0 \uB85C\uADF8\uAC00 \uC0AD\uC81C\uB418\uC5C8\uC2B5\uB2C8\uB2E4."
+      });
+    }
+    return jsonResponse({
+      ok: false,
+      error: "\uC54C \uC218 \uC5C6\uB294 \uC791\uC5C5\uC785\uB2C8\uB2E4."
+    }, 400);
   }
   if (url.pathname === "/youtube-check" || url.pathname.startsWith("/youtube-webhook")) {
     return jsonResponse({
