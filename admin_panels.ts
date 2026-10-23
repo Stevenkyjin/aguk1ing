@@ -147,6 +147,64 @@ export const ADMIN_SIDE_HTML = `<aside class="side" id="adminSide">
     <p class="card-note" id="nbRegStatus">Nightbot을 연결하면 보여요.</p>
   </section>
 
+  <h1 class="page-title" data-tab="police">폴리스<span class="page-sub">시청자 신고 및 블랙리스트 관리</span></h1>
+  <section class="card" data-tab="police">
+    <div class="card-title">신고 기능 및 현황
+      <span class="head-btns">
+        <button class="icon-btn" id="policeRefreshBtn" type="button" aria-label="폴리스 새로고침">${icon("refresh")}</button>
+      </span>
+    </div>
+    <div class="set-rows">
+      <label class="set-row">
+        <span>시청자 신고 접수 활성화<small>채팅 !신고 및 텔레그램 긴급 알림 접수 여부 (OFF 시 접수 중단)</small></span>
+        <input class="switch" type="checkbox" id="policeEnabledToggle">
+      </label>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;margin-top:14px;">
+      <div style="background:var(--c-field);padding:12px;border-radius:12px;text-align:center;">
+        <div style="font-size:12px;color:var(--c-text-3);font-weight:600;">신고 접수 대상</div>
+        <div style="font-size:24px;font-weight:800;color:var(--c-text);margin-top:2px;" id="policeTargetCount">0</div>
+      </div>
+      <div style="background:var(--c-field);padding:12px;border-radius:12px;text-align:center;">
+        <div style="font-size:12px;color:var(--c-text-3);font-weight:600;">상세 접수 로그</div>
+        <div style="font-size:24px;font-weight:800;color:var(--c-accent);margin-top:2px;" id="policeLogCount">0</div>
+      </div>
+      <div style="background:var(--c-field);padding:12px;border-radius:12px;text-align:center;">
+        <div style="font-size:12px;color:var(--c-text-3);font-weight:600;">블랙리스트</div>
+        <div style="font-size:24px;font-weight:800;color:var(--c-danger);margin-top:2px;" id="policeBlockedCount">0</div>
+      </div>
+    </div>
+    <div class="btn-row" style="margin-top:14px;">
+      <button class="btn btn-danger" id="policeResetAllBtn" type="button">${icon("trash")} 신고 기록 전체 초기화</button>
+    </div>
+    <p class="card-note" id="policeStatus"></p>
+  </section>
+
+  <section class="card" data-tab="police">
+    <div class="card-title">신고자 블랙리스트 <span class="card-hint">허위·도배 신고자 차단</span></div>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:4px;">
+      <input class="field" type="text" id="policeBlackInput" maxlength="100" autocomplete="off" style="flex:1;min-width:0" placeholder="차단할 시청자 닉네임 (예: 홍길동 또는 @홍길동)">
+      <button class="btn btn-sm btn-primary" id="policeBlackAddBtn" type="button">${icon("ban")} 차단 추가</button>
+    </div>
+    <p class="card-note">차단된 사용자가 채팅에서 !신고를 입력하면 접수되지 않고 권한 제한 안내가 출력됩니다.</p>
+    <div id="policeBlackList" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;"></div>
+  </section>
+
+  <section class="card" data-tab="police">
+    <div class="card-title">이번 방송 신고 대상 현황 <span class="card-hint">/reports 집계</span></div>
+    <div id="policeTargetList" style="margin-top:8px;"></div>
+  </section>
+
+  <section class="card" data-tab="police">
+    <div class="card-title">상세 신고 접수 이력
+      <span class="card-hint" id="policeLogHint">최신 접수 순</span>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:8px;">
+      <input class="field" type="search" id="policeLogSearch" placeholder="신고자, 피신고대상, 사유 검색..." style="flex:1;min-width:0;">
+    </div>
+    <div id="policeLogTableContainer" style="margin-top:10px;overflow-x:auto;"></div>
+  </section>
+
   <h1 class="page-title" data-tab="settings">설정</h1>
   <section class="card" data-tab="settings">
     <p class="card-title">점검 모드</p>

@@ -23,6 +23,98 @@ import { readReports, reportIgnore, REPORTS_KEY } from "./ytchat.ts";
 export const FEATURE_REPORT_DISABLED_PREFIX = "feature_report_disabled_";
 export const FEATURE_REPORT_BLOCKED_PREFIX = "feature_report_blocked_";
 export const FEATURE_REPORT_TARGETS_PREFIX = "feature_report_targets_";
+export const FEATURE_REPORT_LOGS_PREFIX = "feature_report_logs_";
+
+export type ReportLogItem = {
+  id: string;
+  at: string;
+  atKst: string;
+  caller: string;
+  target: string;
+  reason: string;
+  count: number;
+};
+
+export async function getReportLogs(
+  blob: BlobStore,
+  channel: string,
+): Promise<ReportLogItem[]> {
+  const logs = await getJSONOr<ReportLogItem[]>(
+    blob,
+    `${FEATURE_REPORT_LOGS_PREFIX}${channel}`,
+    [],
+  );
+  return Array.isArray(logs) ? logs : [];
+}
+
+export async function addReportLog(
+  blob: BlobStore,
+  channel: string,
+  item: ReportLogItem,
+): Promise<void> {
+  const current = await getReportLogs(blob, channel);
+  const next = [item, ...current].slice(0, 300);
+  await blob.setJSON(`${FEATURE_REPORT_LOGS_PREFIX}${channel}`, next);
+}
+
+export async function deleteReportLog(
+  blob: BlobStore,
+  channel: string,
+  logId: string,
+): Promise<ReportLogItem[]> {
+  const current = await getReportLogs(blob, channel);
+  const next = current.filter((it) => it.id !== logId);
+  await blob.setJSON(`${FEATURE_REPORT_LOGS_PREFIX}${channel}`, next);
+  return next;
+}
+
+export async function clearReportLogs(
+  blob: BlobStore,
+  channel: string,
+  target?: string,
+): Promise<void> {
+  if (target && target.trim()) {
+    const normTarget = target.trim().replace(/^@+/, "").toLowerCase();
+    const current = await getReportLogs(blob, channel);
+    const next = current.filter(
+      (it) => it.target.replace(/^@+/, "").toLowerCase() !== normTarget,
+    );
+    await blob.setJSON(`${FEATURE_REPORT_LOGS_PREFIX}${channel}`, next);
+    return;
+  }
+  await blob.delete(`${FEATURE_REPORT_LOGS_PREFIX}${channel}`);
+}
+
+export async function getPoliceData(
+  blob: BlobStore,
+  channel: string,
+) {
+  const enabled = await isReportEnabled(blob, channel);
+  const blocked = await getBlockedReporters(blob, channel);
+  const envBlocked = getEnvBlockedReporters();
+  const dbBlocked = await getJSONOr<string[]>(
+    blob,
+    `${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`,
+    [],
+  );
+  const rs = await readReports(blob);
+  const targets = Object.values(rs.targets || {}).map((t) => ({
+    target: t.target,
+    reporters: Object.values(t.reporters || {}),
+    count: Object.keys(t.reporters || {}).length,
+  })).sort((a, b) => b.count - a.count);
+  const logs = await getReportLogs(blob, channel);
+
+  return {
+    ok: true,
+    enabled,
+    blocked,
+    dbBlocked: Array.isArray(dbBlocked) ? dbBlocked : [],
+    envBlocked,
+    targets,
+    logs,
+  };
+}
 
 export function extractReportTarget(content: string): { target: string; reason: string } {
   const trimmed = toNfc(String(content || "")).replace(/\s+/g, " ").trim();
@@ -271,6 +363,24 @@ export async function handleReport(
 
       const cumulativeReporters = Object.values(t.reporters);
       const cumulativeCount = cumulativeReporters.length;
+
+      // 상세 로그 저장 (feature_report_logs_<channel>)
+      const kstDate = new Date(now + 9 * 3600 * 1000);
+      const pad = (n: number) => String(n).padStart(2, "0");
+      const atKst = `${pad(kstDate.getUTCMonth() + 1)}.${pad(kstDate.getUTCDate())} ${pad(kstDate.getUTCHours())}:${pad(kstDate.getUTCMinutes())}`;
+      const logItem: ReportLogItem = {
+        id: `rep_${now}_${Math.random().toString(36).slice(2, 7)}`,
+        at: isoNow,
+        atKst,
+        caller: caller ? toNfc(caller).trim() : "시청자",
+        target,
+        reason: reason || "(사유 미기재)",
+        count: cumulativeCount,
+      };
+      const logsKey = `${FEATURE_REPORT_LOGS_PREFIX}${channel}`;
+      const currentLogs = await getJSONOr<ReportLogItem[]>(blob, logsKey, []);
+      const nextLogs = [logItem, ...(Array.isArray(currentLogs) ? currentLogs : [])].slice(0, 300);
+      await blob.setJSON(logsKey, nextLogs);
 
       return {
         send: true,

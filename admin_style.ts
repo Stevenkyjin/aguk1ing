@@ -269,6 +269,18 @@ textarea.field.mono { font-size:13px; line-height:1.5; }
 .ops-row b { flex:1; min-width:0; font-weight:700; }
 .ops-row span { font-size:12px; color:var(--c-text-2); text-align:right; }
 .ops-row.bad span { color:var(--c-danger); }
+/* ── 폴리스 ── */
+.police-chip { display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; background:var(--c-field); font-size:13px; font-weight:600; color:var(--c-text); border:1px solid var(--c-line); }
+.police-chip.env { border-color:var(--c-warn); color:var(--c-warn); }
+.police-chip button { display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; border:0; background:none; color:var(--c-text-3); cursor:pointer; padding:0; border-radius:50%; font-size:14px; line-height:1; }
+.police-chip button:hover { background:var(--c-danger); color:#fff; }
+.police-table { width:100%; border-collapse:collapse; font-size:13px; text-align:left; min-width:480px; }
+.police-table th { padding:8px 10px; border-bottom:1px solid var(--c-line); color:var(--c-text-3); font-size:12px; font-weight:700; white-space:nowrap; }
+.police-table td { padding:10px; border-bottom:1px solid var(--c-line); vertical-align:middle; }
+.police-table tr:hover td { background:rgba(127,127,127,0.04); }
+.police-act-btns { display:inline-flex; gap:4px; flex-wrap:wrap; }
+.police-target-item { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 0; border-bottom:1px solid var(--c-line); }
+.police-target-item:last-child { border-bottom:0; }
 @media (max-width:420px) {
   .page-title, .headline { font-size:25px; }
   .nb-row2 { grid-template-columns:1fr; }

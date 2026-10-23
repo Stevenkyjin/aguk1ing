@@ -32,6 +32,9 @@ export const ADMIN_TABS_HTML =
   <button class="tab" type="button" role="tab" data-tab-btn="nightbot">${
     icon("robot")
   }<span>봇</span></button>
+  <button class="tab" type="button" role="tab" data-tab-btn="police">${
+    icon("shield")
+  }<span>폴리스</span></button>
   <button class="tab" type="button" role="tab" data-tab-btn="api">${
     icon("chart-bar")
   }<span>API</span></button>
@@ -48,7 +51,7 @@ export const ADMIN_TABS_HTML =
 </nav>`;
 
 export const ADMIN_SIDE_JS = `
-const ADMIN_TABS = ["stack", "history", "announce", "nightbot", "api", "settings"];
+const ADMIN_TABS = ["stack", "history", "announce", "nightbot", "police", "api", "settings"];
 const adminSideEl = document.getElementById("adminSide");
 function showAdminTab(name) {
   if (!ADMIN_TABS.includes(name)) name = "stack";
@@ -60,6 +63,9 @@ function showAdminTab(name) {
   });
   // 기록 탭에서는 오른쪽 패널 묶음이 비므로 자리도 차지하지 않게 숨긴다.
   adminSideEl.classList.toggle("tab-off", name === "history");
+  if (name === "police" && typeof loadPoliceData === "function") {
+    loadPoliceData(chInput.value.trim());
+  }
   writePref("stack-admin-tab", name);
 }
 document.querySelectorAll("[data-tab-btn]").forEach(btn => {
@@ -1838,13 +1844,15 @@ loadAdmin = async (ch, seq) => {
     loadMaintenanceStatus(ch),
     loadChannelSettings(ch),
     loadPendingDonations(ch),
-    loadOpsStatus()
+    loadOpsStatus(),
+    loadPoliceData(ch)
   ]);
 };
 setDefaultScheduleTime();
 loadMaintenanceStatus(chInput.value);
 loadNightbotStatus();
 loadYoutubeStatus();
+loadPoliceData(chInput.value);
 setTimeout(() => runDueAnnouncements(true), 1200);
 // 화면이 가려져 있으면(다른 탭·최소화) 서버를 부르지 않는다.
 announceAdminDataTimer = setInterval(() => {
@@ -1855,4 +1863,233 @@ announceDueTimer = setInterval(() => {
   if (document.hidden || !claimDueLock()) return;
   runDueAnnouncements(true);
 }, 15000);
+`;
+
+export const ADMIN_POLICE_JS = `
+let policeLogsData = [];
+let policeTargetsData = [];
+let policeBlockedData = [];
+let policeEnvBlockedData = [];
+
+function escapePoliceHtml(s) {
+  return String(s || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+async function loadPoliceData(ch) {
+  if (!ch) ch = chInput.value.trim();
+  const statusEl = document.getElementById("policeStatus");
+  if (statusEl) statusEl.textContent = "불러오는 중...";
+  try {
+    const data = await fetchJson(API + "admin/police-data?ch=" + encodeURIComponent(ch));
+    if (!data || !data.ok) throw new Error(data && data.error || "불러오기 실패");
+
+    const toggle = document.getElementById("policeEnabledToggle");
+    if (toggle) toggle.checked = Boolean(data.enabled);
+
+    policeTargetsData = Array.isArray(data.targets) ? data.targets : [];
+    policeLogsData = Array.isArray(data.logs) ? data.logs : [];
+    policeBlockedData = Array.isArray(data.blocked) ? data.blocked : [];
+    policeEnvBlockedData = Array.isArray(data.envBlocked) ? data.envBlocked : [];
+
+    const targetCountEl = document.getElementById("policeTargetCount");
+    if (targetCountEl) targetCountEl.textContent = policeTargetsData.length;
+    const logCountEl = document.getElementById("policeLogCount");
+    if (logCountEl) logCountEl.textContent = policeLogsData.length;
+    const blockedCountEl = document.getElementById("policeBlockedCount");
+    if (blockedCountEl) blockedCountEl.textContent = policeBlockedData.length;
+
+    renderPoliceBlacklist();
+    renderPoliceTargets();
+    renderPoliceLogs();
+
+    if (statusEl) statusEl.textContent = "";
+  } catch (e) {
+    if (statusEl) {
+      statusEl.textContent = "폴리스 데이터 조회 실패: " + errorMessage(e);
+      statusEl.className = "card-note err";
+    }
+  }
+}
+
+function renderPoliceBlacklist() {
+  const container = document.getElementById("policeBlackList");
+  if (!container) return;
+  if (!policeBlockedData.length) {
+    container.innerHTML = '<span class="card-hint">등록된 차단 사용자가 없습니다.</span>';
+    return;
+  }
+  container.innerHTML = policeBlockedData.map(u => {
+    const isEnv = policeEnvBlockedData.includes(u.toLowerCase());
+    if (isEnv) {
+      return '<span class="police-chip env">🛡️ ' + escapePoliceHtml(u) + ' <small style="font-size:11px;opacity:0.8;">(기본)</small></span>';
+    }
+    return '<span class="police-chip">🚫 ' + escapePoliceHtml(u) +
+      ' <button type="button" title="차단 해제" data-unblock="' + escapePoliceHtml(u) + '">&times;</button></span>';
+  }).join("");
+
+  container.querySelectorAll("[data-unblock]").forEach(btn => {
+    btn.onclick = async () => {
+      const u = btn.dataset.unblock;
+      if (!(await uiConfirm("차단을 해제할까요?", u + " 사용자의 신고 제한을 해제합니다.", "차단 해제"))) return;
+      await runPoliceAction({ action: "unblock", caller: u });
+    };
+  });
+}
+
+function renderPoliceTargets() {
+  const container = document.getElementById("policeTargetList");
+  if (!container) return;
+  if (!policeTargetsData.length) {
+    container.innerHTML = '<p class="card-hint">이번 방송에 접수된 신고 대상이 없습니다.</p>';
+    return;
+  }
+  container.innerHTML = policeTargetsData.map((t, idx) => {
+    const reps = Array.isArray(t.reporters) ? t.reporters.join(", ") : "";
+    return '<div class="police-target-item">' +
+      '<div style="min-width:0;flex:1;">' +
+        '<div style="display:flex;align-items:center;gap:6px;">' +
+          '<b style="font-size:14px;">' + (idx + 1) + '. ' + escapePoliceHtml(t.target) + '</b>' +
+          '<span class="badge" style="color:var(--c-danger);border-color:var(--c-danger);margin:0;">' + t.count + '명</span>' +
+        '</div>' +
+        '<div style="font-size:12px;color:var(--c-text-3);margin-top:2px;">신고자: ' + escapePoliceHtml(reps) + '</div>' +
+      '</div>' +
+      '<button class="btn btn-sm btn-quiet" type="button" data-del-target="' + escapePoliceHtml(t.target) + '">초기화</button>' +
+    '</div>';
+  }).join("");
+
+  container.querySelectorAll("[data-del-target]").forEach(btn => {
+    btn.onclick = async () => {
+      const target = btn.dataset.delTarget;
+      if (!(await uiConfirm("신고 기록을 초기화할까요?", target + " 대상의 이번 방송 신고 기록을 지웁니다.", "초기화", true))) return;
+      await runPoliceAction({ action: "resetTarget", target });
+    };
+  });
+}
+
+function renderPoliceLogs() {
+  const container = document.getElementById("policeLogTableContainer");
+  if (!container) return;
+  const q = (document.getElementById("policeLogSearch")?.value || "").trim().toLowerCase();
+  const filtered = policeLogsData.filter(it => {
+    if (!q) return true;
+    return (it.caller || "").toLowerCase().includes(q) ||
+      (it.target || "").toLowerCase().includes(q) ||
+      (it.reason || "").toLowerCase().includes(q);
+  });
+
+  if (!filtered.length) {
+    container.innerHTML = '<p class="card-hint" style="padding:16px 0;text-align:center;">접수된 신고 기록이 없습니다.</p>';
+    return;
+  }
+
+  let html = '<table class="police-table"><thead><tr>' +
+    '<th>시각(KST)</th>' +
+    '<th>신고자</th>' +
+    '<th>신고대상</th>' +
+    '<th>신고사유</th>' +
+    '<th>누적</th>' +
+    '<th>조치</th>' +
+    '</tr></thead><tbody>';
+
+  html += filtered.map(it => {
+    return '<tr>' +
+      '<td style="white-space:nowrap;color:var(--c-text-3);font-size:12px;">' + escapePoliceHtml(it.atKst || "") + '</td>' +
+      '<td><b>' + escapePoliceHtml(it.caller || "시청자") + '</b></td>' +
+      '<td><span class="badge" style="color:var(--c-danger);border-color:var(--c-danger);margin:0;">' + escapePoliceHtml(it.target || "") + '</span></td>' +
+      '<td style="max-width:220px;word-break:break-all;">' + escapePoliceHtml(it.reason || "") + '</td>' +
+      '<td><b class="num">' + (it.count || 1) + '회</b></td>' +
+      '<td><div class="police-act-btns">' +
+        '<button class="btn btn-sm btn-quiet" type="button" data-act-block="' + escapePoliceHtml(it.caller || "") + '" title="신고자 차단">차단</button>' +
+        '<button class="btn btn-sm btn-quiet" type="button" data-act-del-target="' + escapePoliceHtml(it.target || "") + '" title="대상 기록 초기화">대상초기화</button>' +
+        '<button class="btn btn-sm btn-quiet" type="button" data-act-del-log="' + escapePoliceHtml(it.id || "") + '" title="로그 항목 삭제">삭제</button>' +
+      '</div></td>' +
+      '</tr>';
+  }).join("");
+
+  html += '</tbody></table>';
+  container.innerHTML = html;
+
+  container.querySelectorAll("[data-act-block]").forEach(btn => {
+    btn.onclick = async () => {
+      const u = btn.dataset.actBlock;
+      if (!u || u === "시청자") return;
+      if (!(await uiConfirm("신고자를 차단할까요?", u + " 님을 블랙리스트에 추가하여 신고 권한을 제한합니다.", "차단"))) return;
+      await runPoliceAction({ action: "block", caller: u });
+    };
+  });
+  container.querySelectorAll("[data-act-del-target]").forEach(btn => {
+    btn.onclick = async () => {
+      const target = btn.dataset.actDelTarget;
+      if (!(await uiConfirm("신고 기록을 초기화할까요?", target + " 대상의 신고 집계와 로그를 삭제합니다.", "초기화", true))) return;
+      await runPoliceAction({ action: "resetTarget", target });
+    };
+  });
+  container.querySelectorAll("[data-act-del-log]").forEach(btn => {
+    btn.onclick = async () => {
+      const logId = btn.dataset.actDelLog;
+      await runPoliceAction({ action: "deleteLog", logId });
+    };
+  });
+}
+
+async function runPoliceAction(payload) {
+  const ch = chInput.value.trim();
+  const statusEl = document.getElementById("policeStatus");
+  if (statusEl) {
+    statusEl.textContent = "처리 중...";
+    statusEl.className = "card-note";
+  }
+  try {
+    const res = await fetchJson(API + "admin/police-action", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...payload, channel: ch })
+    });
+    if (!res || !res.ok) throw new Error(res && res.error || "요청 실패");
+    showToast("처리 완료", [res.message || "정상적으로 반영되었습니다."]);
+    await loadPoliceData(ch);
+  } catch (e) {
+    if (statusEl) {
+      statusEl.textContent = "작업 실패: " + errorMessage(e);
+      statusEl.className = "card-note err";
+    }
+  }
+}
+
+document.getElementById("policeRefreshBtn")?.addEventListener("click", () => {
+  loadPoliceData(chInput.value.trim());
+});
+
+document.getElementById("policeEnabledToggle")?.addEventListener("change", function() {
+  runPoliceAction({ action: "toggle", enabled: this.checked });
+});
+
+document.getElementById("policeResetAllBtn")?.addEventListener("click", async () => {
+  if (!(await uiConfirm("신고 기록을 전체 초기화할까요?", "이번 방송의 모든 누적 신고 현황과 상세 접수 기록이 초기화됩니다. 되돌릴 수 없어요.", "전체 초기화", true))) return;
+  await runPoliceAction({ action: "resetAll" });
+});
+
+document.getElementById("policeBlackAddBtn")?.addEventListener("click", () => {
+  const input = document.getElementById("policeBlackInput");
+  const val = (input?.value || "").trim();
+  if (!val) return;
+  runPoliceAction({ action: "block", caller: val }).then(() => {
+    if (input) input.value = "";
+  });
+});
+
+document.getElementById("policeBlackInput")?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    document.getElementById("policeBlackAddBtn")?.click();
+  }
+});
+
+document.getElementById("policeLogSearch")?.addEventListener("input", () => {
+  renderPoliceLogs();
+});
 `;

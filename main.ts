@@ -154,7 +154,16 @@ import {
 } from "./youtube_mod.ts";
 import { changeMaintenance, maintenanceBody } from "./bot_control.ts";
 import { handleCall } from "./call.ts";
-import { handleReport } from "./report.ts";
+import {
+  blockReporter,
+  clearReportLogs,
+  deleteReportLog,
+  getPoliceData,
+  handleReport,
+  setReportEnabled,
+  unblockReporter,
+} from "./report.ts";
+import { clearReports } from "./ytchat.ts";
 import { telegramCommands } from "./tg_commands.ts";
 import {
   handleNightbotCommands,
@@ -1669,6 +1678,94 @@ async function route(
       timers: r.timers,
       timerError: r.timerError,
     });
+  }
+
+  // GET /admin/police-data?ch= | /api/police/data?ch= → 폴리스 대시보드 데이터 조회
+  if (url.pathname === "/admin/police-data" || url.pathname === "/api/police/data") {
+    const adminUser = await getAuthenticatedAdminUser(req);
+    if (!adminUser) return unauthorizedResponse();
+    const ch = getValidatedChannel(url.searchParams.get("ch")) || PRIMARY_CHANNEL;
+    const data = await getPoliceData(blob, ch);
+    return jsonResponse(data);
+  }
+
+  // POST /admin/police-action | /api/police/action → 폴리스 대시보드 관리 작업
+  if (
+    (url.pathname === "/admin/police-action" || url.pathname === "/api/police/action") &&
+    req.method === "POST"
+  ) {
+    const adminUser = await getAuthenticatedAdminUser(req);
+    if (!adminUser) return unauthorizedResponse();
+    if (!sameOrigin(req, url)) return forbiddenResponse();
+    const body = await readJsonBody(req);
+    if (!body || typeof body.action !== "string") {
+      return jsonResponse({ ok: false, error: "action이 필요합니다." }, 400);
+    }
+    const ch = getValidatedChannel(body.channel) || PRIMARY_CHANNEL;
+    const action = body.action;
+
+    if (action === "toggle") {
+      const enabled = Boolean(body.enabled);
+      await setReportEnabled(blob, ch, enabled);
+      return jsonResponse({
+        ok: true,
+        message: `신고 기능이 ${enabled ? "켜졌습니다 (ON)" : "꺼졌습니다 (OFF)"}.`,
+      });
+    }
+
+    if (action === "block") {
+      const caller = String(body.caller || "").trim();
+      if (!caller) return jsonResponse({ ok: false, error: "차단할 닉네임을 입력해주세요." }, 400);
+      const res = await blockReporter(blob, ch, caller);
+      return jsonResponse({
+        ok: true,
+        message: `${caller} 사용자가 블랙리스트에 추가되었습니다.`,
+        list: res.list,
+      });
+    }
+
+    if (action === "unblock") {
+      const caller = String(body.caller || "").trim();
+      if (!caller) return jsonResponse({ ok: false, error: "해제할 닉네임을 입력해주세요." }, 400);
+      const res = await unblockReporter(blob, ch, caller);
+      return jsonResponse({
+        ok: true,
+        message: `${caller} 사용자의 차단이 해제되었습니다.`,
+        list: res.list,
+      });
+    }
+
+    if (action === "resetAll") {
+      await clearReports(blob);
+      await clearReportLogs(blob, ch);
+      return jsonResponse({
+        ok: true,
+        message: "모든 신고 기록(집계 및 상세 로그)이 초기화되었습니다.",
+      });
+    }
+
+    if (action === "resetTarget") {
+      const target = String(body.target || "").trim();
+      if (!target) return jsonResponse({ ok: false, error: "초기화할 대상을 지정해주세요." }, 400);
+      await clearReports(blob, target);
+      await clearReportLogs(blob, ch, target);
+      return jsonResponse({
+        ok: true,
+        message: `${target} 대상의 신고 기록이 초기화되었습니다.`,
+      });
+    }
+
+    if (action === "deleteLog") {
+      const logId = String(body.logId || "").trim();
+      if (!logId) return jsonResponse({ ok: false, error: "삭제할 로그 ID가 필요합니다." }, 400);
+      await deleteReportLog(blob, ch, logId);
+      return jsonResponse({
+        ok: true,
+        message: "선택한 신고 로그가 삭제되었습니다.",
+      });
+    }
+
+    return jsonResponse({ ok: false, error: "알 수 없는 작업입니다." }, 400);
   }
 
   // 시간 기준 운영에서는 YouTube 연동을 쓰지 않는다.

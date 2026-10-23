@@ -1,9 +1,14 @@
 // 2026.10.23 Ver. 2.0.0
 // report_test.ts — "!신고" 접수 및 텔레그램 On/Off 토글 기능 테스트.
 import {
+  addReportLog,
   blockReporter,
+  clearReportLogs,
+  deleteReportLog,
   extractReportTarget,
   getBlockedReporters,
+  getPoliceData,
+  getReportLogs,
   handleReport,
   isReporterBlocked,
   isReportEnabled,
@@ -263,4 +268,69 @@ Deno.test("!신고: 차단된 신고자는 접수가 거부되고 안내 메시�
   } finally {
     Deno.env.delete("YT_REPORT_IGNORE");
   }
+});
+
+Deno.test("폴리스 대시보드: 신고 로그 저장 및 관리 기능 검증", async () => {
+  const blob = memoryBlob();
+
+  // 1. 초기 상태: 로그 비어 있음
+  const initialLogs = await getReportLogs(blob, CHANNEL);
+  assertEquals(initialLogs.length, 0);
+
+  // 2. !신고 접수 시 상세 로그(신고자, 신고대상, 분리된 사유, 누적횟수)가 저장됨
+  const res1 = await handleReport(blob, CHANNEL, "@JiN_KY_00", "수맘_개굴 수맘");
+  assertEquals(res1, "👮 [신고 접수]");
+
+  const logs1 = await getReportLogs(blob, CHANNEL);
+  assertEquals(logs1.length, 1);
+  assertEquals(logs1[0].caller, "@JiN_KY_00");
+  assertEquals(logs1[0].target, "수맘_개굴");
+  assertEquals(logs1[0].reason, "수맘");
+  assertEquals(logs1[0].count, 1);
+  assertMatch(logs1[0].atKst, /^\d{2}\.\d{2} \d{2}:\d{2}$/);
+
+  // 3. getPoliceData 조회 시 targets, logs, blocked, enabled 모두 반환
+  const policeData = await getPoliceData(blob, CHANNEL);
+  assertEquals(policeData.ok, true);
+  assertEquals(policeData.enabled, true);
+  assertEquals(policeData.targets.length, 1);
+  assertEquals(policeData.targets[0].target, "수맘_개굴");
+  assertEquals(policeData.logs.length, 1);
+
+  // 4. 개별 로그 삭제
+  const logId = logs1[0].id;
+  await deleteReportLog(blob, CHANNEL, logId);
+  const logsAfterDel = await getReportLogs(blob, CHANNEL);
+  assertEquals(logsAfterDel.length, 0);
+
+  // 5. 대상별 로그 초기화 및 전체 초기화
+  await addReportLog(blob, CHANNEL, {
+    id: "rep_1",
+    at: new Date().toISOString(),
+    atKst: "10.23 17:00",
+    caller: "유저1",
+    target: "대상A",
+    reason: "도배",
+    count: 1,
+  });
+  await addReportLog(blob, CHANNEL, {
+    id: "rep_2",
+    at: new Date().toISOString(),
+    atKst: "10.23 17:01",
+    caller: "유저2",
+    target: "대상B",
+    reason: "욕설",
+    count: 1,
+  });
+  assertEquals((await getReportLogs(blob, CHANNEL)).length, 2);
+
+  // 대상A 만 초기화
+  await clearReportLogs(blob, CHANNEL, "대상A");
+  const remainingLogs = await getReportLogs(blob, CHANNEL);
+  assertEquals(remainingLogs.length, 1);
+  assertEquals(remainingLogs[0].target, "대상B");
+
+  // 전체 로그 초기화
+  await clearReportLogs(blob, CHANNEL);
+  assertEquals((await getReportLogs(blob, CHANNEL)).length, 0);
 });
