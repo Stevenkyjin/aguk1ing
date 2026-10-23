@@ -15508,7 +15508,7 @@ function formatHighlightTimeline(highlights, videoId) {
     const timeStr = clockFromMs(h.atMs);
     const timeDisplay = videoId ? `[${timeStr}](https://youtu.be/${videoId}?t=${Math.floor(h.atMs / 1e3)})` : `\`${timeStr}\``;
     const laughInfo = h.laughPct ? `, \u314B ${h.laughPct}%` : "";
-    const durationInfo = h.durationSec && h.durationSec > 30 ? `, ${Math.round(h.durationSec / 60 * 10) / 10}\uBD84 \uC9C0\uC18D` : "";
+    const durationInfo = h.durationSec && h.durationSec > 30 ? `, \uC57D ${Math.max(1, Math.round(h.durationSec / 60))}\uBD84 \uC9C0\uC18D` : "";
     return `${icon2} ${timeDisplay} ${tag} (${h.msgs}\uAC1C${laughInfo}${durationInfo})`;
   });
 }
@@ -15528,11 +15528,11 @@ function formatHighlightComment(highlights) {
   const lines = top.map((h) => {
     const { icon: icon2, tag } = highlightTag(h);
     const extra = h.laughPct ? `, \u314B ${h.laughPct}%` : "";
-    const durationInfo = h.durationSec && h.durationSec > 30 ? ` [${Math.round(h.durationSec / 60 * 10) / 10}\uBD84 \uC9C0\uC18D]` : "";
+    const durationInfo = h.durationSec && h.durationSec > 30 ? ` [\uC57D ${Math.max(1, Math.round(h.durationSec / 60))}\uBD84 \uC9C0\uC18D]` : "";
     return `${clockFromMs(h.atMs)} ${icon2} ${tag} (${h.msgs}\uAC1C${extra}${durationInfo})`;
   });
   return [
-    "\u{1F4FA} \uC624\uB298 \uBC29\uC1A1 \uD558\uC774\uB77C\uC774\uD2B8 \uD0C0\uC784\uB77C\uC778 (\uC561\uAE30\uC2A4)",
+    "\u{1F4FA} \uC624\uB298 \uBC29\uC1A1 \uD558\uC774\uB77C\uC774\uD2B8 \uD0C0\uC784\uB77C\uC778",
     "",
     ...lines,
     "",
@@ -19641,7 +19641,7 @@ function telegramCommands(blob, url) {
         const lines = formatHighlightTimeline(st.highlights ?? [], st.videoId);
         return {
           level: "log",
-          title: "\uCC44\uD305 \uD558\uC774\uB77C\uC774\uD2B8 \uC561\uAE30\uC2A4",
+          title: "\uCC44\uD305 \uD558\uC774\uB77C\uC774\uD2B8 \uD0C0\uC784\uB77C\uC778",
           suffix: st.highlights?.length ? `${st.highlights.length}\uAD6C\uAC04` : void 0,
           body: {
             lines: [
