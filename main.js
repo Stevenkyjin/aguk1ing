@@ -15502,6 +15502,15 @@ async function readReports(blob) {
   if (!rs.targets) rs.targets = {};
   const ignore = reportIgnore();
   let changed = false;
+  const st = await getJSONOr(blob, "stream_reminder_state", null);
+  if (st?.videoId && rs.videoId && rs.videoId !== st.videoId) {
+    rs.videoId = st.videoId;
+    rs.targets = {};
+    changed = true;
+  } else if (st?.videoId && !rs.videoId) {
+    rs.videoId = st.videoId;
+    changed = true;
+  }
   for (const k of Object.keys(rs.targets)) {
     const entry = rs.targets[k];
     if (!entry) {
@@ -17996,7 +18005,7 @@ async function handleReport(blob, channel, caller, rawContent) {
     if (!await passCooldown2(blob, `report_usage_${channel}`, USAGE_COOLDOWN_MS2)) {
       return "";
     }
-    return "\u{1F645} \uC2E0\uACE0 \uB300\uC0C1 \uB2C9\uB124\uC784 \uC55E\uC5D0 @\uB97C \uBD99\uC5EC\uC8FC\uC138\uC694. (\uC608: !\uC2E0\uACE0 @\uB2C9\uB124\uC784 \uC0AC\uC720)";
+    return "\u{1F645} \uC2E0\uACE0 \uB300\uC0C1 \uB2C9\uB124\uC784 \uC55E\uC5D0 @\uB97C \uBD99\uC5EC\uC8FC\uC138\uC694.";
   }
   if (await isTargetProtected(blob, channel, target)) {
     return "\u{1F645} \uD654\uC774\uD2B8\uB9AC\uC2A4\uD2B8\uB294 \uC2E0\uACE0\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.";
@@ -19161,6 +19170,13 @@ async function refreshStreamState(blob, state, apiKey, now) {
     state.sentHours = [];
     delete state.endNotified;
     delete state.endedAt;
+    try {
+      await blob.setJSON(REPORTS_KEY, {
+        videoId: live.videoId,
+        targets: {}
+      });
+    } catch {
+    }
   }
   delete state.offSince;
   state.startedAt = live.startedAt;
