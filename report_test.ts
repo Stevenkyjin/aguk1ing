@@ -1,6 +1,14 @@
 // 2026.10.23 Ver. 2.0.0
 // report_test.ts — "!신고" 접수 및 텔레그램 On/Off 토글 기능 테스트.
-import { handleReport, isReportEnabled, setReportEnabled } from "./report.ts";
+import {
+  blockReporter,
+  getBlockedReporters,
+  handleReport,
+  isReporterBlocked,
+  isReportEnabled,
+  setReportEnabled,
+  unblockReporter,
+} from "./report.ts";
 import { handleCall, isCallEnabled, setCallEnabled } from "./call.ts";
 import { telegramCommands } from "./tg_commands.ts";
 import type { BlobStore } from "./core.ts";
@@ -128,4 +136,54 @@ Deno.test("텔레그램 명령어: /call 및 /police 로 기능 켜기/끄기 �
   const resReportOn = await hook("report", "on", "관리자");
   assertMatch(resReportOn?.title || "", /!신고 기능 켜짐/);
   assertEquals(await isReportEnabled(blob, CHANNEL), true);
+
+  // 10. /police block 유저 차단
+  const resBlock = await hook("police", "block 악성신고자", "관리자");
+  assertMatch(resBlock?.title || "", /신고 차단 등록 완료/);
+  assertMatch(String(resBlock?.body?.lines?.[0] || ""), /악성신고자/);
+
+  // 11. /police blocklist 조회
+  const resList = await hook("police", "blocklist", "관리자");
+  assertMatch(resList?.title || "", /신고 차단 유저 목록/);
+  assertMatch(String(resList?.body?.lines?.[0] || ""), /악성신고자/);
+
+  // 12. /police 상태 조회 시 차단자 표시
+  const resStatusWithBlocked = await hook("police", "", "관리자");
+  assertMatch(String(resStatusWithBlocked?.body?.lines?.[2] || ""), /차단된 신고자/);
+
+  // 13. /police unblock 유저 차단 해제
+  const resUnblock = await hook("police", "unblock 악성신고자", "관리자");
+  assertMatch(resUnblock?.title || "", /신고 차단 해제 완료/);
+});
+
+Deno.test("!신고: 차단된 신고자는 접수가 거부되고 안내 메시지를 반환한다", async () => {
+  const blob = memoryBlob();
+
+  // 1. 정상 신고자
+  const r1 = await handleReport(blob, CHANNEL, "선량한시청자", "불법 광고 도배");
+  assertEquals(r1, "👮 [신고 접수]");
+
+  // 2. 유저 차단 등록
+  await blockReporter(blob, CHANNEL, "악성유저");
+  assertEquals(await isReporterBlocked(blob, CHANNEL, "악성유저"), true);
+  assertEquals(await isReporterBlocked(blob, CHANNEL, "@악성유저"), true); // @ 제거 호환
+
+  // 3. 차단된 유저가 신고 시 즉시 거부
+  const rBlocked = await handleReport(blob, CHANNEL, "악성유저", "허위 신고");
+  assertEquals(rBlocked, "🙅 신고 권한이 제한된 사용자입니다.");
+
+  // 4. 환경변수 기반 차단 검증
+  Deno.env.set("REPORT_BLOCKED_USERS", "환경차단자, 수베so");
+  try {
+    assertEquals(await isReporterBlocked(blob, CHANNEL, "환경차단자"), true);
+    assertEquals(await isReporterBlocked(blob, CHANNEL, "수베so"), true);
+    const rEnvBlocked = await handleReport(blob, CHANNEL, "수베so", "테스트 신고");
+    assertEquals(rEnvBlocked, "🙅 신고 권한이 제한된 사용자입니다.");
+  } finally {
+    Deno.env.delete("REPORT_BLOCKED_USERS");
+  }
+
+  // 5. 차단 해제 시 정상 접수 복구
+  await unblockReporter(blob, CHANNEL, "악성유저");
+  assertEquals(await isReporterBlocked(blob, CHANNEL, "악성유저"), false);
 });

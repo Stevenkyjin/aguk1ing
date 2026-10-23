@@ -196,6 +196,25 @@ export function reportMin(): number {
   return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 1;
 }
 
+// 유튜브 실시간 채팅 크론 신고 알림 발송 여부.
+// Nightbot 실시간 !신고(report.ts)가 도입되었으므로 기본값은 꺼짐(false)으로 하여 중복 알림을 방지한다.
+// 환경변수 YT_REPORT_ALERT=1 로 설정할 때만 1회성 알림을 발송한다.
+export function reportAlertEnabled(): boolean {
+  return (typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_ALERT") : "")?.trim() === "1";
+}
+
+// 신고 차단 목록 (환경변수 REPORT_BLOCKED_USERS / YT_REPORT_BLOCKED_USERS)
+export function reportBlockedList(): string[] {
+  const raw = ((typeof Deno !== "undefined"
+    ? (Deno.env.get("REPORT_BLOCKED_USERS") || Deno.env.get("YT_REPORT_BLOCKED_USERS"))
+    : "") ?? "").trim();
+  if (!raw) return [];
+  return raw
+    .split(",")
+    .map((s) => s.trim().replace(/^@+/, "").toLowerCase())
+    .filter(Boolean);
+}
+
 // ② 보호 대상: 신고해도 무시할 이름 목록(소문자). 스트리머·매니저·봇 등. 쉼표로 구분. (YT_REPORT_IGNORE)
 export function reportIgnore(): string[] {
   const raw = (typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_IGNORE") : "") ?? "";
@@ -240,6 +259,7 @@ export function tallyReports(state: ReportsState, messages: ChatMessage[], min: 
   state.targets = state.targets ?? {};
   const ignore = reportIgnore(); // ② 보호 대상
   const cap = reportMaxPerUser(); // ③ 신고자별 대상 수 상한
+  const blocked = reportBlockedList(); // 신고 차단 대상
   // 신고자별로 이미 신고한 서로 다른 대상 수 (상한 판정용)
   const perUser: Record<string, number> = Object.create(null);
   for (const t of Object.values(state.targets)) {
@@ -248,6 +268,8 @@ export function tallyReports(state: ReportsState, messages: ChatMessage[], min: 
   for (const m of messages) {
     const target = parseReport(m.text);
     if (!target || !m.authorId) continue;
+    const authorNorm = String(m.author || "").trim().replace(/^@+/, "").toLowerCase();
+    if (authorNorm && blocked.includes(authorNorm)) continue; // 차단된 신고자 무시
     const key = target.toLowerCase();
     if (ignore.includes(key)) continue; // ② 보호 대상은 무시
     if (key === String(m.author || "").trim().toLowerCase()) continue; // 자기 자신 신고 무시

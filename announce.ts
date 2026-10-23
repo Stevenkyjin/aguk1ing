@@ -64,6 +64,7 @@ import {
   ingestChatConsumers,
   moderationEnabled,
   readChatState,
+  reportAlertEnabled,
   timeoutSeconds,
   vodCommentEnabled,
   YT_CHAT_STATE_KEY,
@@ -879,11 +880,14 @@ export async function handleAnnouncementRunDue(
                   await reportResolved(blob, "ytchat_mod");
                 }
               }
-              // 시청자 신고는 기준 넘을 때마다 1회성으로 바로 알린다.
-              for (const r of reports) {
-                await notifyAlert(blob, "warning", "🚨 시청자 신고 접수", {
-                  lines: formatReportAlert(r),
-                });
+              // 시청자 신고 알림: Nightbot 실시간 !신고(report.ts) 도입으로 중복 방지를 위해 기본 비활성화.
+              // (필요 시 YT_REPORT_ALERT=1 로 켤 수 있음)
+              if (reportAlertEnabled()) {
+                for (const r of reports) {
+                  await notifyAlert(blob, "warning", "🚨 시청자 신고 접수", {
+                    lines: formatReportAlert(r),
+                  });
+                }
               }
               // 자동 채금 (YT_AUTO_TIMEOUT=1): 신고 누적 대상을 5분(기본) 채팅 금지.
               const mins = Math.round(timeoutSeconds() / 60);

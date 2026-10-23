@@ -74,7 +74,13 @@ import {
   VOTE_KEY,
 } from "./ytchat.ts";
 import { isCallEnabled, setCallEnabled } from "./call.ts";
-import { isReportEnabled, setReportEnabled } from "./report.ts";
+import {
+  blockReporter,
+  getBlockedReporters,
+  isReportEnabled,
+  setReportEnabled,
+  unblockReporter,
+} from "./report.ts";
 
 const PENDING_KEY_RE = /^donation_pending_(.+)_[0-9a-f]{32}$/;
 const PENDING_RESEND_MAX = 10;
@@ -794,6 +800,96 @@ async function featureToggleReply(
 ): Promise<TgReply> {
   const parts = args.trim().split(/\s+/).filter(Boolean);
   const first = (parts[0] || "").toLowerCase();
+  const isCall = feature === "call";
+  const featureLabel = isCall ? "!호출" : "!신고";
+
+  // !신고 전용: 악성 신고자 차단 및 차단 목록 관리
+  if (!isCall) {
+    if (first === "block" || first === "차단") {
+      const targetUser = parts.slice(1).join(" ").trim();
+      const ch = PRIMARY_CHANNEL;
+      if (!targetUser) {
+        return {
+          title: "신고 차단 사용법",
+          body: {
+            facts: [actorFact("telegram", who)],
+            lines: [
+              "차단할 신고자의 닉네임을 입력해주세요.",
+              "• 사용법: `/police block [닉네임]` (예: `/police block 수베so`)",
+            ],
+            hint: "해제는 /police unblock [닉네임]",
+          },
+        };
+      }
+      const { list } = await blockReporter(blob, ch, targetUser);
+      return {
+        level: "warning",
+        title: "🚫 신고 차단 등록 완료",
+        suffix: channelTag(ch),
+        body: {
+          facts: [actorFact("telegram", who)],
+          lines: [
+            `• 대상 유저: **${targetUser}**`,
+            `해당 사용자의 !신고 명령어는 더 이상 접수되지 않으며 알림도 발송되지 않습니다.`,
+            `• 현재 차단 총원: ${list.length}명`,
+          ],
+          hint: `차단을 해제하려면 /police unblock ${targetUser}`,
+        },
+      };
+    }
+
+    if (first === "unblock" || first === "해제") {
+      const targetUser = parts.slice(1).join(" ").trim();
+      const ch = PRIMARY_CHANNEL;
+      if (!targetUser) {
+        return {
+          title: "신고 차단 해제 사용법",
+          body: {
+            facts: [actorFact("telegram", who)],
+            lines: [
+              "차단 해제할 신고자의 닉네임을 입력해주세요.",
+              "• 사용법: `/police unblock [닉네임]`",
+            ],
+            hint: "차단 목록은 /police blocklist",
+          },
+        };
+      }
+      const { removed, list } = await unblockReporter(blob, ch, targetUser);
+      return {
+        level: "resolved",
+        title: removed ? "✅ 신고 차단 해제 완료" : "ℹ️ 차단 목록에 없는 사용자",
+        suffix: channelTag(ch),
+        body: {
+          facts: [actorFact("telegram", who)],
+          lines: [
+            `• 대상 유저: **${targetUser}**`,
+            removed
+              ? `해당 사용자의 !신고 기능 제한이 해제되었습니다.`
+              : `해당 사용자는 차단 목록에 등록되어 있지 않습니다.`,
+            `• 현재 차단 총원: ${list.length}명`,
+          ],
+          hint: "목록을 보려면 /police blocklist",
+        },
+      };
+    }
+
+    if (first === "blocklist" || first === "차단목록" || first === "list" || first === "목록") {
+      const ch = PRIMARY_CHANNEL;
+      const list = await getBlockedReporters(blob, ch);
+      return {
+        title: "🚫 신고 차단 유저 목록",
+        suffix: channelTag(ch),
+        body: {
+          facts: [actorFact("telegram", who), `총 ${list.length}명`],
+          lines: list.length > 0
+            ? list.map((u, i) => `${i + 1}. **${u}**`)
+            : ["현재 차단된 신고자가 없습니다."],
+          hint: "추가: /police block [닉네임] | 해제: /police unblock [닉네임]",
+        },
+      };
+    }
+  }
+
   let action: "on" | "off" | "status" = "status";
   let chArg = "";
 
@@ -809,13 +905,16 @@ async function featureToggleReply(
   }
 
   const ch = pickChannel(chArg) || PRIMARY_CHANNEL;
-  const isCall = feature === "call";
-  const featureLabel = isCall ? "!호출" : "!신고";
 
   if (action === "status") {
     const enabled = isCall
       ? await isCallEnabled(blob, ch)
       : await isReportEnabled(blob, ch);
+    const blockedList = !isCall ? await getBlockedReporters(blob, ch) : [];
+    const blockedSummary = blockedList.length > 0
+      ? `• 🚫 차단된 신고자 (${blockedList.length}명): ${blockedList.slice(0, 5).join(", ")}${blockedList.length > 5 ? ` 외 ${blockedList.length - 5}명` : ""}`
+      : (isCall ? null : "• 🚫 차단된 신고자: 없음");
+
     return {
       title: `${featureLabel} 기능 상태`,
       suffix: channelTag(ch),
@@ -826,8 +925,11 @@ async function featureToggleReply(
           enabled
             ? `방송 채팅창에서 ${featureLabel} 명령어가 정상 동작 중입니다.`
             : `방송 채팅창에서 ${featureLabel} 명령어가 비활성화(OFF)되어 있습니다.`,
+          ...(blockedSummary ? [blockedSummary] : []),
         ],
-        hint: `상태를 변경하려면 /${isCall ? "call" : "police"} on 또는 /${isCall ? "call" : "police"} off`,
+        hint: isCall
+          ? `상태를 변경하려면 /call on 또는 /call off`
+          : `상태 변경: /police on|off, 악성 신고자 차단: /police block [닉네임]`,
       },
     };
   }

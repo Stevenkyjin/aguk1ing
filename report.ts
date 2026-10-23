@@ -20,6 +20,104 @@ import { type BlobStore, getJSONOr, withBlobGuard } from "./core.ts";
 import { channelTag, notifyTelegram } from "./notify.ts";
 
 export const FEATURE_REPORT_DISABLED_PREFIX = "feature_report_disabled_";
+export const FEATURE_REPORT_BLOCKED_PREFIX = "feature_report_blocked_";
+
+export function normalizeReporterName(name: string): string {
+  return toNfc(String(name || ""))
+    .trim()
+    .replace(/^@+/, "")
+    .toLowerCase();
+}
+
+export function getEnvBlockedReporters(): string[] {
+  const raw = ((typeof Deno !== "undefined"
+    ? (Deno.env.get("REPORT_BLOCKED_USERS") || Deno.env.get("YT_REPORT_BLOCKED_USERS"))
+    : "") || "").trim();
+  if (!raw) return [];
+  return raw
+    .split(",")
+    .map(normalizeReporterName)
+    .filter(Boolean);
+}
+
+export async function getBlockedReporters(
+  blob: BlobStore,
+  channel: string,
+): Promise<string[]> {
+  const envBlocked = getEnvBlockedReporters();
+  const dbBlocked = await getJSONOr<string[]>(
+    blob,
+    `${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`,
+    [],
+  );
+  const set = new Set<string>();
+  for (const u of envBlocked) set.add(u);
+  if (Array.isArray(dbBlocked)) {
+    for (const u of dbBlocked) {
+      const norm = normalizeReporterName(u);
+      if (norm) set.add(norm);
+    }
+  }
+  return Array.from(set);
+}
+
+export async function isReporterBlocked(
+  blob: BlobStore,
+  channel: string,
+  caller: string,
+): Promise<boolean> {
+  const norm = normalizeReporterName(caller);
+  if (!norm) return false;
+  const list = await getBlockedReporters(blob, channel);
+  return list.includes(norm);
+}
+
+export async function blockReporter(
+  blob: BlobStore,
+  channel: string,
+  caller: string,
+): Promise<{ added: boolean; list: string[] }> {
+  const norm = normalizeReporterName(caller);
+  if (!norm) return { added: false, list: await getBlockedReporters(blob, channel) };
+  const current = await getJSONOr<string[]>(
+    blob,
+    `${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`,
+    [],
+  );
+  const currentList = Array.isArray(current) ? current.map(normalizeReporterName).filter(Boolean) : [];
+  let added = false;
+  if (!currentList.includes(norm)) {
+    currentList.push(norm);
+    await blob.setJSON(`${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`, currentList);
+    added = true;
+  }
+  return { added, list: await getBlockedReporters(blob, channel) };
+}
+
+export async function unblockReporter(
+  blob: BlobStore,
+  channel: string,
+  caller: string,
+): Promise<{ removed: boolean; list: string[] }> {
+  const norm = normalizeReporterName(caller);
+  if (!norm) return { removed: false, list: await getBlockedReporters(blob, channel) };
+  const current = await getJSONOr<string[]>(
+    blob,
+    `${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`,
+    [],
+  );
+  const currentList = Array.isArray(current) ? current.map(normalizeReporterName).filter(Boolean) : [];
+  const nextList = currentList.filter((u) => u !== norm);
+  const removed = nextList.length !== currentList.length;
+  if (removed) {
+    if (nextList.length === 0) {
+      await blob.delete(`${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`);
+    } else {
+      await blob.setJSON(`${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`, nextList);
+    }
+  }
+  return { removed, list: await getBlockedReporters(blob, channel) };
+}
 
 const CALLER_COOLDOWN_MS = 30 * 1000; // 동일 신고자 30초에 1회
 const CHANNEL_COOLDOWN_MS = 5 * 1000; // 채널 전역 5초에 1회 (나이트봇 쿨다운 연계)
@@ -71,6 +169,11 @@ export async function handleReport(
   // 1. 기능 활성화 확인
   if (!(await isReportEnabled(blob, channel))) {
     return "🙅 현재 신고 기능이 꺼져 있습니다.";
+  }
+
+  // 1-1. 차단된 신고자 확인 (환경변수 또는 텔레그램 명령어로 차단된 사용자)
+  if (caller && (await isReporterBlocked(blob, channel, caller))) {
+    return "🙅 신고 권한이 제한된 사용자입니다.";
   }
 
   // 2. 신고 내용 파싱 및 검증
@@ -138,7 +241,7 @@ export async function handleReport(
       lines: [
         `신고 내용: ${content}`,
       ],
-      hint: "유튜브 채팅 !신고",
+      hint: "필요하면 /ban 대상 으로 조치하세요.",
     },
     undefined,
     { level: "warning" },

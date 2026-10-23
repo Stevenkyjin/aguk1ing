@@ -1441,6 +1441,7 @@ function helpReply(): TgReply {
         "• `/maint` : 현재 점검 모드 확인",
         "• `/call [on|off]` : !호출 기능 활성화 / 비활성화",
         "• `/police [on|off]` : !신고 기능 활성화 / 비활성화",
+        "• `/police block [유저]` : 악성 신고자 차단 (/police unblock 으로 해제)",
         "• `/stackoff` / `/stackon` : 스택 기능 일시정지 / 재개",
         "• `/exceloff` / `/excelon` : 엑셀 기능 일시정지 / 재개",
         "• `/pause` / `/resume` : 전체 기능 일시정지 / 재개",
