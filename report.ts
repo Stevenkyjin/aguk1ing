@@ -442,6 +442,13 @@ export async function handleReport(
 
       const cKey = callerKey !== "anonymous" ? callerKey.replace(/^@+/, "").toLowerCase() : `anon_${now}`;
       const cName = caller ? toNfc(caller).trim() : "시청자";
+      if (cKey !== "anonymous") {
+        for (const [rid, rname] of Object.entries(t.reporters)) {
+          if (rid !== cKey && String(rname).trim().replace(/^@+/, "").toLowerCase() === cKey) {
+            delete t.reporters[rid];
+          }
+        }
+      }
       t.reporters[cKey] = cName;
       t.alerted = Object.keys(t.reporters).length;
       rs.targets[targetKey] = t;

@@ -274,13 +274,24 @@ export function tallyReports(state: ReportsState, messages: ChatMessage[], min: 
     if (ignore.includes(key)) continue; // ② 보호 대상은 무시
     if (key === String(m.author || "").trim().toLowerCase()) continue; // 자기 자신 신고 무시
     const existing = state.targets[key];
-    const already = !!existing && Object.hasOwn(existing.reporters, m.authorId);
+    const already = !!existing && (
+      Object.hasOwn(existing.reporters, m.authorId) ||
+      (authorNorm ? Object.hasOwn(existing.reporters, authorNorm) : false) ||
+      (authorNorm ? Object.values(existing.reporters).some((name) => String(name).trim().replace(/^@+/, "").toLowerCase() === authorNorm) : false)
+    );
     if (!already) {
       // ③ 이 신고자가 새 대상을 신고하려는데 이미 상한을 채웠으면 무시
       if ((perUser[m.authorId] || 0) >= cap) continue;
       perUser[m.authorId] = (perUser[m.authorId] || 0) + 1;
     }
     const t = existing ?? { target, reporters: {}, alerted: 0 };
+    if (authorNorm) {
+      for (const [rid, rname] of Object.entries(t.reporters)) {
+        if (rid === authorNorm || String(rname).trim().replace(/^@+/, "").toLowerCase() === authorNorm) {
+          delete t.reporters[rid];
+        }
+      }
+    }
     t.reporters[m.authorId] = m.author || m.authorId.slice(0, 8);
     t.target = target;
     state.targets[key] = t;
