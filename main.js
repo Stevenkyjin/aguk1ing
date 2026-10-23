@@ -17979,7 +17979,7 @@ async function handleReport(blob, channel, caller, rawContent) {
   }
   const { target } = extractReportTarget(content);
   if (await isTargetProtected(blob, channel, target)) {
-    return "\u{1F645} \uBCF4\uD638 \uB300\uC0C1(\uC2A4\uD2B8\uB9AC\uBA38/\uB9E4\uB2C8\uC800 \uB4F1)\uC740 \uC2E0\uACE0\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.";
+    return "\u{1F645} \uD654\uC774\uD2B8\uB9AC\uC2A4\uD2B8\uB294 \uC2E0\uACE0\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.";
   }
   if (caller && target.toLowerCase() === caller.trim().replace(/^@+/, "").toLowerCase()) {
     return "\u{1F645} \uC790\uAE30 \uC790\uC2E0\uC740 \uC2E0\uACE0\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.";
