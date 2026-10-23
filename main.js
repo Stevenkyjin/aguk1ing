@@ -9168,7 +9168,7 @@ var ADMIN_SIDE_HTML = `<aside class="side" id="adminSide">
   </section>
 
   <section class="card" data-tab="police">
-    <div class="card-title">\uC2E0\uACE0\uC790 \uBE14\uB799\uB9AC\uC2A4\uD2B8 <span class="card-hint">\uD5C8\uC704\xB7\uB3C4\uBC30 \uC2E0\uACE0\uC790 \uCC28\uB2E8</span></div>
+    <div class="card-title">\uC2E0\uACE0\uC790(\uBE14\uB799\uB9AC\uC2A4\uD2B8) <span class="card-hint">\uD5C8\uC704\xB7\uB3C4\uBC30 \uC2E0\uACE0\uC790 \uCC28\uB2E8</span></div>
     <div style="display:flex;gap:8px;align-items:center;margin-top:4px;">
       <input class="field" type="text" id="policeBlackInput" maxlength="100" autocomplete="off" style="flex:1;min-width:0" placeholder="\uCC28\uB2E8\uD560 \uC2DC\uCCAD\uC790 \uB2C9\uB124\uC784 (\uC608: \uD64D\uAE38\uB3D9 \uB610\uB294 @\uD64D\uAE38\uB3D9)">
       <button class="btn btn-sm btn-primary" id="policeBlackAddBtn" type="button">${icon("ban")} \uCC28\uB2E8 \uCD94\uAC00</button>
