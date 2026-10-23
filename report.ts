@@ -36,6 +36,16 @@ export type ReportLogItem = {
   count: number;
 };
 
+export function cleanReporterDisplayName(name: string): string {
+  return toNfc(String(name || ""))
+    .trim()
+    .replace(/^@+/, "");
+}
+
+export function normalizeReporterName(name: string): string {
+  return cleanReporterDisplayName(name).toLowerCase();
+}
+
 export async function getProtectedTargets(
   blob: BlobStore,
   channel: string,
@@ -46,15 +56,18 @@ export async function getProtectedTargets(
     `${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`,
     [],
   );
-  const set = new Set<string>();
-  for (const u of envProtected) set.add(u);
+  const map = new Map<string, string>();
+  for (const u of envProtected) {
+    const clean = cleanReporterDisplayName(u);
+    if (clean) map.set(clean.toLowerCase(), clean);
+  }
   if (Array.isArray(dbProtected)) {
     for (const u of dbProtected) {
-      const norm = normalizeReporterName(u);
-      if (norm) set.add(norm);
+      const clean = cleanReporterDisplayName(u);
+      if (clean) map.set(clean.toLowerCase(), clean);
     }
   }
-  return Array.from(set);
+  return Array.from(map.values());
 }
 
 export async function isTargetProtected(
@@ -65,7 +78,7 @@ export async function isTargetProtected(
   const norm = normalizeReporterName(target);
   if (!norm) return false;
   const list = await getProtectedTargets(blob, channel);
-  return list.includes(norm);
+  return list.some((u) => u.toLowerCase() === norm);
 }
 
 export async function protectTarget(
@@ -73,17 +86,18 @@ export async function protectTarget(
   channel: string,
   target: string,
 ): Promise<{ added: boolean; list: string[] }> {
-  const norm = normalizeReporterName(target);
+  const clean = cleanReporterDisplayName(target);
+  const norm = clean.toLowerCase();
   if (!norm) return { added: false, list: await getProtectedTargets(blob, channel) };
   const current = await getJSONOr<string[]>(
     blob,
     `${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`,
     [],
   );
-  const currentList = Array.isArray(current) ? current.map(normalizeReporterName).filter(Boolean) : [];
+  const currentList = Array.isArray(current) ? current.filter(Boolean) : [];
   let added = false;
-  if (!currentList.includes(norm)) {
-    currentList.push(norm);
+  if (!currentList.some((u) => u.toLowerCase() === norm)) {
+    currentList.push(clean);
     await blob.setJSON(`${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`, currentList);
     added = true;
   }
@@ -102,8 +116,8 @@ export async function unprotectTarget(
     `${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`,
     [],
   );
-  const currentList = Array.isArray(current) ? current.map(normalizeReporterName).filter(Boolean) : [];
-  const nextList = currentList.filter((u) => u !== norm);
+  const currentList = Array.isArray(current) ? current.filter(Boolean) : [];
+  const nextList = currentList.filter((u) => u.toLowerCase() !== norm);
   const removed = nextList.length !== currentList.length;
   if (removed) {
     if (nextList.length === 0) {
@@ -222,13 +236,6 @@ type TargetReportRecord = {
   at: string;
 };
 
-export function normalizeReporterName(name: string): string {
-  return toNfc(String(name || ""))
-    .trim()
-    .replace(/^@+/, "")
-    .toLowerCase();
-}
-
 export function getEnvBlockedReporters(): string[] {
   const rawBlocked = ((typeof Deno !== "undefined"
     ? (Deno.env.get("REPORT_BLOCKED_USERS") || Deno.env.get("YT_REPORT_BLOCKED_USERS"))
@@ -250,15 +257,18 @@ export async function getBlockedReporters(
     `${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`,
     [],
   );
-  const set = new Set<string>();
-  for (const u of envBlocked) set.add(u);
+  const map = new Map<string, string>();
+  for (const u of envBlocked) {
+    const clean = cleanReporterDisplayName(u);
+    if (clean) map.set(clean.toLowerCase(), clean);
+  }
   if (Array.isArray(dbBlocked)) {
     for (const u of dbBlocked) {
-      const norm = normalizeReporterName(u);
-      if (norm) set.add(norm);
+      const clean = cleanReporterDisplayName(u);
+      if (clean) map.set(clean.toLowerCase(), clean);
     }
   }
-  return Array.from(set);
+  return Array.from(map.values());
 }
 
 export async function isReporterBlocked(
@@ -269,7 +279,7 @@ export async function isReporterBlocked(
   const norm = normalizeReporterName(caller);
   if (!norm) return false;
   const list = await getBlockedReporters(blob, channel);
-  return list.includes(norm);
+  return list.some((u) => u.toLowerCase() === norm);
 }
 
 export async function blockReporter(
@@ -277,17 +287,18 @@ export async function blockReporter(
   channel: string,
   caller: string,
 ): Promise<{ added: boolean; list: string[] }> {
-  const norm = normalizeReporterName(caller);
+  const clean = cleanReporterDisplayName(caller);
+  const norm = clean.toLowerCase();
   if (!norm) return { added: false, list: await getBlockedReporters(blob, channel) };
   const current = await getJSONOr<string[]>(
     blob,
     `${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`,
     [],
   );
-  const currentList = Array.isArray(current) ? current.map(normalizeReporterName).filter(Boolean) : [];
+  const currentList = Array.isArray(current) ? current.filter(Boolean) : [];
   let added = false;
-  if (!currentList.includes(norm)) {
-    currentList.push(norm);
+  if (!currentList.some((u) => u.toLowerCase() === norm)) {
+    currentList.push(clean);
     await blob.setJSON(`${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`, currentList);
     added = true;
   }
@@ -306,8 +317,8 @@ export async function unblockReporter(
     `${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`,
     [],
   );
-  const currentList = Array.isArray(current) ? current.map(normalizeReporterName).filter(Boolean) : [];
-  const nextList = currentList.filter((u) => u !== norm);
+  const currentList = Array.isArray(current) ? current.filter(Boolean) : [];
+  const nextList = currentList.filter((u) => u.toLowerCase() !== norm);
   const removed = nextList.length !== currentList.length;
   if (removed) {
     if (nextList.length === 0) {
