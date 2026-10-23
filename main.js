@@ -9178,7 +9178,7 @@ var ADMIN_SIDE_HTML = `<aside class="side" id="adminSide">
   </section>
 
   <section class="card" data-tab="police">
-    <div class="card-title">\uD53C\uC2E0\uACE0\uC790 \uBCF4\uD638 \uB300\uC0C1 (\uD654\uC774\uD2B8\uB9AC\uC2A4\uD2B8) <span class="card-hint">\uC2E0\uACE0 \uC811\uC218 \uBD88\uAC00 \uB300\uC0C1</span></div>
+    <div class="card-title">\uD53C\uC2E0\uACE0\uC790 \uBCF4\uD638 \uB300\uC0C1(\uD654\uC774\uD2B8\uB9AC\uC2A4\uD2B8) <span class="card-hint">\uC2E0\uACE0 \uC811\uC218 \uBD88\uAC00 \uB300\uC0C1</span></div>
     <div style="display:flex;gap:8px;align-items:center;margin-top:4px;">
       <input class="field" type="text" id="policeProtectInput" maxlength="100" autocomplete="off" style="flex:1;min-width:0" placeholder="\uBCF4\uD638\uD560 \uB2C9\uB124\uC784 (\uC2A4\uD2B8\uB9AC\uBA38, \uB9E4\uB2C8\uC800, \uAC8C\uC2A4\uD2B8 \uB4F1)">
       <button class="btn btn-sm btn-primary" id="policeProtectAddBtn" type="button">${icon("shield")} \uBCF4\uD638 \uCD94\uAC00</button>
