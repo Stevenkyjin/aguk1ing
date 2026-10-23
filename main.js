@@ -15403,7 +15403,7 @@ function tallyReports(state, messages, min) {
     if (ignore.includes(key)) continue;
     if (key === String(m.author || "").trim().toLowerCase()) continue;
     const existing = state.targets[key];
-    const already = !!existing && Object.hasOwn(existing.reporters, m.authorId);
+    const already = !!existing && (Object.hasOwn(existing.reporters, m.authorId) || (authorNorm ? Object.hasOwn(existing.reporters, authorNorm) : false) || (authorNorm ? Object.values(existing.reporters).some((name) => String(name).trim().replace(/^@+/, "").toLowerCase() === authorNorm) : false));
     if (!already) {
       if ((perUser[m.authorId] || 0) >= cap) continue;
       perUser[m.authorId] = (perUser[m.authorId] || 0) + 1;
@@ -15413,6 +15413,13 @@ function tallyReports(state, messages, min) {
       reporters: {},
       alerted: 0
     };
+    if (authorNorm) {
+      for (const [rid, rname] of Object.entries(t.reporters)) {
+        if (rid === authorNorm || String(rname).trim().replace(/^@+/, "").toLowerCase() === authorNorm) {
+          delete t.reporters[rid];
+        }
+      }
+    }
     t.reporters[m.authorId] = m.author || m.authorId.slice(0, 8);
     t.target = target;
     state.targets[key] = t;
@@ -17965,6 +17972,13 @@ async function handleReport(blob, channel, caller, rawContent) {
     t.target = target2;
     const cKey = callerKey !== "anonymous" ? callerKey.replace(/^@+/, "").toLowerCase() : `anon_${now}`;
     const cName = caller ? toNfc(caller).trim() : "\uC2DC\uCCAD\uC790";
+    if (cKey !== "anonymous") {
+      for (const [rid, rname] of Object.entries(t.reporters)) {
+        if (rid !== cKey && String(rname).trim().replace(/^@+/, "").toLowerCase() === cKey) {
+          delete t.reporters[rid];
+        }
+      }
+    }
     t.reporters[cKey] = cName;
     t.alerted = Object.keys(t.reporters).length;
     rs.targets[targetKey] = t;
