@@ -862,7 +862,8 @@ async function handleNightbotRequest(
   // !출석 / !출첵 : 오늘 출석체크 (engagement.ts)
   if (/^(출석|출첵)(\s|$)/.test(requestedQuery)) {
     if (isNightbotTimer(req)) return textResponse("");
-    const res = await recordAttendance(blob, nightbotUserName(req), nightbotUserName(req));
+    const user = nightbotUserName(req) || url.searchParams.get("user") || url.searchParams.get("name") || "시청자";
+    const res = await recordAttendance(blob, user, user);
     if (res.isFirst) {
       return textResponse(`🎉 ${res.entry.author}님, 오늘 ${res.entry.seq}번째 출석 완료! (총 ${res.total}명)`);
     }
@@ -872,19 +873,21 @@ async function handleNightbotRequest(
   // !참여 / !응모 : 시청자 추첨 응모 (engagement.ts)
   if (/^(참여|응모)(\s|$)/.test(requestedQuery)) {
     if (isNightbotTimer(req)) return textResponse("");
+    const user = nightbotUserName(req) || url.searchParams.get("user") || url.searchParams.get("name") || "시청자";
     const text = requestedQuery.replace(/^(참여|응모)\s*/, "");
-    const res = await addDrawEntry(blob, nightbotUserName(req), nightbotUserName(req), text);
+    const res = await addDrawEntry(blob, user, user, text);
     if (!res.success) {
       return textResponse("진행 중인 시청자 추첨이 없어요.");
     }
-    return textResponse(`🎟️ ${nightbotUserName(req)}님 응모 완료! (현재 총 ${res.total}명 참여 중)`);
+    return textResponse(`🎟️ ${user}님 응모 완료! (현재 총 ${res.total}명 참여 중)`);
   }
 
   // !정답 : 스피드 퀴즈 정답 제출 (engagement.ts)
   if (/^정답(\s|$)/.test(requestedQuery)) {
     if (isNightbotTimer(req)) return textResponse("");
+    const user = nightbotUserName(req) || url.searchParams.get("user") || url.searchParams.get("name") || "시청자";
     const text = requestedQuery.replace(/^정답\s*/, "");
-    const win = await checkAndClaimQuiz(blob, nightbotUserName(req), nightbotUserName(req), text);
+    const win = await checkAndClaimQuiz(blob, user, user, text);
     if (win) {
       return textResponse(`🎉 정답! ${win.author}님이 가장 먼저 맞히셨습니다! (${win.elapsedSec}초 컷)`);
     }
@@ -1258,6 +1261,16 @@ async function route(
   }
   if (url.pathname === "/api/draw") {
     return jsonResponse({ ok: true, ...(await readDrawState(blob)) });
+  }
+
+  // ── 시청자 참여: 출석체크 직통 경로 (GET /attendance?ch=...&user=...) ──
+  if (url.pathname === "/attendance") {
+    const user = nightbotUserName(req) || url.searchParams.get("user") || url.searchParams.get("name") || "시청자";
+    const res = await recordAttendance(blob, user, user);
+    if (res.isFirst) {
+      return textResponse(`🎉 ${res.entry.author}님, 오늘 ${res.entry.seq}번째 출석 완료! (총 ${res.total}명)`);
+    }
+    return textResponse(`📌 ${res.entry.author}님은 이미 오늘 ${res.entry.seq}번째로 출석하셨어요!`);
   }
   // 짧은 주소 /m/<토큰>: 긴 주소와 같은 방송 화면. 페이지 안에도 채널 이름은 넣지 않는다.
   // 없는(바뀐) 토큰이면 방송에 아무것도 안 보이도록 빈 투명 페이지를 준다.

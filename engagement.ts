@@ -95,25 +95,27 @@ export async function stopQuiz(
 // 주어진 메시지가 정답인지 판정하고 최초 우승자 기록
 export async function checkAndClaimQuiz(
   blob: Pick<BlobStore, "getJSON" | "setJSON">,
-  author: string,
-  authorId: string,
-  text: string,
+  author?: string | null,
+  authorId?: string | null,
+  text?: string,
   nowMs = Date.now(),
 ): Promise<QuizWinner | null> {
   const state = await readQuizState(blob);
   if (!state || !state.active || state.winner) return null;
 
-  const norm = normalizeQuizAnswer(text);
+  const norm = normalizeQuizAnswer(text || "");
   if (norm !== state.normalizedAnswer) return null;
 
   const elapsedSec = Math.max(
     0.1,
     Math.round(((nowMs - state.startedAtMs) / 1000) * 10) / 10,
   );
+  const safeAuthor = (author || "").trim() || "시청자";
+  const safeId = (authorId || safeAuthor).trim().toLowerCase() || "guest";
   const winner: QuizWinner = {
-    author: author.trim() || "시청자",
-    authorId: authorId.trim() || author.trim(),
-    text: text.trim(),
+    author: safeAuthor,
+    authorId: safeId,
+    text: (text || "").trim(),
     elapsedSec,
     at: new Date(nowMs).toISOString(),
   };
@@ -155,8 +157,8 @@ export async function readAttendanceState(
 // 출석 등록: 이미 출석했으면 기존 순번 반환, 신규면 새 순번 부여
 export async function recordAttendance(
   blob: Pick<BlobStore, "getJSON" | "setJSON">,
-  author: string,
-  authorId: string,
+  author?: string | null,
+  authorId?: string | null,
   dayKey?: string,
 ): Promise<{ isFirst: boolean; entry: AttendanceEntry; total: number }> {
   const curDay = dayKey || broadcastDay();
@@ -165,19 +167,20 @@ export async function recordAttendance(
     st = { dayKey: curDay, entries: {}, total: 0 };
   }
 
-  const id = (authorId || author).trim().toLowerCase();
-  if (st.entries[id]) {
-    return { isFirst: false, entry: st.entries[id], total: st.total };
+  const safeAuthor = (author || "").trim() || "시청자";
+  const safeId = (authorId || safeAuthor).trim().toLowerCase() || "guest";
+  if (st.entries[safeId]) {
+    return { isFirst: false, entry: st.entries[safeId], total: st.total };
   }
 
   st.total++;
   const entry: AttendanceEntry = {
     seq: st.total,
-    author: author.trim() || "시청자",
-    authorId: (authorId || author).trim(),
+    author: safeAuthor,
+    authorId: safeId,
     at: new Date().toISOString(),
   };
-  st.entries[id] = entry;
+  st.entries[safeId] = entry;
   await blob.setJSON(ATTENDANCE_KEY, st);
   return { isFirst: true, entry, total: st.total };
 }
@@ -279,19 +282,20 @@ export async function startDraw(
 
 export async function addDrawEntry(
   blob: Pick<BlobStore, "getJSON" | "setJSON">,
-  author: string,
-  authorId: string,
+  author?: string | null,
+  authorId?: string | null,
   text?: string,
 ): Promise<{ success: boolean; isNew: boolean; total: number; title?: string }> {
   const state = await readDrawState(blob);
   if (!state.active) {
     return { success: false, isNew: false, total: 0 };
   }
-  const id = (authorId || author).trim().toLowerCase();
-  const isNew = !state.entries[id];
-  state.entries[id] = {
-    author: author.trim() || "시청자",
-    authorId: (authorId || author).trim(),
+  const safeAuthor = (author || "").trim() || "시청자";
+  const safeId = (authorId || safeAuthor).trim().toLowerCase() || "guest";
+  const isNew = !state.entries[safeId];
+  state.entries[safeId] = {
+    author: safeAuthor,
+    authorId: safeId,
     text: (text || "").trim(),
     at: new Date().toISOString(),
   };

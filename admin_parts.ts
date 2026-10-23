@@ -188,7 +188,13 @@ function buildChannelCommands() {
       text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=호출%20$(querystring)&key=" + key + ")" },
     // !신고 → 텔레그램 긴급 알림 (report.ts, 2.0.0). 시청자 채팅 신고 접수.
     { label: "!신고 명령어", kind: "command", name: "!신고", needsKey: true, coolDown: 5,
-      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=신고%20$(querystring)&key=" + key + ")" }
+      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=신고%20$(querystring)&key=" + key + ")" },
+    // !출석 → 시청자 출석체크 (engagement.ts, 2.2.0)
+    { label: "!출석 명령어", kind: "command", name: "!출석", needsKey: true, coolDown: 5,
+      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=출석%20$(querystring)&key=" + key + ")" },
+    // !참여 → 시청자 즉석 추첨/룰렛 응모 (engagement.ts, 2.2.0)
+    { label: "!참여 명령어", kind: "command", name: "!참여", needsKey: true, coolDown: 3,
+      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=참여%20$(querystring)&key=" + key + ")" }
   ];
 }
 function renderChannelCommands() {
