@@ -1035,8 +1035,8 @@ var init_notify = __esm({
         description: "!\uD638\uCD9C \uAE30\uB2A5 \uCF1C\uAE30/\uB044\uAE30 (/call on|off)"
       },
       {
-        command: "singo",
-        description: "!\uC2E0\uACE0 \uAE30\uB2A5 \uCF1C\uAE30/\uB044\uAE30 (/singo on|off)"
+        command: "police",
+        description: "!\uC2E0\uACE0 \uAE30\uB2A5 \uCF1C\uAE30/\uB044\uAE30 (/police on|off)"
       },
       {
         command: "briefing",

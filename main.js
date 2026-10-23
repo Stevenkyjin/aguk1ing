@@ -2621,7 +2621,7 @@ function helpReply() {
         "\u2699\uFE0F **\uC6B4\uC601 \uBC0F \uC810\uAC80**",
         "\u2022 `/maint` : \uD604\uC7AC \uC810\uAC80 \uBAA8\uB4DC \uD655\uC778",
         "\u2022 `/call [on|off]` : !\uD638\uCD9C \uAE30\uB2A5 \uD65C\uC131\uD654 / \uBE44\uD65C\uC131\uD654",
-        "\u2022 `/singo [on|off]` : !\uC2E0\uACE0 \uAE30\uB2A5 \uD65C\uC131\uD654 / \uBE44\uD65C\uC131\uD654",
+        "\u2022 `/police [on|off]` : !\uC2E0\uACE0 \uAE30\uB2A5 \uD65C\uC131\uD654 / \uBE44\uD65C\uC131\uD654",
         "\u2022 `/stackoff` / `/stackon` : \uC2A4\uD0DD \uAE30\uB2A5 \uC77C\uC2DC\uC815\uC9C0 / \uC7AC\uAC1C",
         "\u2022 `/exceloff` / `/excelon` : \uC5D1\uC140 \uAE30\uB2A5 \uC77C\uC2DC\uC815\uC9C0 / \uC7AC\uAC1C",
         "\u2022 `/pause` / `/resume` : \uC804\uCCB4 \uAE30\uB2A5 \uC77C\uC2DC\uC815\uC9C0 / \uC7AC\uAC1C",
@@ -3005,8 +3005,8 @@ var init_notify = __esm({
         description: "!\uD638\uCD9C \uAE30\uB2A5 \uCF1C\uAE30/\uB044\uAE30 (/call on|off)"
       },
       {
-        command: "singo",
-        description: "!\uC2E0\uACE0 \uAE30\uB2A5 \uCF1C\uAE30/\uB044\uAE30 (/singo on|off)"
+        command: "police",
+        description: "!\uC2E0\uACE0 \uAE30\uB2A5 \uCF1C\uAE30/\uB044\uAE30 (/police on|off)"
       },
       {
         command: "briefing",
@@ -3029,7 +3029,8 @@ var init_notify = __esm({
       \uB300\uAE30: "pending",
       \uC810\uAC80: "maint",
       \uD638\uCD9C: "call",
-      \uC2E0\uACE0: "singo",
+      \uD3F4\uB9AC\uC2A4: "police",
+      \uC2E0\uACE0: "police",
       \uC54C\uB9BC: "alerts",
       \uC9C4\uB2E8: "diag",
       \uCCB4\uD06C: "check",
@@ -17328,7 +17329,7 @@ async function handleReport(blob, channel, caller, rawContent) {
     const remainSec = decision.reason === "caller" ? Math.ceil((CALLER_COOLDOWN_MS - decision.since) / 1e3) : Math.ceil((CHANNEL_COOLDOWN_MS - decision.since) / 1e3);
     return `\u{1F645} \uC2E0\uACE0\uB294 \uC7A0\uC2DC \uD6C4\uC5D0 \uB2E4\uC2DC \uC811\uC218\uD560 \uC218 \uC788\uC5B4\uC694. (${remainSec}\uCD08 \uB300\uAE30)`;
   }
-  await notifyTelegram(blob, "\u{1F6A8} \uCC44\uD305 \uC2E0\uACE0 \uC811\uC218", {
+  await notifyTelegram(blob, "\u{1F46E} \uCC44\uD305 \uC2E0\uACE0 \uC811\uC218", {
     facts: [
       caller ? `${caller}\uB2D8` : "\uC2DC\uCCAD\uC790",
       channelTag(channel)
@@ -17340,7 +17341,7 @@ async function handleReport(blob, channel, caller, rawContent) {
   }, void 0, {
     level: "warning"
   });
-  return "\u{1F6A8} [\uC2E0\uACE0 \uC811\uC218] \uC2E0\uACE0\uAC00 \uAD00\uB9AC\uC790\uC5D0\uAC8C \uC804\uB2EC\uB418\uC5C8\uC2B5\uB2C8\uB2E4!";
+  return "\u{1F46E} [\uC2E0\uACE0 \uC811\uC218]";
 }
 
 // tg_commands.ts
@@ -18750,10 +18751,13 @@ function telegramCommands(blob, url) {
       case "callon":
       case "calloff":
         return await featureToggleReply(blob, "call", name === "call" ? args : name === "callon" ? "on " + args : "off " + args, who);
+      case "police":
+      case "policeon":
+      case "policeoff":
       case "singo":
       case "singon":
       case "singoff":
-        return await featureToggleReply(blob, "report", name === "singo" ? args : name === "singon" ? "on " + args : "off " + args, who);
+        return await featureToggleReply(blob, "report", name === "police" || name === "singo" ? args : name.endsWith("on") ? "on " + args : "off " + args, who);
       case "report": {
         const lowerArgs = args.trim().toLowerCase();
         if (lowerArgs.startsWith("on") || lowerArgs.startsWith("off") || lowerArgs.startsWith("\uC628") || lowerArgs.startsWith("\uC624\uD504") || lowerArgs.startsWith("status") || lowerArgs.startsWith("\uC0C1\uD0DC")) {
@@ -19177,7 +19181,7 @@ async function featureToggleReply(blob, feature, args, who) {
           `\u2022 \uC0C1\uD0DC: ${enabled ? "\u{1F7E2} \uCF1C\uC9D0 (ON)" : "\u{1F534} \uAEBC\uC9D0 (OFF)"}`,
           enabled ? `\uBC29\uC1A1 \uCC44\uD305\uCC3D\uC5D0\uC11C ${featureLabel} \uBA85\uB839\uC5B4\uAC00 \uC815\uC0C1 \uB3D9\uC791 \uC911\uC785\uB2C8\uB2E4.` : `\uBC29\uC1A1 \uCC44\uD305\uCC3D\uC5D0\uC11C ${featureLabel} \uBA85\uB839\uC5B4\uAC00 \uBE44\uD65C\uC131\uD654(OFF)\uB418\uC5B4 \uC788\uC2B5\uB2C8\uB2E4.`
         ],
-        hint: `\uC0C1\uD0DC\uB97C \uBCC0\uACBD\uD558\uB824\uBA74 /${isCall ? "call" : "singo"} on \uB610\uB294 /${isCall ? "call" : "singo"} off`
+        hint: `\uC0C1\uD0DC\uB97C \uBCC0\uACBD\uD558\uB824\uBA74 /${isCall ? "call" : "police"} on \uB610\uB294 /${isCall ? "call" : "police"} off`
       }
     };
   }
@@ -19198,7 +19202,7 @@ async function featureToggleReply(blob, feature, args, who) {
       lines: [
         turnOn ? `\u2705 \uBC29\uC1A1 \uCC44\uD305\uCC3D\uC758 ${featureLabel} \uBA85\uB839\uC5B4\uAC00 \uD65C\uC131\uD654\uB418\uC5C8\uC2B5\uB2C8\uB2E4.` : `\u26D4 \uBC29\uC1A1 \uCC44\uD305\uCC3D\uC758 ${featureLabel} \uBA85\uB839\uC5B4\uAC00 \uBE44\uD65C\uC131\uD654\uB418\uC5C8\uC2B5\uB2C8\uB2E4. (\uC2DC\uCCAD\uC790 \uC785\uB825 \uC2DC \uC548\uB0B4 \uBA54\uC2DC\uC9C0 \uCD9C\uB825)`
       ],
-      hint: `\uB2E4\uC2DC \uBCC0\uACBD\uD558\uB824\uBA74 /${isCall ? "call" : "singo"} ${turnOn ? "off" : "on"}`
+      hint: `\uB2E4\uC2DC \uBCC0\uACBD\uD558\uB824\uBA74 /${isCall ? "call" : "police"} ${turnOn ? "off" : "on"}`
     }
   };
 }

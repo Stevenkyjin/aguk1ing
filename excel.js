@@ -1877,7 +1877,7 @@ function helpReply() {
         "\u2699\uFE0F **\uC6B4\uC601 \uBC0F \uC810\uAC80**",
         "\u2022 `/maint` : \uD604\uC7AC \uC810\uAC80 \uBAA8\uB4DC \uD655\uC778",
         "\u2022 `/call [on|off]` : !\uD638\uCD9C \uAE30\uB2A5 \uD65C\uC131\uD654 / \uBE44\uD65C\uC131\uD654",
-        "\u2022 `/singo [on|off]` : !\uC2E0\uACE0 \uAE30\uB2A5 \uD65C\uC131\uD654 / \uBE44\uD65C\uC131\uD654",
+        "\u2022 `/police [on|off]` : !\uC2E0\uACE0 \uAE30\uB2A5 \uD65C\uC131\uD654 / \uBE44\uD65C\uC131\uD654",
         "\u2022 `/stackoff` / `/stackon` : \uC2A4\uD0DD \uAE30\uB2A5 \uC77C\uC2DC\uC815\uC9C0 / \uC7AC\uAC1C",
         "\u2022 `/exceloff` / `/excelon` : \uC5D1\uC140 \uAE30\uB2A5 \uC77C\uC2DC\uC815\uC9C0 / \uC7AC\uAC1C",
         "\u2022 `/pause` / `/resume` : \uC804\uCCB4 \uAE30\uB2A5 \uC77C\uC2DC\uC815\uC9C0 / \uC7AC\uAC1C",
@@ -2261,8 +2261,8 @@ var init_notify = __esm({
         description: "!\uD638\uCD9C \uAE30\uB2A5 \uCF1C\uAE30/\uB044\uAE30 (/call on|off)"
       },
       {
-        command: "singo",
-        description: "!\uC2E0\uACE0 \uAE30\uB2A5 \uCF1C\uAE30/\uB044\uAE30 (/singo on|off)"
+        command: "police",
+        description: "!\uC2E0\uACE0 \uAE30\uB2A5 \uCF1C\uAE30/\uB044\uAE30 (/police on|off)"
       },
       {
         command: "briefing",
@@ -2285,7 +2285,8 @@ var init_notify = __esm({
       \uB300\uAE30: "pending",
       \uC810\uAC80: "maint",
       \uD638\uCD9C: "call",
-      \uC2E0\uACE0: "singo",
+      \uD3F4\uB9AC\uC2A4: "police",
+      \uC2E0\uACE0: "police",
       \uC54C\uB9BC: "alerts",
       \uC9C4\uB2E8: "diag",
       \uCCB4\uD06C: "check",
