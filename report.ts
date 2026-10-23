@@ -233,10 +233,8 @@ export function getEnvBlockedReporters(): string[] {
   const rawBlocked = ((typeof Deno !== "undefined"
     ? (Deno.env.get("REPORT_BLOCKED_USERS") || Deno.env.get("YT_REPORT_BLOCKED_USERS"))
     : "") || "").trim();
-  const rawIgnore = (typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_IGNORE") : "") || "";
-  const combined = `${rawBlocked},${rawIgnore}`.trim();
-  if (!combined) return [];
-  return combined
+  if (!rawBlocked) return [];
+  return rawBlocked
     .split(",")
     .map(normalizeReporterName)
     .filter(Boolean);

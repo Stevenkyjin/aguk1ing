@@ -255,16 +255,17 @@ Deno.test("!신고: 차단된 신고자는 접수가 거부되고 안내 메시�
   await unblockReporter(blob, CHANNEL, "악성유저");
   assertEquals(await isReporterBlocked(blob, CHANNEL, "악성유저"), false);
 
-  // 6. YT_REPORT_IGNORE 환경변수: 보호 대상(피신고자) 신고 불가 및 신고자 차단 동시 적용
+  // 6. YT_REPORT_IGNORE 환경변수: 피신고자 보호 대상은 피신고 시 거부되지만, 타인 신고(!신고)는 정상 가능
   Deno.env.set("YT_REPORT_IGNORE", "홍탕수다냥,수베so,릴라rr");
   try {
-    // 보호 대상 신고 시 거부
+    // 보호 대상(릴라rr) 신고 시 거부
     const rProtected = await handleReport(blob, CHANNEL, "선량한시청자", "릴라rr 욕설");
     assertEquals(rProtected, "🙅 보호 대상(스트리머/매니저 등)은 신고할 수 없습니다.");
 
-    // ignore 에 포함된 사용자가 신고자일 경우 거부
-    const rIgnoreReporter = await handleReport(blob, CHANNEL, "수베so", "누군가 욕설");
-    assertEquals(rIgnoreReporter, "🙅 신고 권한이 제한된 사용자입니다.");
+    // 화이트리스트 대상자(수베so)가 타인을 신고할 때는 정상 접수됨 (상호 연동 분리)
+    delete blob.data[`report_cooldown_ch_${CHANNEL}`];
+    const rWhitelistReporter = await handleReport(blob, CHANNEL, "수베so", "분란유저 도배");
+    assertEquals(rWhitelistReporter, "👮 [신고 접수]");
 
     // 자기 자신 신고 방지
     const rSelf = await handleReport(blob, CHANNEL, "일반시청자", "일반시청자 트롤");
