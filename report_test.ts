@@ -41,6 +41,26 @@ Deno.test("!신고: 내용이 있으면 정상 접수되고 접수 확인 메시
   const chRec = blob.data[`report_cooldown_ch_${CHANNEL}`] as { at?: string; by?: string } | undefined;
   assertEquals(Boolean(chRec?.at), true);
   assertEquals(chRec?.by, "신고자A");
+
+  // 대상별 누적 기록 확인
+  const targets = blob.data[`feature_report_targets_${CHANNEL}`] as Record<string, { count: number; reporters: string[]; target: string }>;
+  assertEquals(targets?.홍길동?.count, 1);
+  assertEquals(targets?.홍길동?.reporters, ["신고자A"]);
+  assertEquals(targets?.홍길동?.target, "홍길동");
+});
+
+Deno.test("!신고: 동일 대상 중복 신고 시 누적 신고자 및 횟수가 집계된다", async () => {
+  const blob = memoryBlob();
+  await handleReport(blob, CHANNEL, "신고자1", "홍길동 도배 및 욕설");
+
+  // 채널 쿨다운 초기화하여 2차 신고 접수 가능하게 함
+  delete blob.data[`report_cooldown_ch_${CHANNEL}`];
+
+  await handleReport(blob, CHANNEL, "신고자2", "홍길동 분란 조장");
+
+  const targets = blob.data[`feature_report_targets_${CHANNEL}`] as Record<string, { count: number; reporters: string[]; target: string }>;
+  assertEquals(targets?.홍길동?.count, 2);
+  assertEquals(targets?.홍길동?.reporters, ["신고자1", "신고자2"]);
 });
 
 Deno.test("!신고: 내용이 없으면 사용법을 안내한다", async () => {

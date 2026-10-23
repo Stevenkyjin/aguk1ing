@@ -21,6 +21,23 @@ import { channelTag, notifyTelegram } from "./notify.ts";
 
 export const FEATURE_REPORT_DISABLED_PREFIX = "feature_report_disabled_";
 export const FEATURE_REPORT_BLOCKED_PREFIX = "feature_report_blocked_";
+export const FEATURE_REPORT_TARGETS_PREFIX = "feature_report_targets_";
+
+export function extractReportTarget(content: string): { target: string; reason: string } {
+  const trimmed = toNfc(String(content || "")).replace(/\s+/g, " ").trim();
+  const match = trimmed.match(/^@?([^\s,]+)(?:\s+(.*))?$/);
+  if (!match) return { target: "신고대상", reason: trimmed };
+  const target = match[1].replace(/^@+/, "").trim();
+  const reason = (match[2] ?? "").trim();
+  return { target: target || "신고대상", reason };
+}
+
+type TargetReportRecord = {
+  target: string;
+  reporters: string[];
+  count: number;
+  at: string;
+};
 
 export function normalizeReporterName(name: string): string {
   return toNfc(String(name || ""))
@@ -194,7 +211,10 @@ export async function handleReport(
   const decision = await withBlobGuard(
     blob,
     `lock_report_${channel}`,
-    async (): Promise<{ send: true } | { send: false; reason: "caller" | "channel"; since: number }> => {
+    async (): Promise<
+      | { send: true; target: string; reporters: string[]; count: number }
+      | { send: false; reason: "caller" | "channel"; since: number }
+    > => {
       const now = Date.now();
       // 채널 쿨다운
       const lastCh = await getJSONOr<{ at?: string } | null>(blob, channelCooldownKey, null);
@@ -217,7 +237,54 @@ export async function handleReport(
       if (callerKey !== "anonymous") {
         await blob.setJSON(callerCooldownKey, { at: isoNow });
       }
-      return { send: true };
+
+      // 대상별 누적 신고 집계 기록
+      const { target } = extractReportTarget(content);
+      const targetNorm = normalizeReporterName(target);
+      const targetsKey = `${FEATURE_REPORT_TARGETS_PREFIX}${channel}`;
+      const targetsMap = await getJSONOr<Record<string, TargetReportRecord>>(blob, targetsKey, {});
+
+      // 24시간 지난 오래된 대상 기록 정리
+      for (const [k, v] of Object.entries(targetsMap)) {
+        if (now - Date.parse(v?.at || "") > 24 * 60 * 60 * 1000) {
+          delete targetsMap[k];
+        }
+      }
+
+      const cName = callerKey !== "anonymous" ? callerKey : "시청자";
+      const existing = targetsMap[targetNorm];
+      let cumulativeReporters: string[];
+      let cumulativeCount: number;
+
+      if (!existing) {
+        cumulativeReporters = [cName];
+        cumulativeCount = 1;
+        targetsMap[targetNorm] = {
+          target,
+          reporters: [cName],
+          count: 1,
+          at: isoNow,
+        };
+      } else {
+        existing.target = target;
+        existing.count = (existing.count || 0) + 1;
+        existing.at = isoNow;
+        if (!Array.isArray(existing.reporters)) existing.reporters = [];
+        if (!existing.reporters.includes(cName)) {
+          existing.reporters.push(cName);
+        }
+        cumulativeReporters = [...existing.reporters];
+        cumulativeCount = existing.count;
+      }
+
+      await blob.setJSON(targetsKey, targetsMap);
+
+      return {
+        send: true,
+        target,
+        reporters: cumulativeReporters,
+        count: cumulativeCount,
+      };
     },
   );
 
@@ -233,15 +300,23 @@ export async function handleReport(
   }
 
   // 4. 텔레그램 긴급 알림 발송 (잠금 밖에서 실행)
+  const targetFact = decision.target || "신고대상";
+  const callerFact = caller ? `${caller}` : "시청자";
+  const reportersText = (decision.reporters && decision.reporters.length > 0)
+    ? decision.reporters.join(", ")
+    : callerFact;
+  const count = decision.count || 1;
+
   await notifyTelegram(
     blob,
     "👮 채팅 신고 접수",
     {
-      facts: [caller ? `${caller}님` : "시청자", channelTag(channel)],
+      facts: [callerFact, targetFact],
       lines: [
         `신고 내용: ${content}`,
+        `신고자(누적) : ${reportersText} (총 ${count}회)`,
       ],
-      hint: "필요하면 /ban 대상 으로 조치하세요.",
+      hint: `필요하면 /ban ${targetFact} 으로 조치하세요.`,
     },
     undefined,
     { level: "warning" },
