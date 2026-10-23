@@ -185,7 +185,7 @@ export const ADMIN_SIDE_HTML = `<aside class="side" id="adminSide">
   </section>
 
   <section class="card" data-tab="police">
-    <div class="card-title">신고자 블랙리스트 <span class="card-hint">허위·도배 신고자 차단</span></div>
+    <div class="card-title">신고자(블랙리스트) <span class="card-hint">허위·도배 신고자 차단</span></div>
     <div style="display:flex;gap:8px;align-items:center;margin-top:4px;">
       <input class="field" type="text" id="policeBlackInput" maxlength="100" autocomplete="off" style="flex:1;min-width:0" placeholder="차단할 시청자 닉네임 (예: 홍길동 또는 @홍길동)">
       <button class="btn btn-sm btn-primary" id="policeBlackAddBtn" type="button">${icon("ban")} 차단 추가</button>
