@@ -2620,6 +2620,8 @@ function helpReply() {
         "\u200B",
         "\u2699\uFE0F **\uC6B4\uC601 \uBC0F \uC810\uAC80**",
         "\u2022 `/maint` : \uD604\uC7AC \uC810\uAC80 \uBAA8\uB4DC \uD655\uC778",
+        "\u2022 `/call [on|off]` : !\uD638\uCD9C \uAE30\uB2A5 \uD65C\uC131\uD654 / \uBE44\uD65C\uC131\uD654",
+        "\u2022 `/singo [on|off]` : !\uC2E0\uACE0 \uAE30\uB2A5 \uD65C\uC131\uD654 / \uBE44\uD65C\uC131\uD654",
         "\u2022 `/stackoff` / `/stackon` : \uC2A4\uD0DD \uAE30\uB2A5 \uC77C\uC2DC\uC815\uC9C0 / \uC7AC\uAC1C",
         "\u2022 `/exceloff` / `/excelon` : \uC5D1\uC140 \uAE30\uB2A5 \uC77C\uC2DC\uC815\uC9C0 / \uC7AC\uAC1C",
         "\u2022 `/pause` / `/resume` : \uC804\uCCB4 \uAE30\uB2A5 \uC77C\uC2DC\uC815\uC9C0 / \uC7AC\uAC1C",
@@ -2999,6 +3001,14 @@ var init_notify = __esm({
         description: "\uC11C\uBC84 \uC885\uD569 \uC810\uAC80 \uD14C\uC2A4\uD2B8 (/diag, /check)"
       },
       {
+        command: "call",
+        description: "!\uD638\uCD9C \uAE30\uB2A5 \uCF1C\uAE30/\uB044\uAE30 (/call on|off)"
+      },
+      {
+        command: "singo",
+        description: "!\uC2E0\uACE0 \uAE30\uB2A5 \uCF1C\uAE30/\uB044\uAE30 (/singo on|off)"
+      },
+      {
         command: "briefing",
         description: "\uC624\uC804 9\uC2DC \uC815\uAE30 \uC548\uC2EC \uBE0C\uB9AC\uD551 (/briefing)"
       },
@@ -3018,6 +3028,8 @@ var init_notify = __esm({
       \uB77C\uC774\uBE0C: "stream",
       \uB300\uAE30: "pending",
       \uC810\uAC80: "maint",
+      \uD638\uCD9C: "call",
+      \uC2E0\uACE0: "singo",
       \uC54C\uB9BC: "alerts",
       \uC9C4\uB2E8: "diag",
       \uCCB4\uD06C: "check",
@@ -3031,7 +3043,6 @@ var init_notify = __esm({
       \uD22C\uD45C\uCDE8\uC18C: "votecancel",
       \uCC44\uD305\uD1B5\uACC4: "chatstats",
       \uC2E0\uACE0\uBAA9\uB85D: "reports",
-      \uC2E0\uACE0: "reports",
       \uBE0C\uB9AC\uD551: "briefing",
       \uBAA8\uB2DD: "briefing",
       \uB9AC\uD3EC\uD2B8: "briefing"
@@ -6997,7 +7008,10 @@ function buildChannelCommands() {
       text: "$(urlfetch " + EXCEL_ORIGIN + "/?ch=" + enc + "&q=&key=" + key + ")" },
     // !\uD638\uCD9C \uC9C4 \u2192 \uD154\uB808\uADF8\uB7A8 \uC54C\uB9BC (call.ts, 1.5.0). \uC11C\uBC84\uC5D0\uB3C4 \uAC19\uC740 \uB300\uC0C1 5\uBD84 \uCFE8\uD0C0\uC784\uC774 \uC788\uB2E4.
     { label: "!\uD638\uCD9C \uBA85\uB839\uC5B4", kind: "command", name: "!\uD638\uCD9C", needsKey: true, coolDown: 10,
-      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uD638\uCD9C%20$(querystring)&key=" + key + ")" }
+      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uD638\uCD9C%20$(querystring)&key=" + key + ")" },
+    // !\uC2E0\uACE0 \u2192 \uD154\uB808\uADF8\uB7A8 \uAE34\uAE09 \uC54C\uB9BC (report.ts, 2.0.0). \uC2DC\uCCAD\uC790 \uCC44\uD305 \uC2E0\uACE0 \uC811\uC218.
+    { label: "!\uC2E0\uACE0 \uBA85\uB839\uC5B4", kind: "command", name: "!\uC2E0\uACE0", needsKey: true, coolDown: 5,
+      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uC2E0\uACE0%20$(querystring)&key=" + key + ")" }
   ];
 }
 function renderChannelCommands() {
@@ -7102,7 +7116,7 @@ async function applyChannelCommand(c, btn) {
     loadNightbotTimers();
   }
 }
-// \uC804\uC6A9 key \uB97C \uB9CC\uB4E4\uAC70\uB098 \uB2E4\uC2DC \uB9CC\uB4E0 \uC9C1\uD6C4: \uBA85\uB839\uC5B4\xB7\uD0C0\uC774\uBA38 5\uAC1C(!\uD638\uCD9C \uD3EC\uD568)\uB97C \uD55C \uBC88\uC5D0 Nightbot \uC5D0 \uB4F1\uB85D\uD55C\uB2E4.
+// \uC804\uC6A9 key \uB97C \uB9CC\uB4E4\uAC70\uB098 \uB2E4\uC2DC \uB9CC\uB4E0 \uC9C1\uD6C4: \uBA85\uB839\uC5B4\xB7\uD0C0\uC774\uBA38 6\uAC1C(!\uD638\uCD9C\xB7!\uC2E0\uACE0 \uD3EC\uD568)\uB97C \uD55C \uBC88\uC5D0 Nightbot \uC5D0 \uB4F1\uB85D\uD55C\uB2E4.
 async function applyAllChannelItems() {
   const lists = {};
   const done = [], failed = [];
@@ -7202,7 +7216,7 @@ chKeyRegenBtn.onclick = async () => {
   if (nightbotConnected) {
     const account = nightbotAccountName || "\uC5F0\uACB0\uB41C \uACC4\uC815";
     box.innerHTML = '<label class="set-row"><span>Nightbot\uC5D0\uB3C4 \uBC14\uB85C \uC801\uC6A9' +
-      "<small>" + escText(account) + " \uACC4\uC815\uC758 !\uC2A4\uD0DD\xB7!\uC5D1\uC140\xB7!\uD638\uCD9C \uBA85\uB839\uC5B4\uC640 \uC2A4\uD0DD\xB7\uC5D1\uC140 \uD0C0\uC774\uBA38\uB97C \uC0C8 key\uB85C \uB4F1\uB85D\uD574\uC694. " +
+      "<small>" + escText(account) + " \uACC4\uC815\uC758 !\uC2A4\uD0DD\xB7!\uC5D1\uC140\xB7!\uD638\uCD9C\xB7!\uC2E0\uACE0 \uBA85\uB839\uC5B4\uC640 \uC2A4\uD0DD\xB7\uC5D1\uC140 \uD0C0\uC774\uBA38\uB97C \uC0C8 key\uB85C \uB4F1\uB85D\uD574\uC694. " +
       "\uB2E4\uB978 \uCC44\uB110\uC6A9 key\uB77C\uBA74 \uB044\uC138\uC694.</small></span>" +
       '<input class="switch" type="checkbox"></label>';
     applySwitch = box.querySelector("input");
@@ -14343,7 +14357,8 @@ var BACKUP_PREFIXES = [
   "donation_ids_",
   "donation_choice_",
   "monitor_look_",
-  "monitor_pos_"
+  "monitor_pos_",
+  "feature_"
 ];
 function isLegacyLockEntry(key, value) {
   return key.startsWith(LEGACY_STACK_GUARD_PREFIX) && isLockMark(value);
@@ -17154,6 +17169,18 @@ var CALL_TARGETS = {
 var CALL_COOLDOWN_MS = 5 * 60 * 1e3;
 var USAGE_COOLDOWN_MS = 5 * 60 * 1e3;
 var WAIT_NOTICE_COOLDOWN_MS = 1 * 60 * 1e3;
+var FEATURE_CALL_DISABLED_PREFIX = "feature_call_disabled_";
+async function isCallEnabled(blob, channel) {
+  const disabled = await getJSONOr(blob, `${FEATURE_CALL_DISABLED_PREFIX}${channel}`, false);
+  return !disabled;
+}
+async function setCallEnabled(blob, channel, enabled) {
+  if (enabled) {
+    await blob.delete(`${FEATURE_CALL_DISABLED_PREFIX}${channel}`);
+  } else {
+    await blob.setJSON(`${FEATURE_CALL_DISABLED_PREFIX}${channel}`, true);
+  }
+}
 async function passCooldown(blob, key, cooldownMs) {
   const last = await getJSONOr(blob, key, null);
   const since = Date.now() - Date.parse(String(last?.at ?? ""));
@@ -17164,6 +17191,9 @@ async function passCooldown(blob, key, cooldownMs) {
   return true;
 }
 async function handleCall(blob, channel, caller, rawTarget) {
+  if (!await isCallEnabled(blob, channel)) {
+    return "\u{1F645} \uD604\uC7AC \uD638\uCD9C \uAE30\uB2A5\uC774 \uAEBC\uC838 \uC788\uC2B5\uB2C8\uB2E4.";
+  }
   const target = toNfc(String(rawTarget ?? "")).replace(/^@+/, "").trim();
   const names = Object.keys(CALL_TARGETS);
   if (!Object.hasOwn(CALL_TARGETS, target)) {
@@ -17209,6 +17239,108 @@ async function handleCall(blob, channel, caller, rawTarget) {
   }).catch(() => {
   });
   return `\u{1F6A8} ${target}\uB2D8 \uAE34\uAE09 \uD638\uCD9C!`;
+}
+
+// report.ts
+init_shared();
+init_core();
+init_notify();
+var FEATURE_REPORT_DISABLED_PREFIX = "feature_report_disabled_";
+var CALLER_COOLDOWN_MS = 30 * 1e3;
+var CHANNEL_COOLDOWN_MS = 5 * 1e3;
+var USAGE_COOLDOWN_MS2 = 20 * 1e3;
+var WAIT_NOTICE_COOLDOWN_MS2 = 10 * 1e3;
+async function isReportEnabled(blob, channel) {
+  const disabled = await getJSONOr(blob, `${FEATURE_REPORT_DISABLED_PREFIX}${channel}`, false);
+  return !disabled;
+}
+async function setReportEnabled(blob, channel, enabled) {
+  if (enabled) {
+    await blob.delete(`${FEATURE_REPORT_DISABLED_PREFIX}${channel}`);
+  } else {
+    await blob.setJSON(`${FEATURE_REPORT_DISABLED_PREFIX}${channel}`, true);
+  }
+}
+async function passCooldown2(blob, key, cooldownMs) {
+  const last = await getJSONOr(blob, key, null);
+  const since = Date.now() - Date.parse(String(last?.at ?? ""));
+  if (since < cooldownMs) return false;
+  await blob.setJSON(key, {
+    at: (/* @__PURE__ */ new Date()).toISOString()
+  });
+  return true;
+}
+async function handleReport(blob, channel, caller, rawContent) {
+  if (!await isReportEnabled(blob, channel)) {
+    return "\u{1F645} \uD604\uC7AC \uC2E0\uACE0 \uAE30\uB2A5\uC774 \uAEBC\uC838 \uC788\uC2B5\uB2C8\uB2E4.";
+  }
+  const content = toNfc(String(rawContent ?? "")).replace(/\s+/g, " ").trim().slice(0, 300);
+  if (!content) {
+    if (!await passCooldown2(blob, `report_usage_${channel}`, USAGE_COOLDOWN_MS2)) {
+      return "";
+    }
+    return "\uC0AC\uC6A9\uBC95 : !\uC2E0\uACE0 [\uB300\uC0C1] [\uC0AC\uC720] (\uC608: !\uC2E0\uACE0 \uD64D\uAE38\uB3D9 \uB3C4\uBC30 \uBC0F \uC695\uC124)";
+  }
+  const callerKey = caller ? toNfc(caller).trim().slice(0, 50) : "anonymous";
+  const channelCooldownKey = `report_cooldown_ch_${channel}`;
+  const callerCooldownKey = `report_cooldown_u_${channel}_${callerKey}`;
+  const decision = await withBlobGuard(blob, `lock_report_${channel}`, async () => {
+    const now = Date.now();
+    const lastCh = await getJSONOr(blob, channelCooldownKey, null);
+    const sinceCh = now - Date.parse(String(lastCh?.at ?? ""));
+    if (sinceCh < CHANNEL_COOLDOWN_MS) {
+      return {
+        send: false,
+        reason: "channel",
+        since: sinceCh
+      };
+    }
+    if (callerKey !== "anonymous") {
+      const lastCaller = await getJSONOr(blob, callerCooldownKey, null);
+      const sinceCaller = now - Date.parse(String(lastCaller?.at ?? ""));
+      if (sinceCaller < CALLER_COOLDOWN_MS) {
+        return {
+          send: false,
+          reason: "caller",
+          since: sinceCaller
+        };
+      }
+    }
+    const isoNow = new Date(now).toISOString();
+    await blob.setJSON(channelCooldownKey, {
+      at: isoNow,
+      by: callerKey
+    });
+    if (callerKey !== "anonymous") {
+      await blob.setJSON(callerCooldownKey, {
+        at: isoNow
+      });
+    }
+    return {
+      send: true
+    };
+  });
+  if (!decision.send) {
+    const waitKey = `report_wait_${channel}_${callerKey}`;
+    if (!await passCooldown2(blob, waitKey, WAIT_NOTICE_COOLDOWN_MS2)) {
+      return "";
+    }
+    const remainSec = decision.reason === "caller" ? Math.ceil((CALLER_COOLDOWN_MS - decision.since) / 1e3) : Math.ceil((CHANNEL_COOLDOWN_MS - decision.since) / 1e3);
+    return `\u{1F645} \uC2E0\uACE0\uB294 \uC7A0\uC2DC \uD6C4\uC5D0 \uB2E4\uC2DC \uC811\uC218\uD560 \uC218 \uC788\uC5B4\uC694. (${remainSec}\uCD08 \uB300\uAE30)`;
+  }
+  await notifyTelegram(blob, "\u{1F6A8} \uCC44\uD305 \uC2E0\uACE0 \uC811\uC218", {
+    facts: [
+      caller ? `${caller}\uB2D8` : "\uC2DC\uCCAD\uC790",
+      channelTag(channel)
+    ],
+    lines: [
+      `\uC2E0\uACE0 \uB0B4\uC6A9: ${content}`
+    ],
+    hint: "\uC720\uD29C\uBE0C \uCC44\uD305 !\uC2E0\uACE0"
+  }, void 0, {
+    level: "warning"
+  });
+  return "\u{1F6A8} [\uC2E0\uACE0 \uC811\uC218] \uC2E0\uACE0\uAC00 \uAD00\uB9AC\uC790\uC5D0\uAC8C \uC804\uB2EC\uB418\uC5C8\uC2B5\uB2C8\uB2E4!";
 }
 
 // tg_commands.ts
@@ -18613,8 +18745,22 @@ function telegramCommands(blob, url) {
       }
       case "briefing":
       case "morning":
-      case "report":
         return await checkDailyMorningBriefing(blob, true);
+      case "call":
+      case "callon":
+      case "calloff":
+        return await featureToggleReply(blob, "call", name === "call" ? args : name === "callon" ? "on " + args : "off " + args, who);
+      case "singo":
+      case "singon":
+      case "singoff":
+        return await featureToggleReply(blob, "report", name === "singo" ? args : name === "singon" ? "on " + args : "off " + args, who);
+      case "report": {
+        const lowerArgs = args.trim().toLowerCase();
+        if (lowerArgs.startsWith("on") || lowerArgs.startsWith("off") || lowerArgs.startsWith("\uC628") || lowerArgs.startsWith("\uC624\uD504") || lowerArgs.startsWith("status") || lowerArgs.startsWith("\uC0C1\uD0DC")) {
+          return await featureToggleReply(blob, "report", args, who);
+        }
+        return await checkDailyMorningBriefing(blob, true);
+      }
       case "tamper_test":
       case "test_tamper": {
         const ALERT_KEY = "code_tamper_detected";
@@ -18998,6 +19144,61 @@ async function toggleReply(blob, url, name, args, who) {
         desc,
         timersLine(r.timers, r.timerError)
       ]
+    }
+  };
+}
+async function featureToggleReply(blob, feature, args, who) {
+  const parts = args.trim().split(/\s+/).filter(Boolean);
+  const first = (parts[0] || "").toLowerCase();
+  let action = "status";
+  let chArg = "";
+  if (first === "on" || first === "\uC628" || first === "\uCF1C\uAE30" || first === "1") {
+    action = "on";
+    chArg = parts.slice(1).join(" ");
+  } else if (first === "off" || first === "\uC624\uD504" || first === "\uB044\uAE30" || first === "0") {
+    action = "off";
+    chArg = parts.slice(1).join(" ");
+  } else {
+    chArg = parts.join(" ");
+  }
+  const ch = pickChannel(chArg) || PRIMARY_CHANNEL;
+  const isCall = feature === "call";
+  const featureLabel = isCall ? "!\uD638\uCD9C" : "!\uC2E0\uACE0";
+  if (action === "status") {
+    const enabled = isCall ? await isCallEnabled(blob, ch) : await isReportEnabled(blob, ch);
+    return {
+      title: `${featureLabel} \uAE30\uB2A5 \uC0C1\uD0DC`,
+      suffix: channelTag(ch),
+      body: {
+        facts: [
+          actorFact("telegram", who)
+        ],
+        lines: [
+          `\u2022 \uC0C1\uD0DC: ${enabled ? "\u{1F7E2} \uCF1C\uC9D0 (ON)" : "\u{1F534} \uAEBC\uC9D0 (OFF)"}`,
+          enabled ? `\uBC29\uC1A1 \uCC44\uD305\uCC3D\uC5D0\uC11C ${featureLabel} \uBA85\uB839\uC5B4\uAC00 \uC815\uC0C1 \uB3D9\uC791 \uC911\uC785\uB2C8\uB2E4.` : `\uBC29\uC1A1 \uCC44\uD305\uCC3D\uC5D0\uC11C ${featureLabel} \uBA85\uB839\uC5B4\uAC00 \uBE44\uD65C\uC131\uD654(OFF)\uB418\uC5B4 \uC788\uC2B5\uB2C8\uB2E4.`
+        ],
+        hint: `\uC0C1\uD0DC\uB97C \uBCC0\uACBD\uD558\uB824\uBA74 /${isCall ? "call" : "singo"} on \uB610\uB294 /${isCall ? "call" : "singo"} off`
+      }
+    };
+  }
+  const turnOn = action === "on";
+  if (isCall) {
+    await setCallEnabled(blob, ch, turnOn);
+  } else {
+    await setReportEnabled(blob, ch, turnOn);
+  }
+  return {
+    level: turnOn ? "resolved" : "warning",
+    title: `${featureLabel} \uAE30\uB2A5 ${turnOn ? "\uCF1C\uC9D0 (ON)" : "\uAEBC\uC9D0 (OFF)"}`,
+    suffix: channelTag(ch),
+    body: {
+      facts: [
+        actorFact("telegram", who)
+      ],
+      lines: [
+        turnOn ? `\u2705 \uBC29\uC1A1 \uCC44\uD305\uCC3D\uC758 ${featureLabel} \uBA85\uB839\uC5B4\uAC00 \uD65C\uC131\uD654\uB418\uC5C8\uC2B5\uB2C8\uB2E4.` : `\u26D4 \uBC29\uC1A1 \uCC44\uD305\uCC3D\uC758 ${featureLabel} \uBA85\uB839\uC5B4\uAC00 \uBE44\uD65C\uC131\uD654\uB418\uC5C8\uC2B5\uB2C8\uB2E4. (\uC2DC\uCCAD\uC790 \uC785\uB825 \uC2DC \uC548\uB0B4 \uBA54\uC2DC\uC9C0 \uCD9C\uB825)`
+      ],
+      hint: `\uB2E4\uC2DC \uBCC0\uACBD\uD558\uB824\uBA74 /${isCall ? "call" : "singo"} ${turnOn ? "off" : "on"}`
     }
   };
 }
@@ -19647,6 +19848,13 @@ async function handleNightbotRequest(req, url, blob) {
       return textResponse(MAINTENANCE_MESSAGE);
     }
     return textResponse(await handleCall(blob, channel, nightbotUserName(req), requestedQuery.replace(/^호출\s*/, "")));
+  }
+  if (/^신고(\s|$)/.test(requestedQuery)) {
+    if (isNightbotTimer(req)) return textResponse("");
+    if ((await getMaintenanceState(blob)).full) {
+      return textResponse(MAINTENANCE_MESSAGE);
+    }
+    return textResponse(await handleReport(blob, channel, nightbotUserName(req), requestedQuery.replace(/^신고\s*/, "")));
   }
   const toggle = botToggleWord(requestedQuery);
   if (toggle !== null) {

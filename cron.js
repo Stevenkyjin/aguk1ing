@@ -1031,6 +1031,14 @@ var init_notify = __esm({
         description: "\uC11C\uBC84 \uC885\uD569 \uC810\uAC80 \uD14C\uC2A4\uD2B8 (/diag, /check)"
       },
       {
+        command: "call",
+        description: "!\uD638\uCD9C \uAE30\uB2A5 \uCF1C\uAE30/\uB044\uAE30 (/call on|off)"
+      },
+      {
+        command: "singo",
+        description: "!\uC2E0\uACE0 \uAE30\uB2A5 \uCF1C\uAE30/\uB044\uAE30 (/singo on|off)"
+      },
+      {
         command: "briefing",
         description: "\uC624\uC804 9\uC2DC \uC815\uAE30 \uC548\uC2EC \uBE0C\uB9AC\uD551 (/briefing)"
       },
