@@ -45,8 +45,8 @@ Deno.test("clockFromMs: 방송 상대 시각을 H:MM:SS / M:SS 로", () => {
 });
 
 Deno.test("evaluateBucket: 최소치 미만은 무시, 폭증은 burst, 웃음 비율 높으면 laugh, 둘다면 combo, 초대박은 super", () => {
-  assertEquals(evaluateBucket(15, 15, [3, 2, 3]), null); // 최소 18 미만
-  assertEquals(evaluateBucket(19, 10, [5, 4, 6]), null); // 최소 20 미만
+  assertEquals(evaluateBucket(15, 15, [3, 2, 3]), null); // 최소 16 미만
+  assertEquals(evaluateBucket(19, 10, [5, 4, 6]), null); // 최소 28 미만
   const burst = evaluateBucket(30, 2, [5, 4, 6]); // 평균 대비 폭증
   assert(burst && burst.kind === "burst");
   const laugh = evaluateBucket(22, 16, [30, 32, 28]); // 물량은 평범해도 웃음 73%

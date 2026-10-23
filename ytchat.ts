@@ -16,11 +16,11 @@ import { deduplicateReporters, extractReportTarget, normalizeReporterName } from
 
 export const YT_CHAT_STATE_KEY = "ytchat_state";
 export const BUCKET_MS = 30_000; // 30초 버킷
-export const MIN_MSGS = 20; // 일반 폭발 기준: 30초당 20개 이상 (환경변수 YT_HIGHLIGHT_MIN 으로 조절 가능)
-export const MIN_LAUGH_MSGS = 18; // 빵터짐 최소 기준: 30초당 18개 이상
+export const MIN_MSGS = 28; // 일반 폭발 기준: 30초당 28개 이상 (환경변수 YT_HIGHLIGHT_MIN 으로 조절 가능)
+export const MIN_LAUGH_MSGS = 16; // 빵터짐 최소 기준: 30초당 16개 이상
 export const SUPER_MSGS = 35; // 초대박 폭발 최소 기준: 30초당 35개 이상
 export const SPIKE_FACTOR = 2.5; // 최근 평균 대비 배수 (2.5배 이상 급증)
-export const LAUGH_PCT = 60; // 웃음 비율(%) 60% 이상이면 "빵 터진" 구간
+export const LAUGH_PCT = 65; // 웃음 비율(%) 65% 이상이면 "빵 터진" 구간
 export const RECENT_WINDOW = 20; // 최근 20개 버킷 (10분 윈도우) 평균 계산용
 export const MAX_HIGHLIGHTS = 100; // 보관하는 하이라이트 최대 수
 export const MERGE_GAP_MS = 60_000; // 1분 이내 연속 하이라이트는 1개 씬으로 합침 (피크 선별)
