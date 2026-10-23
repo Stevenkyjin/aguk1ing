@@ -1869,7 +1869,8 @@ function helpReply() {
         "\u2022 `/security` : \uCD5C\uADFC \uBCF4\uC548 \uCC28\uB2E8 \uBC0F \uCE68\uC785 \uAE30\uB85D \uC870\uD68C (`/audit`)",
         "\u2022 `/highlights` : \uCC44\uD305 \uD3ED\uBC1C\xB7\uBE75\uD130\uC9D0 \uAD6C\uAC04 \uD0C0\uC784\uB77C\uC778 (`/\uD558\uC774\uB77C\uC774\uD2B8`)",
         "\u2022 `/vote` : \uCC44\uD305 \uD22C\uD45C `/\uD22C\uD45C \uC9C8\uBB38 | \uBCF4\uAE301 | \uBCF4\uAE302` \xB7 `/\uD22C\uD45C\uB05D` \xB7 `/\uCC44\uD305\uD1B5\uACC4`",
-        "\u2022 `/reports` : \uC2DC\uCCAD\uC790 \uC2E0\uACE0(`!\uC2E0\uACE0 \uB300\uC0C1`) \uC811\uC218 \uBAA9\uB85D (`/\uC2E0\uACE0\uBAA9\uB85D`)",
+        "\u2022 `/reports` : \uC2DC\uCCAD\uC790 \uC2E0\uACE0 \uC811\uC218 \uBAA9\uB85D \uC870\uD68C (/reports reset \uB610\uB294 /\uC2E0\uACE0\uCD08\uAE30\uD654 \uB85C \uCD08\uAE30\uD654)",
+        "\u2022 `/reports reset [\uB300\uC0C1]` : \uD2B9\uC815 \uB300\uC0C1 \uC2E0\uACE0 \uAE30\uB85D\uB9CC \uC0AD\uC81C (/police reset \uD638\uD658)",
         "\u200B",
         "\u{1F381} **\uD6C4\uC6D0 \uAD00\uB9AC**",
         "\u2022 `/pending` : \uCC98\uB9AC \uB300\uAE30 \uC911\uC778 \uD6C4\uC6D0\uC744 \uBC84\uD2BC\uACFC \uD568\uAED8 \uB2E4\uC2DC \uD638\uCD9C",
@@ -2244,7 +2245,7 @@ var init_notify = __esm({
       },
       {
         command: "reports",
-        description: "\uC2DC\uCCAD\uC790 \uC2E0\uACE0 \uC811\uC218 \uBAA9\uB85D (/\uC2E0\uACE0\uBAA9\uB85D)"
+        description: "\uC2DC\uCCAD\uC790 \uC2E0\uACE0 \uC811\uC218 \uBAA9\uB85D (/reports, \uCD08\uAE30\uD654: /reports reset)"
       },
       {
         command: "alerts",
@@ -2308,6 +2309,8 @@ var init_notify = __esm({
       \uD22C\uD45C\uCDE8\uC18C: "votecancel",
       \uCC44\uD305\uD1B5\uACC4: "chatstats",
       \uC2E0\uACE0\uBAA9\uB85D: "reports",
+      \uC2E0\uACE0\uCD08\uAE30\uD654: "reportreset",
+      \uC2E0\uACE0\uB9AC\uC14B: "reportreset",
       \uBE0C\uB9AC\uD551: "briefing",
       \uBAA8\uB2DD: "briefing",
       \uB9AC\uD3EC\uD2B8: "briefing"

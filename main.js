@@ -2613,7 +2613,8 @@ function helpReply() {
         "\u2022 `/security` : \uCD5C\uADFC \uBCF4\uC548 \uCC28\uB2E8 \uBC0F \uCE68\uC785 \uAE30\uB85D \uC870\uD68C (`/audit`)",
         "\u2022 `/highlights` : \uCC44\uD305 \uD3ED\uBC1C\xB7\uBE75\uD130\uC9D0 \uAD6C\uAC04 \uD0C0\uC784\uB77C\uC778 (`/\uD558\uC774\uB77C\uC774\uD2B8`)",
         "\u2022 `/vote` : \uCC44\uD305 \uD22C\uD45C `/\uD22C\uD45C \uC9C8\uBB38 | \uBCF4\uAE301 | \uBCF4\uAE302` \xB7 `/\uD22C\uD45C\uB05D` \xB7 `/\uCC44\uD305\uD1B5\uACC4`",
-        "\u2022 `/reports` : \uC2DC\uCCAD\uC790 \uC2E0\uACE0(`!\uC2E0\uACE0 \uB300\uC0C1`) \uC811\uC218 \uBAA9\uB85D (`/\uC2E0\uACE0\uBAA9\uB85D`)",
+        "\u2022 `/reports` : \uC2DC\uCCAD\uC790 \uC2E0\uACE0 \uC811\uC218 \uBAA9\uB85D \uC870\uD68C (/reports reset \uB610\uB294 /\uC2E0\uACE0\uCD08\uAE30\uD654 \uB85C \uCD08\uAE30\uD654)",
+        "\u2022 `/reports reset [\uB300\uC0C1]` : \uD2B9\uC815 \uB300\uC0C1 \uC2E0\uACE0 \uAE30\uB85D\uB9CC \uC0AD\uC81C (/police reset \uD638\uD658)",
         "\u200B",
         "\u{1F381} **\uD6C4\uC6D0 \uAD00\uB9AC**",
         "\u2022 `/pending` : \uCC98\uB9AC \uB300\uAE30 \uC911\uC778 \uD6C4\uC6D0\uC744 \uBC84\uD2BC\uACFC \uD568\uAED8 \uB2E4\uC2DC \uD638\uCD9C",
@@ -2988,7 +2989,7 @@ var init_notify = __esm({
       },
       {
         command: "reports",
-        description: "\uC2DC\uCCAD\uC790 \uC2E0\uACE0 \uC811\uC218 \uBAA9\uB85D (/\uC2E0\uACE0\uBAA9\uB85D)"
+        description: "\uC2DC\uCCAD\uC790 \uC2E0\uACE0 \uC811\uC218 \uBAA9\uB85D (/reports, \uCD08\uAE30\uD654: /reports reset)"
       },
       {
         command: "alerts",
@@ -3052,6 +3053,8 @@ var init_notify = __esm({
       \uD22C\uD45C\uCDE8\uC18C: "votecancel",
       \uCC44\uD305\uD1B5\uACC4: "chatstats",
       \uC2E0\uACE0\uBAA9\uB85D: "reports",
+      \uC2E0\uACE0\uCD08\uAE30\uD654: "reportreset",
+      \uC2E0\uACE0\uB9AC\uC14B: "reportreset",
       \uBE0C\uB9AC\uD551: "briefing",
       \uBAA8\uB2DD: "briefing",
       \uB9AC\uD3EC\uD2B8: "briefing"
@@ -15092,6 +15095,30 @@ async function readReports(blob) {
     targets: {}
   };
 }
+async function clearReports(blob, target) {
+  const rs = await readReports(blob);
+  if (!rs.targets) rs.targets = {};
+  if (target && target.trim()) {
+    const key = target.trim().replace(/^@+/, "").toLowerCase();
+    const found = Object.keys(rs.targets).find((k) => k === key);
+    if (found) {
+      delete rs.targets[found];
+    }
+    await blob.setJSON(REPORTS_KEY, rs);
+    const remainingCount = Object.keys(rs.targets).length;
+    return {
+      cleared: "target",
+      target: target.trim(),
+      remainingCount
+    };
+  }
+  rs.targets = {};
+  await blob.setJSON(REPORTS_KEY, rs);
+  return {
+    cleared: "all",
+    remainingCount: 0
+  };
+}
 var VOTE_KEY = "ytchat_vote";
 function parseVoteSpec(input) {
   const parts = input.split("|").map((s) => s.trim()).filter(Boolean);
@@ -18872,12 +18899,51 @@ function telegramCommands(blob, url) {
         };
       }
       case "reports": {
+        const parts = args.trim().split(/\s+/).filter(Boolean);
+        const sub = (parts[0] || "").toLowerCase();
+        if (sub === "reset" || sub === "clear" || sub === "\uCD08\uAE30\uD654" || sub === "\uB9AC\uC14B") {
+          const specificTarget = parts.slice(1).join(" ").trim();
+          const res = await clearReports(blob, specificTarget || void 0);
+          return {
+            level: "resolved",
+            title: res.cleared === "target" ? `\u{1F5D1}\uFE0F \uC2E0\uACE0 \uAE30\uB85D \uC0AD\uC81C: ${res.target}` : "\u{1F5D1}\uFE0F \uC2E0\uACE0 \uAE30\uB85D \uC804\uCCB4 \uCD08\uAE30\uD654",
+            body: {
+              facts: [
+                actorFact("telegram", who)
+              ],
+              lines: [
+                res.cleared === "target" ? `**${res.target}** \uB300\uC0C1\uC758 \uC2E0\uACE0 \uAE30\uB85D\uC774 \uCD08\uAE30\uD654\uB418\uC5C8\uC2B5\uB2C8\uB2E4.` : "\uC774\uBC88 \uBC29\uC1A1\uC758 \uBAA8\uB4E0 \uC2DC\uCCAD\uC790 \uC2E0\uACE0 \uAE30\uB85D\uC774 \uCD08\uAE30\uD654\uB418\uC5C8\uC2B5\uB2C8\uB2E4.",
+                `\u2022 \uB0A8\uC740 \uC2E0\uACE0 \uB300\uC0C1: ${res.remainingCount}\uAC74`
+              ],
+              hint: "\uC2E0\uACE0 \uC811\uC218 \uBAA9\uB85D\uC740 /reports"
+            }
+          };
+        }
         const rs = await readReports(blob);
         return {
           level: "log",
           title: "\uC2DC\uCCAD\uC790 \uC2E0\uACE0 \uC811\uC218",
           body: {
             lines: formatReportList(rs)
+          }
+        };
+      }
+      case "reportreset":
+      case "reportsreset": {
+        const specificTarget = args.trim();
+        const res = await clearReports(blob, specificTarget || void 0);
+        return {
+          level: "resolved",
+          title: res.cleared === "target" ? `\u{1F5D1}\uFE0F \uC2E0\uACE0 \uAE30\uB85D \uC0AD\uC81C: ${res.target}` : "\u{1F5D1}\uFE0F \uC2E0\uACE0 \uAE30\uB85D \uC804\uCCB4 \uCD08\uAE30\uD654",
+          body: {
+            facts: [
+              actorFact("telegram", who)
+            ],
+            lines: [
+              res.cleared === "target" ? `**${res.target}** \uB300\uC0C1\uC758 \uC2E0\uACE0 \uAE30\uB85D\uC774 \uCD08\uAE30\uD654\uB418\uC5C8\uC2B5\uB2C8\uB2E4.` : "\uC774\uBC88 \uBC29\uC1A1\uC758 \uBAA8\uB4E0 \uC2DC\uCCAD\uC790 \uC2E0\uACE0 \uAE30\uB85D\uC774 \uCD08\uAE30\uD654\uB418\uC5C8\uC2B5\uB2C8\uB2E4.",
+              `\u2022 \uB0A8\uC740 \uC2E0\uACE0 \uB300\uC0C1: ${res.remainingCount}\uAC74`
+            ],
+            hint: "\uC2E0\uACE0 \uC811\uC218 \uBAA9\uB85D\uC740 /reports"
           }
         };
       }
@@ -19386,6 +19452,26 @@ async function featureToggleReply(blob, feature, args, who) {
         }
       };
     }
+    if (first === "reset" || first === "clear" || first === "\uCD08\uAE30\uD654" || first === "\uB9AC\uC14B") {
+      const specificTarget = parts.slice(1).join(" ").trim();
+      const ch2 = PRIMARY_CHANNEL;
+      const res = await clearReports(blob, specificTarget || void 0);
+      return {
+        level: "resolved",
+        title: res.cleared === "target" ? `\u{1F5D1}\uFE0F \uC2E0\uACE0 \uAE30\uB85D \uC0AD\uC81C: ${res.target}` : "\u{1F5D1}\uFE0F \uC2E0\uACE0 \uAE30\uB85D \uC804\uCCB4 \uCD08\uAE30\uD654",
+        suffix: channelTag(ch2),
+        body: {
+          facts: [
+            actorFact("telegram", who)
+          ],
+          lines: [
+            res.cleared === "target" ? `**${res.target}** \uB300\uC0C1\uC758 \uC2E0\uACE0 \uAE30\uB85D\uC774 \uCD08\uAE30\uD654\uB418\uC5C8\uC2B5\uB2C8\uB2E4.` : "\uC774\uBC88 \uBC29\uC1A1\uC758 \uBAA8\uB4E0 \uC2DC\uCCAD\uC790 \uC2E0\uACE0 \uAE30\uB85D\uC774 \uCD08\uAE30\uD654\uB418\uC5C8\uC2B5\uB2C8\uB2E4.",
+            `\u2022 \uB0A8\uC740 \uC2E0\uACE0 \uB300\uC0C1: ${res.remainingCount}\uAC74`
+          ],
+          hint: "\uC2E0\uACE0 \uC811\uC218 \uBAA9\uB85D\uC740 /reports"
+        }
+      };
+    }
   }
   let action = "status";
   let chArg = "";
@@ -19417,7 +19503,7 @@ async function featureToggleReply(blob, feature, args, who) {
             blockedSummary
           ] : []
         ],
-        hint: isCall ? `\uC0C1\uD0DC\uB97C \uBCC0\uACBD\uD558\uB824\uBA74 /call on \uB610\uB294 /call off` : `\uC0C1\uD0DC \uBCC0\uACBD: /police on|off, \uC720\uC800 \uCC28\uB2E8: /black [\uB2C9\uB124\uC784] (\uBAA9\uB85D: /blacklist)`
+        hint: isCall ? `\uC0C1\uD0DC\uB97C \uBCC0\uACBD\uD558\uB824\uBA74 /call on \uB610\uB294 /call off` : `\uC0C1\uD0DC \uBCC0\uACBD: /police on|off, \uC720\uC800 \uCC28\uB2E8: /black [\uB2C9\uB124\uC784], \uAE30\uB85D \uCD08\uAE30\uD654: /police reset`
       }
     };
   }

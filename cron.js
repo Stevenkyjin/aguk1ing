@@ -1016,7 +1016,7 @@ var init_notify = __esm({
       },
       {
         command: "reports",
-        description: "\uC2DC\uCCAD\uC790 \uC2E0\uACE0 \uC811\uC218 \uBAA9\uB85D (/\uC2E0\uACE0\uBAA9\uB85D)"
+        description: "\uC2DC\uCCAD\uC790 \uC2E0\uACE0 \uC811\uC218 \uBAA9\uB85D (/reports, \uCD08\uAE30\uD654: /reports reset)"
       },
       {
         command: "alerts",
