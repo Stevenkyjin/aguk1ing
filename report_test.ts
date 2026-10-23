@@ -402,3 +402,40 @@ Deno.test("피신고자 보호 대상(화이트리스트): 보호 등록 시 신
   assertEquals(await isTargetProtected(blob, CHANNEL, "jin_ky_00"), true);
   assertEquals(await isTargetProtected(blob, CHANNEL, "@JIN_KY_00"), true);
 });
+
+Deno.test("!신고: 신고자는 동일 대상에게 1회만 적용되고, 재신고 시 거부된다", async () => {
+  const blob = memoryBlob();
+
+  // 1. 신고자A 가 @홍길동 신고 -> 성공
+  const r1 = await handleReport(blob, CHANNEL, "신고자A", "@홍길동 1차 신고");
+  assertEquals(r1, "👮 [신고 접수]");
+
+  // 쿨다운 초기화
+  delete blob.data[`report_cooldown_ch_${CHANNEL}`];
+  delete blob.data[`report_cooldown_u_${CHANNEL}_신고자A`];
+
+  // 2. 신고자A 가 동일 대상 @홍길동 재신고 -> 거부 ("🙅 이미 신고한 대상입니다.")
+  const rDuplicate = await handleReport(blob, CHANNEL, "신고자A", "@홍길동 2차 시도");
+  assertEquals(rDuplicate, "🙅 이미 신고한 대상입니다.");
+
+  // 3. 누적 인원 확인 -> 여전히 1명
+  const pData1 = await getPoliceData(blob, CHANNEL);
+  assertEquals(pData1.targets[0].count, 1);
+  assertEquals(pData1.targets[0].reporters, ["신고자A"]);
+
+  // 4. 신고자A 가 다른 대상 @이순신 신고 -> 성공
+  delete blob.data[`report_cooldown_ch_${CHANNEL}`];
+  delete blob.data[`report_cooldown_u_${CHANNEL}_신고자A`];
+  const rDifferentTarget = await handleReport(blob, CHANNEL, "신고자A", "@이순신 분란");
+  assertEquals(rDifferentTarget, "👮 [신고 접수]");
+
+  // 5. 신고자B 가 @홍길동 신고 -> 성공 (2명으로 증가)
+  delete blob.data[`report_cooldown_ch_${CHANNEL}`];
+  const rOtherReporter = await handleReport(blob, CHANNEL, "신고자B", "@홍길동 욕설");
+  assertEquals(rOtherReporter, "👮 [신고 접수]");
+
+  const pData2 = await getPoliceData(blob, CHANNEL);
+  const hong = pData2.targets.find((t) => t.target === "홍길동");
+  assertEquals(hong?.count, 2);
+  assertEquals(hong?.reporters.length, 2);
+});

@@ -15,8 +15,19 @@
 // 사용법 안내도 채널마다 USAGE_COOLDOWN_MS 동안 한 번만 보낸다.
 // 쿨다운 중 대기 안내도 WAIT_NOTICE_COOLDOWN_MS 동안 한 번만 보낸다.
 
-import { extractReportTarget, toNfc } from "./shared.ts";
-export { extractReportTarget };
+import {
+  cleanReporterDisplayName,
+  deduplicateReporters,
+  extractReportTarget,
+  normalizeReporterName,
+  toNfc,
+} from "./shared.ts";
+export {
+  cleanReporterDisplayName,
+  deduplicateReporters,
+  extractReportTarget,
+  normalizeReporterName,
+};
 import { type BlobStore, getJSONOr, withBlobGuard } from "./core.ts";
 import { channelTag, notifyTelegram } from "./notify.ts";
 import { readReports, reportIgnore, REPORTS_KEY } from "./ytchat.ts";
@@ -36,16 +47,6 @@ export type ReportLogItem = {
   reason: string;
   count: number;
 };
-
-export function cleanReporterDisplayName(name: string): string {
-  return toNfc(String(name || ""))
-    .trim()
-    .replace(/^@+/, "");
-}
-
-export function normalizeReporterName(name: string): string {
-  return cleanReporterDisplayName(name).toLowerCase();
-}
 
 export function getEnvProtectedTargets(): string[] {
   const raw = ((typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_IGNORE") : "") || "").trim();
@@ -215,11 +216,14 @@ export async function getPoliceData(
   );
   const envProtected = getEnvProtectedTargets();
   const rs = await readReports(blob);
-  const targets = Object.values(rs.targets || {}).map((t) => ({
-    target: t.target,
-    reporters: Object.values(t.reporters || {}),
-    count: Object.keys(t.reporters || {}).length,
-  })).sort((a, b) => b.count - a.count);
+  const targets = Object.values(rs.targets || {}).map((t) => {
+    const dedup = deduplicateReporters(t.reporters || {});
+    return {
+      target: t.target,
+      reporters: Object.values(dedup.reporters),
+      count: Object.keys(dedup.reporters).length,
+    };
+  }).sort((a, b) => b.count - a.count);
   const logs = await getReportLogs(blob, channel);
 
   return {
@@ -436,7 +440,7 @@ export async function handleReport(
     `lock_report_${channel}`,
     async (): Promise<
       | { send: true; target: string; reason: string; reporters: string[]; count: number }
-      | { send: false; reason: "caller" | "channel"; since: number }
+      | { send: false; reason: "caller" | "channel" | "already"; since?: number; target?: string }
     > => {
       const now = Date.now();
       // 채널 쿨다운
@@ -455,12 +459,6 @@ export async function handleReport(
         }
       }
 
-      const isoNow = new Date(now).toISOString();
-      await blob.setJSON(channelCooldownKey, { at: isoNow, by: callerKey });
-      if (callerKey !== "anonymous") {
-        await blob.setJSON(callerCooldownKey, { at: isoNow });
-      }
-
       // 대상별 누적 신고 집계 기록 (/reports 와 동일한 ytchat_reports 단일 저장소 연동)
       const { target, reason } = extractReportTarget(content);
       const targetKey = target.toLowerCase();
@@ -471,16 +469,33 @@ export async function handleReport(
       const t = existing ?? { target, reporters: {}, alerted: 0 };
       t.target = target; // 최신 표기명 유지
 
-      const cKey = callerKey !== "anonymous" ? callerKey.replace(/^@+/, "").toLowerCase() : `anon_${now}`;
+      const cNorm = callerKey !== "anonymous" ? normalizeReporterName(callerKey) : "";
+      if (cNorm && cNorm !== "anonymous") {
+        const alreadyReported = Object.keys(t.reporters).some((rid) => normalizeReporterName(rid) === cNorm) ||
+          Object.values(t.reporters).some((rname) => normalizeReporterName(rname) === cNorm);
+        if (alreadyReported) {
+          return { send: false, reason: "already", target };
+        }
+      }
+
+      const isoNow = new Date(now).toISOString();
+      await blob.setJSON(channelCooldownKey, { at: isoNow, by: callerKey });
+      if (callerKey !== "anonymous") {
+        await blob.setJSON(callerCooldownKey, { at: isoNow });
+      }
+
+      const cKey = cNorm && cNorm !== "anonymous" ? cNorm : `anon_${now}`;
       const cName = caller ? toNfc(caller).trim() : "시청자";
-      if (cKey !== "anonymous") {
+      if (cNorm && cNorm !== "anonymous") {
         for (const [rid, rname] of Object.entries(t.reporters)) {
-          if (rid === cKey || String(rname).trim().replace(/^@+/, "").toLowerCase() === cKey) {
+          if (normalizeReporterName(rid) === cNorm || normalizeReporterName(rname) === cNorm) {
             delete t.reporters[rid];
           }
         }
       }
       t.reporters[cKey] = cName;
+      const dedup = deduplicateReporters(t.reporters);
+      t.reporters = dedup.reporters;
       t.alerted = Object.keys(t.reporters).length;
       rs.targets[targetKey] = t;
 
@@ -518,13 +533,16 @@ export async function handleReport(
   );
 
   if (!decision.send) {
+    if (decision.reason === "already") {
+      return "🙅 이미 신고한 대상입니다.";
+    }
     const waitKey = `report_wait_${channel}_${callerKey}`;
     if (!(await passCooldown(blob, waitKey, WAIT_NOTICE_COOLDOWN_MS))) {
       return "";
     }
     const remainSec = decision.reason === "caller"
-      ? Math.ceil((CALLER_COOLDOWN_MS - decision.since) / 1000)
-      : Math.ceil((CHANNEL_COOLDOWN_MS - decision.since) / 1000);
+      ? Math.ceil((CALLER_COOLDOWN_MS - (decision.since ?? 0)) / 1000)
+      : Math.ceil((CHANNEL_COOLDOWN_MS - (decision.since ?? 0)) / 1000);
     return `🙅 신고는 잠시 후에 다시 접수할 수 있어요. (${remainSec}초 대기)`;
   }
 

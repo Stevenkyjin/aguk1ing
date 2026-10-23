@@ -128,3 +128,62 @@ export function extractReportTarget(content: string): { target: string; reason: 
   const reason = (match[2] ?? "").trim();
   return { target: target || "신고대상", reason, hasAt: true };
 }
+
+export function cleanReporterDisplayName(name: string): string {
+  return toNfc(String(name || ""))
+    .trim()
+    .replace(/^[@＠]+/, "");
+}
+
+export function normalizeReporterName(name: string): string {
+  return cleanReporterDisplayName(name).toLowerCase();
+}
+
+/**
+ * 대상별 신고자 목록(reporters)에서 동일인 중복을 제거한다.
+ * 동일 사용자(대소문자/골뱅이 유무 무관)는 1회만 인정하며, @가 붙은 표기명을 우선 유지한다.
+ */
+export function deduplicateReporters(
+  reporters: Record<string, string> | undefined | null,
+): { reporters: Record<string, string>; changed: boolean } {
+  if (!reporters || typeof reporters !== "object") {
+    return { reporters: {}, changed: false };
+  }
+  const byIdentity = new Map<string, { key: string; val: string }>();
+  let hasDuplicate = false;
+
+  for (const [key, rawVal] of Object.entries(reporters)) {
+    const val = String(rawVal ?? "").trim();
+    if (!val && !key) {
+      hasDuplicate = true;
+      continue;
+    }
+    const normVal = normalizeReporterName(val);
+    const normKey = normalizeReporterName(key);
+    const identity = normVal || normKey;
+    if (!identity) {
+      hasDuplicate = true;
+      continue;
+    }
+    if (byIdentity.has(identity)) {
+      hasDuplicate = true;
+      const prev = byIdentity.get(identity)!;
+      const prevVal = prev.val;
+      const newVal = val || key;
+      // @가 붙은 표기명이 있다면 우선 보존
+      if (!prevVal.startsWith("@") && newVal.startsWith("@")) {
+        byIdentity.set(identity, { key: prev.key, val: newVal });
+      }
+    } else {
+      byIdentity.set(identity, { key, val: val || key });
+    }
+  }
+
+  const cleaned: Record<string, string> = {};
+  for (const { key, val } of byIdentity.values()) {
+    cleaned[key] = val;
+  }
+
+  const changed = hasDuplicate || Object.keys(cleaned).length !== Object.keys(reporters).length;
+  return { reporters: cleaned, changed };
+}

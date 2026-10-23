@@ -12,7 +12,7 @@
 // 쓰기(명령 답장·모더레이션)는 이 파일에 없다. (#5·#6 에서 확장) 지금은 전부 읽기 전용이다.
 
 import { type BlobStore, getJSONOr } from "./core.ts";
-import { extractReportTarget } from "./shared.ts";
+import { deduplicateReporters, extractReportTarget, normalizeReporterName } from "./shared.ts";
 
 export const YT_CHAT_STATE_KEY = "ytchat_state";
 export const BUCKET_MS = 30_000; // 30초 버킷
@@ -280,37 +280,52 @@ export function tallyReports(state: ReportsState, messages: ChatMessage[], min: 
   // 신고자별로 이미 신고한 서로 다른 대상 수 (상한 판정용)
   const perUser: Record<string, number> = Object.create(null);
   for (const t of Object.values(state.targets)) {
-    for (const rid of Object.keys(t.reporters)) perUser[rid] = (perUser[rid] || 0) + 1;
+    for (const [rid, rname] of Object.entries(t.reporters)) {
+      const norm = normalizeReporterName(rname || rid);
+      if (norm) perUser[norm] = (perUser[norm] || 0) + 1;
+      perUser[rid] = (perUser[rid] || 0) + 1;
+    }
   }
   for (const m of messages) {
     const target = parseReport(m.text);
     if (!target || !m.authorId) continue;
-    const authorNorm = String(m.author || "").trim().replace(/^@+/, "").toLowerCase();
+    const authorNorm = normalizeReporterName(m.author || "");
     if (authorNorm && blocked.includes(authorNorm)) continue; // 차단된 신고자 무시
     const key = target.toLowerCase();
     if (ignore.includes(key)) continue; // ② 보호 대상은 무시
-    if (key === String(m.author || "").trim().toLowerCase()) continue; // 자기 자신 신고 무시
+    if (key === authorNorm || key === String(m.author || "").trim().toLowerCase()) continue; // 자기 자신 신고 무시
     const existing = state.targets[key];
     const already = !!existing && (
       Object.hasOwn(existing.reporters, m.authorId) ||
       (authorNorm ? Object.hasOwn(existing.reporters, authorNorm) : false) ||
-      (authorNorm ? Object.values(existing.reporters).some((name) => String(name).trim().replace(/^@+/, "").toLowerCase() === authorNorm) : false)
+      (authorNorm ? Object.values(existing.reporters).some((name) => normalizeReporterName(name) === authorNorm) : false)
     );
-    if (!already) {
-      // ③ 이 신고자가 새 대상을 신고하려는데 이미 상한을 채웠으면 무시
-      if ((perUser[m.authorId] || 0) >= cap) continue;
-      perUser[m.authorId] = (perUser[m.authorId] || 0) + 1;
+    if (already) {
+      // 신고자는 해당 대상에게 1회만 적용 (중복 집계 무시)
+      continue;
     }
+    // ③ 이 신고자가 새 대상을 신고하려는데 이미 상한을 채웠으면 무시
+    const userReportCount = Math.max(
+      perUser[m.authorId] || 0,
+      authorNorm ? (perUser[authorNorm] || 0) : 0,
+    );
+    if (userReportCount >= cap) continue;
+    perUser[m.authorId] = userReportCount + 1;
+    if (authorNorm) perUser[authorNorm] = userReportCount + 1;
+
     const t = existing ?? { target, reporters: {}, alerted: 0 };
     if (authorNorm) {
       for (const [rid, rname] of Object.entries(t.reporters)) {
-        if (rid === authorNorm || String(rname).trim().replace(/^@+/, "").toLowerCase() === authorNorm) {
+        if (rid === authorNorm || normalizeReporterName(rname) === authorNorm) {
           delete t.reporters[rid];
         }
       }
     }
-    t.reporters[m.authorId] = m.author || m.authorId.slice(0, 8);
+    const reporterKey = authorNorm || m.authorId;
+    t.reporters[reporterKey] = m.author || m.authorId.slice(0, 8);
     t.target = target;
+    const dedup = deduplicateReporters(t.reporters);
+    t.reporters = dedup.reporters;
     state.targets[key] = t;
   }
   // 대상이 너무 많아지지 않게 (오래된 소량 신고부터 정리)
@@ -395,9 +410,11 @@ export async function readReports(blob: Pick<BlobStore, "getJSON" | "setJSON">):
           };
         } else {
           Object.assign(rs.targets[cleanKey].reporters, entry.reporters);
-          rs.targets[cleanKey].alerted = Math.max(
-            rs.targets[cleanKey].alerted || 0,
-            entry.alerted || 0,
+          const dedup = deduplicateReporters(rs.targets[cleanKey].reporters);
+          rs.targets[cleanKey].reporters = dedup.reporters;
+          rs.targets[cleanKey].alerted = Math.min(
+            Math.max(rs.targets[cleanKey].alerted || 0, entry.alerted || 0),
+            Object.keys(rs.targets[cleanKey].reporters).length,
           );
           if (entry.timedOut) rs.targets[cleanKey].timedOut = true;
           if (entry.timeoutStep) {
@@ -416,11 +433,25 @@ export async function readReports(blob: Pick<BlobStore, "getJSON" | "setJSON">):
   // 2. 보호 대상 정리
   if (ignore.length > 0) {
     for (const k of Object.keys(rs.targets)) {
-      const norm = (rs.targets[k]?.target || k).trim().replace(/^@+/, "").toLowerCase();
+      const norm = (rs.targets[k]?.target || k).trim().replace(/^[@＠]+/, "").toLowerCase();
       if (ignore.includes(k) || ignore.includes(norm)) {
         delete rs.targets[k];
         changed = true;
       }
+    }
+  }
+
+  // 3. 신고자 중복 정리 (대상별 동일 신고자는 1회만 인정)
+  for (const t of Object.values(rs.targets)) {
+    if (!t.reporters) {
+      t.reporters = {};
+      continue;
+    }
+    const dedup = deduplicateReporters(t.reporters);
+    if (dedup.changed) {
+      t.reporters = dedup.reporters;
+      t.alerted = Math.min(t.alerted || 0, Object.keys(t.reporters).length);
+      changed = true;
     }
   }
   if (changed && "setJSON" in blob) {

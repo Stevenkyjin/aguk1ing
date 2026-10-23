@@ -310,3 +310,67 @@ Deno.test("readReports: 새로운 방송(videoId 변경) 감지 시 이전 방�
   assertEquals(rs.videoId, "vid_new");
   assertEquals(Object.keys(rs.targets).length, 0);
 });
+
+Deno.test("readReports: 대상별 중복 신고자를 자동 정제하여 1인 1회로 집계한다", async () => {
+  const store = new Map<string, unknown>();
+  const blob = {
+    getJSON: (k: string) => Promise.resolve(store.has(k) ? JSON.parse(JSON.stringify(store.get(k))) : undefined),
+    setJSON: (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); return Promise.resolve(); },
+    delete: (k: string) => { store.delete(k); return Promise.resolve(); },
+  };
+
+  // 동일 신고자가 키 불일치(Nightbot 닉네임 vs 유튜브 채널 ID 등)로 중복 등록된 상황 재현
+  store.set(REPORTS_KEY, {
+    targets: {
+      "수맘_개굴": {
+        target: "수맘_개굴",
+        reporters: {
+          "UC_01": "@JiN_KY_00",
+          "jin_ky_00": "@JiN_KY_00",
+          "UC_02": "@석이-s1n",
+          "석이-s1n": "석이-s1n",
+          "UC_03": "@시방_병신탐지기",
+          "시방_병신탐지기": "@시방_병신탐지기",
+          "u4": "@sasa-p8f1e",
+        },
+        alerted: 7,
+      },
+    },
+  });
+
+  const cleaned = await readReports(blob as never);
+  // 중복 3명이 정리되어 고유 인원 4명만 남아야 함
+  const repList = Object.values(cleaned.targets["수맘_개굴"].reporters);
+  assertEquals(repList.length, 4);
+  assertEquals(Object.keys(cleaned.targets["수맘_개굴"].reporters).length, 4);
+  assertEquals(cleaned.targets["수맘_개굴"].alerted, 4);
+  // @ 표기명이 우선 보존되었는지 검증
+  assert(repList.includes("@JiN_KY_00"));
+  assert(repList.includes("@석이-s1n"));
+  assert(repList.includes("@시방_병신탐지기"));
+  assert(repList.includes("@sasa-p8f1e"));
+});
+
+Deno.test("tallyReports: 나이트봇으로 이미 신고한 사용자가 유튜브 채팅 크론에서 다시 집계되지 않는다", () => {
+  const state = {
+    targets: {
+      "수맘_개굴": {
+        target: "수맘_개굴",
+        reporters: {
+          "석이-s1n": "@석이-s1n",
+        },
+        alerted: 1,
+      },
+    },
+  };
+
+  // 동일 사용자가 유튜브 채팅으로 재신고 (authorId 는 채널 ID, author 는 @석이-s1n)
+  const alerts = tallyReports(state as never, [
+    { publishedAt: "", text: "!신고 @수맘_개굴 분란", authorId: "UC_9999", author: "@석이-s1n" },
+  ], 1);
+
+  // 이미 1회 인정되었으므로 중복 집계되지 않고 알림도 발생하지 않음
+  assertEquals(alerts.length, 0);
+  assertEquals(Object.keys(state.targets["수맘_개굴"].reporters).length, 1);
+  assertEquals(Object.values(state.targets["수맘_개굴"].reporters), ["@석이-s1n"]);
+});
