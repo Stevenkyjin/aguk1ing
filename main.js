@@ -54,6 +54,20 @@ function originOf(raw, fallback) {
     return fallback;
   }
 }
+function extractReportTarget(content) {
+  const trimmed = toNfc(String(content || "")).replace(/\s+/g, " ").trim();
+  const match = trimmed.match(/^@?([^\s,]+)(?:\s+(.*))?$/);
+  if (!match) return {
+    target: "\uC2E0\uACE0\uB300\uC0C1",
+    reason: trimmed
+  };
+  const target = match[1].replace(/^@+/, "").trim();
+  const reason = (match[2] ?? "").trim();
+  return {
+    target: target || "\uC2E0\uACE0\uB300\uC0C1",
+    reason
+  };
+}
 var EMOJI_MAP, PRIMARY_CHANNEL, STACK_ORIGIN, EXCEL_ORIGIN, RESERVED_NAMES, MAX_CHANNEL_LENGTH, MAX_ITEM_LENGTH;
 var init_shared = __esm({
   "shared.ts"() {
@@ -8769,7 +8783,7 @@ function renderPoliceBlacklist() {
     return;
   }
   container.innerHTML = policeBlockedData.map(u => {
-    const isEnv = policeEnvBlockedData.includes(u.toLowerCase());
+    const isEnv = policeEnvBlockedData.some(x => String(x).toLowerCase() === String(u).toLowerCase());
     if (isEnv) {
       return '<span class="police-chip env">\u{1F6E1}\uFE0F ' + escapePoliceHtml(u) + ' <small style="font-size:11px;opacity:0.8;">(\uAE30\uBCF8)</small></span>';
     }
@@ -8794,7 +8808,7 @@ function renderPoliceProtected() {
     return;
   }
   container.innerHTML = policeProtectedData.map(u => {
-    const isEnv = policeEnvProtectedData.includes(u.toLowerCase());
+    const isEnv = policeEnvProtectedData.some(x => String(x).toLowerCase() === String(u).toLowerCase());
     if (isEnv) {
       return '<span class="police-chip env">\u{1F6E1}\uFE0F ' + escapePoliceHtml(u) + ' <small style="font-size:11px;opacity:0.8;">(\uAE30\uBCF8)</small></span>';
     }
@@ -15210,6 +15224,7 @@ init_usage();
 
 // ytchat.ts
 init_core();
+init_shared();
 var YT_CHAT_STATE_KEY = "ytchat_state";
 var BUCKET_MS = 3e4;
 var MIN_MSGS = 8;
@@ -15359,7 +15374,7 @@ function reportBlockedList() {
 }
 function reportIgnore() {
   const raw = (typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_IGNORE") : "") ?? "";
-  return raw.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+  return raw.split(",").map((s) => s.trim().replace(/^@+/, "").toLowerCase()).filter(Boolean);
 }
 function reportMaxPerUser() {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_MAX_PER_USER") : "") || "");
@@ -15379,8 +15394,8 @@ function timeoutSeconds() {
 function parseReport(text) {
   const m = (text || "").trim().match(/^!(?:신고|report)\s+(.+)/i);
   if (!m) return null;
-  const target = m[1].trim().replace(/\s+/g, " ").slice(0, 60);
-  if (target.length < 2) return null;
+  const { target } = extractReportTarget(m[1]);
+  if (!target || target === "\uC2E0\uACE0\uB300\uC0C1" || target.length < 2) return null;
   if (/^!/.test(target)) return null;
   if (/https?:\/\/|www\.|[\w-]+\.(?:com|net|kr|gg|io|xyz|link|tv|me)\b/i.test(target)) return null;
   return target;
@@ -15472,8 +15487,39 @@ async function readReports(blob) {
   };
   if (!rs.targets) rs.targets = {};
   const ignore = reportIgnore();
+  let changed = false;
+  for (const k of Object.keys(rs.targets)) {
+    const entry = rs.targets[k];
+    if (!entry) {
+      delete rs.targets[k];
+      changed = true;
+      continue;
+    }
+    const rawTarget = entry.target || k;
+    const { target: cleanTarget, reason } = extractReportTarget(rawTarget);
+    const cleanKey = (cleanTarget || "").trim().toLowerCase();
+    if ((reason || k !== cleanKey) && cleanTarget && cleanTarget !== "\uC2E0\uACE0\uB300\uC0C1") {
+      if (cleanKey !== k) {
+        if (!rs.targets[cleanKey]) {
+          rs.targets[cleanKey] = {
+            target: cleanTarget,
+            reporters: {
+              ...entry.reporters
+            },
+            alerted: entry.alerted || 0,
+            timedOut: entry.timedOut
+          };
+        } else {
+          Object.assign(rs.targets[cleanKey].reporters, entry.reporters);
+          rs.targets[cleanKey].alerted = Math.max(rs.targets[cleanKey].alerted || 0, entry.alerted || 0);
+          if (entry.timedOut) rs.targets[cleanKey].timedOut = true;
+        }
+        delete rs.targets[k];
+        changed = true;
+      }
+    }
+  }
   if (ignore.length > 0) {
-    let changed = false;
     for (const k of Object.keys(rs.targets)) {
       const norm = (rs.targets[k]?.target || k).trim().replace(/^@+/, "").toLowerCase();
       if (ignore.includes(k) || ignore.includes(norm)) {
@@ -15481,9 +15527,9 @@ async function readReports(blob) {
         changed = true;
       }
     }
-    if (changed && "setJSON" in blob) {
-      await blob.setJSON(REPORTS_KEY, rs);
-    }
+  }
+  if (changed && "setJSON" in blob) {
+    await blob.setJSON(REPORTS_KEY, rs);
   }
   return rs;
 }
@@ -17695,8 +17741,13 @@ function cleanReporterDisplayName(name) {
 function normalizeReporterName(name) {
   return cleanReporterDisplayName(name).toLowerCase();
 }
+function getEnvProtectedTargets() {
+  const raw = ((typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_IGNORE") : "") || "").trim();
+  if (!raw) return [];
+  return raw.split(",").map(cleanReporterDisplayName).filter(Boolean);
+}
 async function getProtectedTargets(blob, channel) {
-  const envProtected = reportIgnore();
+  const envProtected = getEnvProtectedTargets();
   const dbProtected = await getJSONOr(blob, `${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`, []);
   const map = /* @__PURE__ */ new Map();
   for (const u of envProtected) {
@@ -17727,7 +17778,13 @@ async function protectTarget(blob, channel, target) {
   const current = await getJSONOr(blob, `${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`, []);
   const currentList = Array.isArray(current) ? current.filter(Boolean) : [];
   let added = false;
-  if (!currentList.some((u) => u.toLowerCase() === norm)) {
+  const idx = currentList.findIndex((u) => u.toLowerCase() === norm);
+  if (idx >= 0) {
+    if (currentList[idx] !== clean2) {
+      currentList[idx] = clean2;
+      await blob.setJSON(`${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`, currentList);
+    }
+  } else {
     currentList.push(clean2);
     await blob.setJSON(`${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`, currentList);
     added = true;
@@ -17786,7 +17843,7 @@ async function getPoliceData(blob, channel) {
   const dbBlocked = await getJSONOr(blob, `${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`, []);
   const protectedTargets = await getProtectedTargets(blob, channel);
   const dbProtected = await getJSONOr(blob, `${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`, []);
-  const envProtected = reportIgnore();
+  const envProtected = getEnvProtectedTargets();
   const rs = await readReports(blob);
   const targets = Object.values(rs.targets || {}).map((t) => ({
     target: t.target,
@@ -17805,20 +17862,6 @@ async function getPoliceData(blob, channel) {
     envProtected,
     targets,
     logs
-  };
-}
-function extractReportTarget(content) {
-  const trimmed = toNfc(String(content || "")).replace(/\s+/g, " ").trim();
-  const match = trimmed.match(/^@?([^\s,]+)(?:\s+(.*))?$/);
-  if (!match) return {
-    target: "\uC2E0\uACE0\uB300\uC0C1",
-    reason: trimmed
-  };
-  const target = match[1].replace(/^@+/, "").trim();
-  const reason = (match[2] ?? "").trim();
-  return {
-    target: target || "\uC2E0\uACE0\uB300\uC0C1",
-    reason
   };
 }
 function getEnvBlockedReporters() {
@@ -17858,7 +17901,13 @@ async function blockReporter(blob, channel, caller) {
   const current = await getJSONOr(blob, `${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`, []);
   const currentList = Array.isArray(current) ? current.filter(Boolean) : [];
   let added = false;
-  if (!currentList.some((u) => u.toLowerCase() === norm)) {
+  const idx = currentList.findIndex((u) => u.toLowerCase() === norm);
+  if (idx >= 0) {
+    if (currentList[idx] !== clean2) {
+      currentList[idx] = clean2;
+      await blob.setJSON(`${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`, currentList);
+    }
+  } else {
     currentList.push(clean2);
     await blob.setJSON(`${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`, currentList);
     added = true;
@@ -17985,7 +18034,7 @@ async function handleReport(blob, channel, caller, rawContent) {
     const cName = caller ? toNfc(caller).trim() : "\uC2DC\uCCAD\uC790";
     if (cKey !== "anonymous") {
       for (const [rid, rname] of Object.entries(t.reporters)) {
-        if (rid !== cKey && String(rname).trim().replace(/^@+/, "").toLowerCase() === cKey) {
+        if (rid === cKey || String(rname).trim().replace(/^@+/, "").toLowerCase() === cKey) {
           delete t.reporters[rid];
         }
       }
