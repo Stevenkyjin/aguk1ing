@@ -328,6 +328,30 @@ export async function readReports(blob: Pick<BlobStore, "getJSON">): Promise<Rep
   return (await getJSONOr<ReportsState | null>(blob, REPORTS_KEY, null)) ?? { targets: {} };
 }
 
+// 시청자 신고 누적 기록 초기화 (대상 지정 시 해당 대상만, 생략 시 방송 전체 초기화)
+export async function clearReports(
+  blob: BlobStore,
+  target?: string,
+): Promise<{ cleared: "all" | "target"; target?: string; remainingCount: number }> {
+  const rs = await readReports(blob);
+  if (!rs.targets) rs.targets = {};
+
+  if (target && target.trim()) {
+    const key = target.trim().replace(/^@+/, "").toLowerCase();
+    const found = Object.keys(rs.targets).find((k) => k === key);
+    if (found) {
+      delete rs.targets[found];
+    }
+    await blob.setJSON(REPORTS_KEY, rs);
+    const remainingCount = Object.keys(rs.targets).length;
+    return { cleared: "target", target: target.trim(), remainingCount };
+  }
+
+  rs.targets = {};
+  await blob.setJSON(REPORTS_KEY, rs);
+  return { cleared: "all", remainingCount: 0 };
+}
+
 // ── #7 투표 (읽기 전용: 채팅으로 투표, 결과는 텔레그램) ──────────
 export const VOTE_KEY = "ytchat_vote";
 export type VoteState = {

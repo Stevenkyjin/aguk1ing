@@ -62,6 +62,7 @@ import {
 import { COPYRIGHT_OWNER } from "./integrity.ts";
 import { checkDailyMorningBriefing, runFullDiagnostics } from "./ops.ts";
 import {
+  clearReports,
   formatCmdStats,
   formatHighlightTimeline,
   formatReportList,
@@ -301,11 +302,54 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
         };
       }
       case "reports": {
+        const parts = args.trim().split(/\s+/).filter(Boolean);
+        const sub = (parts[0] || "").toLowerCase();
+        if (sub === "reset" || sub === "clear" || sub === "초기화" || sub === "리셋") {
+          const specificTarget = parts.slice(1).join(" ").trim();
+          const res = await clearReports(blob, specificTarget || undefined);
+          return {
+            level: "resolved",
+            title: res.cleared === "target"
+              ? `🗑️ 신고 기록 삭제: ${res.target}`
+              : "🗑️ 신고 기록 전체 초기화",
+            body: {
+              facts: [actorFact("telegram", who)],
+              lines: [
+                res.cleared === "target"
+                  ? `**${res.target}** 대상의 신고 기록이 초기화되었습니다.`
+                  : "이번 방송의 모든 시청자 신고 기록이 초기화되었습니다.",
+                `• 남은 신고 대상: ${res.remainingCount}건`,
+              ],
+              hint: "신고 접수 목록은 /reports",
+            },
+          };
+        }
         const rs = await readReports(blob);
         return {
           level: "log",
           title: "시청자 신고 접수",
           body: { lines: formatReportList(rs) },
+        };
+      }
+      case "reportreset":
+      case "reportsreset": {
+        const specificTarget = args.trim();
+        const res = await clearReports(blob, specificTarget || undefined);
+        return {
+          level: "resolved",
+          title: res.cleared === "target"
+            ? `🗑️ 신고 기록 삭제: ${res.target}`
+            : "🗑️ 신고 기록 전체 초기화",
+          body: {
+            facts: [actorFact("telegram", who)],
+            lines: [
+              res.cleared === "target"
+                ? `**${res.target}** 대상의 신고 기록이 초기화되었습니다.`
+                : "이번 방송의 모든 시청자 신고 기록이 초기화되었습니다.",
+              `• 남은 신고 대상: ${res.remainingCount}건`,
+            ],
+            hint: "신고 접수 목록은 /reports",
+          },
         };
       }
       case "briefing":
@@ -898,6 +942,29 @@ async function featureToggleReply(
         },
       };
     }
+
+    if (first === "reset" || first === "clear" || first === "초기화" || first === "리셋") {
+      const specificTarget = parts.slice(1).join(" ").trim();
+      const ch = PRIMARY_CHANNEL;
+      const res = await clearReports(blob, specificTarget || undefined);
+      return {
+        level: "resolved",
+        title: res.cleared === "target"
+          ? `🗑️ 신고 기록 삭제: ${res.target}`
+          : "🗑️ 신고 기록 전체 초기화",
+        suffix: channelTag(ch),
+        body: {
+          facts: [actorFact("telegram", who)],
+          lines: [
+            res.cleared === "target"
+              ? `**${res.target}** 대상의 신고 기록이 초기화되었습니다.`
+              : "이번 방송의 모든 시청자 신고 기록이 초기화되었습니다.",
+            `• 남은 신고 대상: ${res.remainingCount}건`,
+          ],
+          hint: "신고 접수 목록은 /reports",
+        },
+      };
+    }
   }
 
   let action: "on" | "off" | "status" = "status";
@@ -939,7 +1006,7 @@ async function featureToggleReply(
         ],
         hint: isCall
           ? `상태를 변경하려면 /call on 또는 /call off`
-          : `상태 변경: /police on|off, 유저 차단: /black [닉네임] (목록: /blacklist)`,
+          : `상태 변경: /police on|off, 유저 차단: /black [닉네임], 기록 초기화: /police reset`,
       },
     };
   }

@@ -81,6 +81,19 @@ Deno.test("!신고: 동일 대상 중복 신고 시 누적 신고자 및 횟수�
   const hook = telegramCommands(blob, new URL("https://example.com"));
   const resReports = await hook("reports", "", "관리자");
   assertMatch(String(resReports?.body?.lines?.[1] || ""), /홍길동 — 2명/);
+
+  // 대상 지정 삭제: /reports reset 홍길동
+  const resResetTarget = await hook("reports", "reset 홍길동", "관리자");
+  assertMatch(resResetTarget?.title || "", /신고 기록 삭제/);
+  const resReportsAfterTargetReset = await hook("reports", "", "관리자");
+  assertMatch(String(resReportsAfterTargetReset?.body?.lines?.[0] || ""), /접수된 시청자 신고가 없어요/);
+
+  // 다시 등록 후 전체 초기화: /police reset
+  await handleReport(blob, CHANNEL, "신고자3", "이순신 분란");
+  const resResetAll = await hook("police", "reset", "관리자");
+  assertMatch(resResetAll?.title || "", /신고 기록 전체 초기화/);
+  const resReportsAfterAllReset = await hook("reports", "", "관리자");
+  assertMatch(String(resReportsAfterAllReset?.body?.lines?.[0] || ""), /접수된 시청자 신고가 없어요/);
 });
 
 Deno.test("!신고: 내용이 없으면 사용법을 안내한다", async () => {
