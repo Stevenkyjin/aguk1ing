@@ -8885,25 +8885,25 @@ function renderPoliceLogs() {
   }
 
   let html = '<table class="police-table"><thead><tr>' +
-    '<th>\uC2DC\uAC01(KST)</th>' +
-    '<th>\uC2E0\uACE0\uC790</th>' +
-    '<th>\uC2E0\uACE0\uB300\uC0C1</th>' +
+    '<th style="width:85px;">\uC2DC\uAC01(KST)</th>' +
+    '<th style="width:120px;">\uC2E0\uACE0\uC790</th>' +
+    '<th style="width:140px;">\uC2E0\uACE0\uB300\uC0C1</th>' +
     '<th>\uC2E0\uACE0\uC0AC\uC720</th>' +
-    '<th>\uB204\uC801</th>' +
-    '<th>\uC870\uCE58</th>' +
+    '<th style="width:60px;text-align:center;">\uB204\uC801</th>' +
+    '<th style="width:165px;">\uC870\uCE58</th>' +
     '</tr></thead><tbody>';
 
   html += filtered.map(it => {
     return '<tr>' +
       '<td style="white-space:nowrap;color:var(--c-text-3);font-size:12px;">' + escapePoliceHtml(it.atKst || "") + '</td>' +
-      '<td><b>' + escapePoliceHtml(it.caller || "\uC2DC\uCCAD\uC790") + '</b></td>' +
-      '<td><span class="badge" style="color:var(--c-danger);border-color:var(--c-danger);margin:0;">' + escapePoliceHtml(it.target || "") + '</span></td>' +
-      '<td style="max-width:220px;word-break:break-all;">' + escapePoliceHtml(it.reason || "") + '</td>' +
-      '<td><b class="num">' + (it.count || 1) + '\uD68C</b></td>' +
-      '<td><div class="police-act-btns">' +
+      '<td style="white-space:nowrap;"><b>' + escapePoliceHtml(it.caller || "\uC2DC\uCCAD\uC790") + '</b></td>' +
+      '<td style="white-space:nowrap;"><span class="police-target-badge">' + escapePoliceHtml(it.target || "") + '</span></td>' +
+      '<td style="white-space:nowrap;max-width:380px;overflow:hidden;text-overflow:ellipsis;" title="' + escapePoliceHtml(it.reason || "") + '">' + escapePoliceHtml(it.reason || "") + '</td>' +
+      '<td style="white-space:nowrap;text-align:center;"><b class="num">' + (it.count || 1) + '\uD68C</b></td>' +
+      '<td style="white-space:nowrap;"><div class="police-act-btns">' +
         '<button class="btn btn-sm btn-quiet" type="button" data-act-block="' + escapePoliceHtml(it.caller || "") + '" title="\uC2E0\uACE0\uC790 \uCC28\uB2E8">\uCC28\uB2E8</button>' +
         '<button class="btn btn-sm btn-quiet" type="button" data-act-del-target="' + escapePoliceHtml(it.target || "") + '" title="\uB300\uC0C1 \uAE30\uB85D \uCD08\uAE30\uD654">\uB300\uC0C1\uCD08\uAE30\uD654</button>' +
-        '<button class="btn btn-sm btn-quiet" type="button" data-act-del-log="' + escapePoliceHtml(it.id || "") + '" title="\uB85C\uADF8 \uD56D\uBAA9 \uC0AD\uC81C">\uC0AD\uC81C</button>' +
+        '<button class="btn btn-sm btn-quiet btn-del-log" type="button" data-act-del-log="' + escapePoliceHtml(it.id || "") + '" title="\uB85C\uADF8 \uD56D\uBAA9 \uC0AD\uC81C">\uC0AD\uC81C</button>' +
       '</div></td>' +
       '</tr>';
   }).join("");
@@ -9992,11 +9992,15 @@ textarea.field.mono { font-size:13px; line-height:1.5; }
 .police-chip.env { border-color:var(--c-warn); color:var(--c-warn); }
 .police-chip button { display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; border:0; background:none; color:var(--c-text-3); cursor:pointer; padding:0; border-radius:50%; font-size:14px; line-height:1; }
 .police-chip button:hover { background:var(--c-danger); color:#fff; }
-.police-table { width:100%; border-collapse:collapse; font-size:13px; text-align:left; min-width:480px; }
-.police-table th { padding:8px 10px; border-bottom:1px solid var(--c-line); color:var(--c-text-3); font-size:12px; font-weight:700; white-space:nowrap; }
-.police-table td { padding:10px; border-bottom:1px solid var(--c-line); vertical-align:middle; }
+.police-target-badge { display:inline-flex; align-items:center; min-height:22px; padding:2px 8px; border-radius:999px; border:1px solid var(--c-danger); color:var(--c-danger); background:rgba(239,68,68,0.08); font-size:12px; font-weight:700; white-space:nowrap; }
+.police-table { width:100%; border-collapse:collapse; font-size:13px; text-align:left; min-width:760px; }
+.police-table th { padding:10px 12px; border-bottom:1px solid var(--c-line); color:var(--c-text-3); font-size:12px; font-weight:700; white-space:nowrap; }
+.police-table td { padding:10px 12px; border-bottom:1px solid var(--c-line); vertical-align:middle; }
 .police-table tr:hover td { background:rgba(127,127,127,0.04); }
-.police-act-btns { display:inline-flex; gap:4px; flex-wrap:wrap; }
+.police-act-btns { display:inline-flex; gap:5px; flex-wrap:nowrap; white-space:nowrap; align-items:center; }
+.police-act-btns .btn { min-height:28px; height:28px; padding:0 8px; font-size:12px; font-weight:600; border-radius:6px; background:var(--c-field); border:1px solid var(--c-line); color:var(--c-text); white-space:nowrap; }
+.police-act-btns .btn:hover { background:var(--c-btn); color:var(--c-text); }
+.police-act-btns .btn-del-log:hover { background:rgba(239,68,68,0.15); color:var(--c-danger); border-color:var(--c-danger); }
 .police-target-item { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 0; border-bottom:1px solid var(--c-line); }
 .police-target-item:last-child { border-bottom:0; }
 @media (max-width:420px) {
