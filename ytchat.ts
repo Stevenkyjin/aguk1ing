@@ -246,12 +246,13 @@ export function timeoutSeconds(): number {
   return Number.isFinite(v) && v >= 1 ? Math.min(Math.floor(v), 86400) : 300;
 }
 
-// "!신고 대상 [사유]" 또는 "!report 대상 [사유]" 에서 대상을 뽑는다. 없으면 null.
-// ④ 형식 검증: 너무 짧거나(1글자) 링크·또 다른 명령 모양이면 무시한다. (장난·도배 차단)
+// "!신고 @대상 [사유]" 또는 "!report @대상 [사유]" 에서 대상을 뽑는다. @가 없으면 null.
+// ④ 형식 검증: @가 없거나, 너무 짧거나(1글자) 링크·또 다른 명령 모양이면 무시한다. (장난·도배 차단)
 export function parseReport(text: string): string | null {
   const m = (text || "").trim().match(/^!(?:신고|report)\s+(.+)/i);
   if (!m) return null;
-  const { target } = extractReportTarget(m[1]);
+  const { target, hasAt } = extractReportTarget(m[1]);
+  if (!hasAt) return null; // @가 없으면 신고 불가
   if (!target || target === "신고대상" || target.length < 2) return null;
   if (/^!/.test(target)) return null; // "!신고 !스택" 같은 또 다른 명령
   if (/https?:\/\/|www\.|[\w-]+\.(?:com|net|kr|gg|io|xyz|link|tv|me)\b/i.test(target)) return null; // 링크/홍보

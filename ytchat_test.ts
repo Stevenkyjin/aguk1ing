@@ -144,21 +144,26 @@ Deno.test("moderationHits: 링크·금지어·도배 감지 (읽기 전용)", ()
   assert(hits.some((h) => h.reason.includes("도배")));
 });
 
-Deno.test("parseReport: !신고 대상 [사유] 에서 대상 추출", () => {
-  assertEquals(parseReport("!신고 악성유저"), "악성유저");
-  assertEquals(parseReport("!report BadGuy"), "BadGuy");
-  assertEquals(parseReport("!신고 수맘_개굴 수맘"), "수맘_개굴");
+Deno.test("parseReport: !신고 @대상 [사유] 에서 대상 추출 (@ 필수)", () => {
+  assertEquals(parseReport("!신고 @악성유저"), "악성유저");
+  assertEquals(parseReport("!report @BadGuy"), "BadGuy");
+  assertEquals(parseReport("!신고 @수맘_개굴 수맘"), "수맘_개굴");
   assertEquals(parseReport("!신고 @수맘_개굴 도배 및 욕설"), "수맘_개굴");
+  assertEquals(parseReport("!신고 ＠수맘_개굴 전각골뱅이"), "수맘_개굴");
+  // @가 없으면 null (신고 불가)
+  assertEquals(parseReport("!신고 악성유저"), null);
+  assertEquals(parseReport("!report BadGuy"), null);
+  assertEquals(parseReport("!신고 수맘_개굴 수맘"), null);
   assertEquals(parseReport("!신고"), null); // 대상 없음
   assertEquals(parseReport("그냥 채팅"), null);
 });
 
 Deno.test("parseReport: ④ 한 글자·링크·명령 모양은 무시", () => {
-  assertEquals(parseReport("!신고 X"), null); // 한 글자
-  assertEquals(parseReport("!신고 http://spam.com"), null); // 링크
-  assertEquals(parseReport("!신고 spam.gg/abc"), null); // 도메인 모양
-  assertEquals(parseReport("!신고 !스택"), null); // 또 다른 명령
-  assertEquals(parseReport("!신고 정상유저"), "정상유저"); // 정상은 통과
+  assertEquals(parseReport("!신고 @X"), null); // 한 글자
+  assertEquals(parseReport("!신고 @http://spam.com"), null); // 링크
+  assertEquals(parseReport("!신고 @spam.gg/abc"), null); // 도메인 모양
+  assertEquals(parseReport("!신고 @!스택"), null); // 또 다른 명령
+  assertEquals(parseReport("!신고 @정상유저"), "정상유저"); // 정상은 통과
 });
 
 Deno.test("tallyReports: ② 보호 대상·자기 신고 무시, ③ 신고자 대상 상한", () => {
@@ -168,18 +173,18 @@ Deno.test("tallyReports: ② 보호 대상·자기 신고 무시, ③ 신고자 
     const state = { targets: {} as Record<string, { target: string; reporters: Record<string, string>; alerted: number }> };
     // ② 보호 대상은 아무리 신고해도 집계 안 됨
     tallyReports(state, [
-      { publishedAt: "", text: "!신고 아구킹", authorId: "u1", author: "트롤" },
-      { publishedAt: "", text: "!신고 매니저", authorId: "u2", author: "트롤2" },
+      { publishedAt: "", text: "!신고 @아구킹", authorId: "u1", author: "트롤" },
+      { publishedAt: "", text: "!신고 @매니저", authorId: "u2", author: "트롤2" },
     ], 1);
     assertEquals(Object.keys(state.targets).length, 0);
     // 자기 자신(표시 이름) 신고 무시
-    tallyReports(state, [{ publishedAt: "", text: "!신고 홍길동", authorId: "u3", author: "홍길동" }], 1);
+    tallyReports(state, [{ publishedAt: "", text: "!신고 @홍길동", authorId: "u3", author: "홍길동" }], 1);
     assertEquals(state.targets["홍길동"], undefined);
     // ③ 한 신고자(u9)는 서로 다른 대상 2명까지만
     tallyReports(state, [
-      { publishedAt: "", text: "!신고 대상가", authorId: "u9", author: "도배" },
-      { publishedAt: "", text: "!신고 대상나", authorId: "u9", author: "도배" },
-      { publishedAt: "", text: "!신고 대상다", authorId: "u9", author: "도배" }, // 상한 초과 → 무시
+      { publishedAt: "", text: "!신고 @대상가", authorId: "u9", author: "도배" },
+      { publishedAt: "", text: "!신고 @대상나", authorId: "u9", author: "도배" },
+      { publishedAt: "", text: "!신고 @대상다", authorId: "u9", author: "도배" }, // 상한 초과 → 무시
     ], 1);
     assert(state.targets["대상가"] && state.targets["대상나"]);
     assertEquals(state.targets["대상다"], undefined);
@@ -193,12 +198,12 @@ Deno.test("tallyReports: 같은 대상 중복 신고자 1명으로, 기준 넘�
   const state = { targets: {} as Record<string, { target: string; reporters: Record<string, string>; alerted: number }> };
   // min=2: 서로 다른 2명이 신고해야 알림
   const a1 = tallyReports(state, [
-    { publishedAt: "", text: "!신고 트롤", authorId: "u1", author: "홍길동" },
-    { publishedAt: "", text: "!신고 트롤", authorId: "u1", author: "홍길동" }, // 같은 사람 중복
+    { publishedAt: "", text: "!신고 @트롤", authorId: "u1", author: "홍길동" },
+    { publishedAt: "", text: "!신고 @트롤", authorId: "u1", author: "홍길동" }, // 같은 사람 중복
   ], 2);
   assertEquals(a1.length, 0); // 아직 1명
   const a2 = tallyReports(state, [
-    { publishedAt: "", text: "!신고 트롤", authorId: "u2", author: "철수" },
+    { publishedAt: "", text: "!신고 @트롤", authorId: "u2", author: "철수" },
   ], 2);
   assertEquals(a2.length, 1); // 2명 → 알림
   assertEquals(a2[0].target, "트롤");
@@ -219,7 +224,7 @@ Deno.test("ingestChatConsumers: 자동채금 켜면 신고 3명 누적 대상이
   Deno.env.set("YT_AUTO_TIMEOUT", "1");
   Deno.env.set("YT_REPORT_TIMEOUT_AT", "3");
   try {
-    const msg = (id: string, name: string) => ({ publishedAt: "", text: "!신고 트롤", authorId: id, author: name });
+    const msg = (id: string, name: string) => ({ publishedAt: "", text: "!신고 @트롤", authorId: id, author: name });
     let r = await ingestChatConsumers(blob as never, "vid1", [msg("u1", "A"), msg("u2", "B")]);
     assertEquals(r.timeouts.length, 0); // 2명 → 아직
     r = await ingestChatConsumers(blob as never, "vid1", [msg("u3", "C")]);

@@ -406,11 +406,18 @@ export async function handleReport(
     if (!(await passCooldown(blob, `report_usage_${channel}`, USAGE_COOLDOWN_MS))) {
       return "";
     }
-    return "사용법 : !신고 [대상] [사유] (예: !신고 홍길동 도배 및 욕설)";
+    return "사용법 : !신고 @[대상] [사유] (예: !신고 @홍길동 도배 및 욕설)";
+  }
+
+  const { target, reason, hasAt } = extractReportTarget(content);
+  if (!hasAt || !target || target === "신고대상") {
+    if (!(await passCooldown(blob, `report_usage_${channel}`, USAGE_COOLDOWN_MS))) {
+      return "";
+    }
+    return "🙅 신고 대상 닉네임 앞에 @를 붙여주세요. (예: !신고 @닉네임 사유)";
   }
 
   // 2-1. 보호 대상(화이트리스트) 및 자기 자신 신고 방지
-  const { target } = extractReportTarget(content);
   if (await isTargetProtected(blob, channel, target)) {
     return "🙅 화이트리스트는 신고할 수 없습니다.";
   }

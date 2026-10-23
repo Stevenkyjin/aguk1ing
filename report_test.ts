@@ -46,19 +46,42 @@ Deno.test("extractReportTarget: 대상과 사유를 정확히 분리 파싱한�
   const p1 = extractReportTarget("수맘_개굴 수맘");
   assertEquals(p1.target, "수맘_개굴");
   assertEquals(p1.reason, "수맘");
+  assertEquals(p1.hasAt, false);
 
   const p2 = extractReportTarget("@홍길동 욕설 및 분란 조장");
   assertEquals(p2.target, "홍길동");
   assertEquals(p2.reason, "욕설 및 분란 조장");
+  assertEquals(p2.hasAt, true);
 
   const p3 = extractReportTarget("수맘_개굴");
   assertEquals(p3.target, "수맘_개굴");
   assertEquals(p3.reason, "");
+  assertEquals(p3.hasAt, false);
+
+  const p4 = extractReportTarget("@수맘_개굴");
+  assertEquals(p4.target, "수맘_개굴");
+  assertEquals(p4.reason, "");
+  assertEquals(p4.hasAt, true);
+
+  const p5 = extractReportTarget("＠홍길동 전각골뱅이");
+  assertEquals(p5.target, "홍길동");
+  assertEquals(p5.reason, "전각골뱅이");
+  assertEquals(p5.hasAt, true);
+});
+
+Deno.test("!신고: @가 없으면 신고가 접수되지 않고 @안내 메시지를 반환한다", async () => {
+  const blob = memoryBlob();
+  const reply = await handleReport(blob, CHANNEL, "신고자A", "홍길동 악성 도배");
+  assertEquals(reply, "🙅 신고 대상 닉네임 앞에 @를 붙여주세요. (예: !신고 @닉네임 사유)");
+
+  // 저장소에 신고가 기록되지 않아야 함
+  const rs = blob.data["ytchat_reports"] as { targets?: Record<string, unknown> } | undefined;
+  assertEquals(rs, undefined);
 });
 
 Deno.test("!신고: 내용이 있으면 정상 접수되고 접수 확인 메시지를 돌려준다", async () => {
   const blob = memoryBlob();
-  const reply = await handleReport(blob, CHANNEL, "신고자A", "홍길동 악성 도배");
+  const reply = await handleReport(blob, CHANNEL, "신고자A", "@홍길동 악성 도배");
   assertEquals(reply, "👮 [신고 접수]");
 
   // 채널 쿨다운 및 신고자 쿨다운 기록 확인
@@ -75,12 +98,12 @@ Deno.test("!신고: 내용이 있으면 정상 접수되고 접수 확인 메시
 
 Deno.test("!신고: 동일 대상 중복 신고 시 누적 신고자 및 횟수가 집계되고 /reports 와 연동된다", async () => {
   const blob = memoryBlob();
-  await handleReport(blob, CHANNEL, "신고자1", "홍길동 도배 및 욕설");
+  await handleReport(blob, CHANNEL, "신고자1", "@홍길동 도배 및 욕설");
 
   // 채널 쿨다운 초기화하여 2차 신고 접수 가능하게 함
   delete blob.data[`report_cooldown_ch_${CHANNEL}`];
 
-  await handleReport(blob, CHANNEL, "신고자2", "홍길동 분란 조장");
+  await handleReport(blob, CHANNEL, "신고자2", "@홍길동 분란 조장");
 
   const rs = blob.data["ytchat_reports"] as { targets?: Record<string, { target: string; reporters: Record<string, string> }> };
   assertEquals(Object.keys(rs?.targets?.홍길동?.reporters || {}).length, 2);
@@ -98,7 +121,7 @@ Deno.test("!신고: 동일 대상 중복 신고 시 누적 신고자 및 횟수�
   assertMatch(String(resReportsAfterTargetReset?.body?.lines?.[0] || ""), /접수된 시청자 신고가 없어요/);
 
   // 다시 등록 후 전체 초기화: /police reset
-  await handleReport(blob, CHANNEL, "신고자3", "이순신 분란");
+  await handleReport(blob, CHANNEL, "신고자3", "@이순신 분란");
   const resResetAll = await hook("police", "reset", "관리자");
   assertMatch(resResetAll?.title || "", /신고 기록 전체 초기화/);
   const resReportsAfterAllReset = await hook("reports", "", "관리자");
@@ -113,10 +136,10 @@ Deno.test("!신고: 내용이 없으면 사용법을 안내한다", async () => 
 
 Deno.test("!신고: 쿨다운 중 중복 호출 시 대기 안내를 보낸다", async () => {
   const blob = memoryBlob();
-  const r1 = await handleReport(blob, CHANNEL, "신고자A", "1차 신고");
+  const r1 = await handleReport(blob, CHANNEL, "신고자A", "@대상 1차 신고");
   assertEquals(r1, "👮 [신고 접수]");
 
-  const r2 = await handleReport(blob, CHANNEL, "신고자A", "2차 연속 신고");
+  const r2 = await handleReport(blob, CHANNEL, "신고자A", "@대상 2차 연속 신고");
   assertMatch(r2, /잠시 후에 다시/);
 });
 
@@ -125,13 +148,13 @@ Deno.test("!신고: 기능이 비활성화(OFF)되면 꺼져 있다는 안내를
   await setReportEnabled(blob, CHANNEL, false);
   assertEquals(await isReportEnabled(blob, CHANNEL), false);
 
-  const reply = await handleReport(blob, CHANNEL, "신고자A", "홍길동 도배");
+  const reply = await handleReport(blob, CHANNEL, "신고자A", "@홍길동 도배");
   assertEquals(reply, "🙅 현재 신고 기능이 꺼져 있습니다.");
 
   // 다시 켜기
   await setReportEnabled(blob, CHANNEL, true);
   assertEquals(await isReportEnabled(blob, CHANNEL), true);
-  const replyAfter = await handleReport(blob, CHANNEL, "신고자A", "홍길동 도배");
+  const replyAfter = await handleReport(blob, CHANNEL, "신고자A", "@홍길동 도배");
   assertEquals(replyAfter, "👮 [신고 접수]");
 });
 
@@ -228,7 +251,7 @@ Deno.test("!신고: 차단된 신고자는 접수가 거부되고 안내 메시�
   const blob = memoryBlob();
 
   // 1. 정상 신고자
-  const r1 = await handleReport(blob, CHANNEL, "선량한시청자", "불법 광고 도배");
+  const r1 = await handleReport(blob, CHANNEL, "선량한시청자", "@광고유저 불법 광고 도배");
   assertEquals(r1, "👮 [신고 접수]");
 
   // 2. 유저 차단 등록
@@ -237,7 +260,7 @@ Deno.test("!신고: 차단된 신고자는 접수가 거부되고 안내 메시�
   assertEquals(await isReporterBlocked(blob, CHANNEL, "@악성유저"), true); // @ 제거 호환
 
   // 3. 차단된 유저가 신고 시 즉시 거부
-  const rBlocked = await handleReport(blob, CHANNEL, "악성유저", "허위 신고");
+  const rBlocked = await handleReport(blob, CHANNEL, "악성유저", "@타겟유저 허위 신고");
   assertEquals(rBlocked, "🙅 신고 권한이 제한된 사용자입니다.");
 
   // 4. 환경변수 기반 차단 검증
@@ -245,7 +268,7 @@ Deno.test("!신고: 차단된 신고자는 접수가 거부되고 안내 메시�
   try {
     assertEquals(await isReporterBlocked(blob, CHANNEL, "환경차단자"), true);
     assertEquals(await isReporterBlocked(blob, CHANNEL, "수베so"), true);
-    const rEnvBlocked = await handleReport(blob, CHANNEL, "수베so", "테스트 신고");
+    const rEnvBlocked = await handleReport(blob, CHANNEL, "수베so", "@테스트 신고");
     assertEquals(rEnvBlocked, "🙅 신고 권한이 제한된 사용자입니다.");
   } finally {
     Deno.env.delete("REPORT_BLOCKED_USERS");
@@ -259,16 +282,16 @@ Deno.test("!신고: 차단된 신고자는 접수가 거부되고 안내 메시�
   Deno.env.set("YT_REPORT_IGNORE", "홍탕수다냥,수베so,릴라rr");
   try {
     // 보호 대상(릴라rr) 신고 시 거부
-    const rProtected = await handleReport(blob, CHANNEL, "선량한시청자", "릴라rr 욕설");
+    const rProtected = await handleReport(blob, CHANNEL, "선량한시청자", "@릴라rr 욕설");
     assertEquals(rProtected, "🙅 화이트리스트는 신고할 수 없습니다.");
 
     // 화이트리스트 대상자(수베so)가 타인을 신고할 때는 정상 접수됨 (상호 연동 분리)
     delete blob.data[`report_cooldown_ch_${CHANNEL}`];
-    const rWhitelistReporter = await handleReport(blob, CHANNEL, "수베so", "분란유저 도배");
+    const rWhitelistReporter = await handleReport(blob, CHANNEL, "수베so", "@분란유저 도배");
     assertEquals(rWhitelistReporter, "👮 [신고 접수]");
 
     // 자기 자신 신고 방지
-    const rSelf = await handleReport(blob, CHANNEL, "일반시청자", "일반시청자 트롤");
+    const rSelf = await handleReport(blob, CHANNEL, "일반시청자", "@일반시청자 트롤");
     assertEquals(rSelf, "🙅 자기 자신은 신고할 수 없습니다.");
   } finally {
     Deno.env.delete("YT_REPORT_IGNORE");
@@ -283,7 +306,7 @@ Deno.test("폴리스 대시보드: 신고 로그 저장 및 관리 기능 검증
   assertEquals(initialLogs.length, 0);
 
   // 2. !신고 접수 시 상세 로그(신고자, 신고대상, 분리된 사유, 누적횟수)가 저장됨
-  const res1 = await handleReport(blob, CHANNEL, "@JiN_KY_00", "수맘_개굴 수맘");
+  const res1 = await handleReport(blob, CHANNEL, "@JiN_KY_00", "@수맘_개굴 수맘");
   assertEquals(res1, "👮 [신고 접수]");
 
   const logs1 = await getReportLogs(blob, CHANNEL);
@@ -344,7 +367,7 @@ Deno.test("피신고자 보호 대상(화이트리스트): 보호 등록 시 신
   const blob = memoryBlob();
 
   // 1. 초기 상태: 일반 사용자는 신고 접수 가능
-  const r1 = await handleReport(blob, CHANNEL, "신고자A", "게스트1 트롤");
+  const r1 = await handleReport(blob, CHANNEL, "신고자A", "@게스트1 트롤");
   assertEquals(r1, "👮 [신고 접수]");
 
   // 2. 게스트1 을 피신고자 보호 대상(화이트리스트)으로 등록
@@ -354,7 +377,7 @@ Deno.test("피신고자 보호 대상(화이트리스트): 보호 등록 시 신
   assertEquals(await isTargetProtected(blob, CHANNEL, "게스트1"), true);
 
   // 3. 보호 대상 신고 시 즉시 거부 ("🙅 화이트리스트는 신고할 수 없습니다.")
-  const rProtected = await handleReport(blob, CHANNEL, "신고자B", "게스트1 분란");
+  const rProtected = await handleReport(blob, CHANNEL, "신고자B", "@게스트1 분란");
   assertEquals(rProtected, "🙅 화이트리스트는 신고할 수 없습니다.");
 
   // 4. 텔레그램 명령어 연동: /protect, /unprotect, /whitelist

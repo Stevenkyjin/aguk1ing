@@ -113,11 +113,18 @@ function originOf(raw: string | undefined, fallback: string): string {
   }
 }
 
-export function extractReportTarget(content: string): { target: string; reason: string } {
+export function extractReportTarget(content: string): { target: string; reason: string; hasAt: boolean } {
   const trimmed = toNfc(String(content || "")).replace(/\s+/g, " ").trim();
-  const match = trimmed.match(/^@?([^\s,]+)(?:\s+(.*))?$/);
-  if (!match) return { target: "신고대상", reason: trimmed };
-  const target = match[1].replace(/^@+/, "").trim();
+  const hasAt = /^[@＠]/.test(trimmed);
+  const match = trimmed.match(/^[@＠]+([^\s,]+)(?:\s+(.*))?$/);
+  if (!match) {
+    const fallbackMatch = trimmed.match(/^([^\s,]+)(?:\s+(.*))?$/);
+    if (!fallbackMatch) return { target: "신고대상", reason: trimmed, hasAt: false };
+    const target = fallbackMatch[1].replace(/^[@＠]+/, "").trim();
+    const reason = (fallbackMatch[2] ?? "").trim();
+    return { target: target || "신고대상", reason, hasAt: false };
+  }
+  const target = match[1].replace(/^[@＠]+/, "").trim();
   const reason = (match[2] ?? "").trim();
-  return { target: target || "신고대상", reason };
+  return { target: target || "신고대상", reason, hasAt: true };
 }
