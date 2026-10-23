@@ -2,6 +2,7 @@
 // report_test.ts — "!신고" 접수 및 텔레그램 On/Off 토글 기능 테스트.
 import {
   blockReporter,
+  extractReportTarget,
   getBlockedReporters,
   handleReport,
   isReporterBlocked,
@@ -31,6 +32,20 @@ function memoryBlob(init: Record<string, unknown> = {}): BlobStore & { data: Rec
     },
   } as unknown as BlobStore & { data: Record<string, unknown> };
 }
+
+Deno.test("extractReportTarget: 대상과 사유를 정확히 분리 파싱한다", () => {
+  const p1 = extractReportTarget("수맘_개굴 수맘");
+  assertEquals(p1.target, "수맘_개굴");
+  assertEquals(p1.reason, "수맘");
+
+  const p2 = extractReportTarget("@홍길동 욕설 및 분란 조장");
+  assertEquals(p2.target, "홍길동");
+  assertEquals(p2.reason, "욕설 및 분란 조장");
+
+  const p3 = extractReportTarget("수맘_개굴");
+  assertEquals(p3.target, "수맘_개굴");
+  assertEquals(p3.reason, "");
+});
 
 Deno.test("!신고: 내용이 있으면 정상 접수되고 접수 확인 메시지를 돌려준다", async () => {
   const blob = memoryBlob();

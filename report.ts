@@ -213,7 +213,7 @@ export async function handleReport(
     blob,
     `lock_report_${channel}`,
     async (): Promise<
-      | { send: true; target: string; reporters: string[]; count: number }
+      | { send: true; target: string; reason: string; reporters: string[]; count: number }
       | { send: false; reason: "caller" | "channel"; since: number }
     > => {
       const now = Date.now();
@@ -240,7 +240,7 @@ export async function handleReport(
       }
 
       // 대상별 누적 신고 집계 기록 (/reports 와 동일한 ytchat_reports 단일 저장소 연동)
-      const { target } = extractReportTarget(content);
+      const { target, reason } = extractReportTarget(content);
       const targetKey = target.toLowerCase();
       const rs = await readReports(blob);
       if (!rs.targets) rs.targets = {};
@@ -263,6 +263,7 @@ export async function handleReport(
       return {
         send: true,
         target,
+        reason,
         reporters: cumulativeReporters,
         count: cumulativeCount,
       };
@@ -283,6 +284,7 @@ export async function handleReport(
   // 4. 텔레그램 긴급 알림 발송 (잠금 밖에서 실행)
   const targetFact = decision.target || "신고대상";
   const callerFact = caller ? `${caller}` : "시청자";
+  const reportReason = decision.reason ? decision.reason : "(사유 미기재)";
   const reportersText = (decision.reporters && decision.reporters.length > 0)
     ? decision.reporters.join(", ")
     : callerFact;
@@ -294,7 +296,7 @@ export async function handleReport(
     {
       facts: [callerFact, targetFact],
       lines: [
-        `신고 내용: ${content}`,
+        `신고 내용: ${reportReason}`,
         `신고자(누적) : ${reportersText} (총 ${count}명)`,
       ],
       hint: `필요하면 /ban ${targetFact} 으로 조치하세요.`,
