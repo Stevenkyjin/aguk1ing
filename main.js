@@ -15530,12 +15530,16 @@ async function readReports(blob) {
               ...entry.reporters
             },
             alerted: entry.alerted || 0,
-            timedOut: entry.timedOut
+            timedOut: entry.timedOut,
+            timeoutStep: entry.timeoutStep
           };
         } else {
           Object.assign(rs.targets[cleanKey].reporters, entry.reporters);
           rs.targets[cleanKey].alerted = Math.max(rs.targets[cleanKey].alerted || 0, entry.alerted || 0);
           if (entry.timedOut) rs.targets[cleanKey].timedOut = true;
+          if (entry.timeoutStep) {
+            rs.targets[cleanKey].timeoutStep = Math.max(rs.targets[cleanKey].timeoutStep || 0, entry.timeoutStep);
+          }
         }
         delete rs.targets[k];
         changed = true;
@@ -15733,13 +15737,20 @@ async function ingestChatConsumers(blob, videoId, messages) {
     reports = tallyReports(rs, messages, reportMin());
     if (autoTimeoutEnabled()) {
       const at = autoTimeoutAt();
+      const baseSec = timeoutSeconds();
       for (const t of Object.values(rs.targets)) {
         const count = Object.keys(t.reporters).length;
-        if (count >= at && !t.timedOut) {
+        const currentStep = Math.floor(count / at);
+        const prevStep = t.timeoutStep ?? (t.timedOut ? 1 : 0);
+        if (currentStep > prevStep) {
+          t.timeoutStep = currentStep;
           t.timedOut = true;
+          const durationSeconds = Math.min(baseSec * currentStep, 86400);
           timeouts.push({
             target: t.target,
-            count
+            count,
+            durationSeconds,
+            step: currentStep
           });
         }
       }
@@ -18801,14 +18812,15 @@ async function handleAnnouncementRunDue(req, url, blob) {
                 });
               }
             }
-            const mins = Math.round(timeoutSeconds() / 60);
             for (const t of timeouts) {
+              const durSec = t.durationSeconds || timeoutSeconds();
+              const mins = Math.round(durSec / 60);
               try {
-                const b = await banUser(blob, url, t.target, "timeout", timeoutSeconds(), "\uC2DC\uCCAD\uC790 \uC2E0\uACE0 \uB204\uC801 \uC790\uB3D9 \uCC44\uAE08");
+                const b = await banUser(blob, url, t.target, "timeout", durSec, `\uC2DC\uCCAD\uC790 \uC2E0\uACE0 ${t.count}\uBA85 \uB204\uC801 (${t.step || 1}\uCC28 \uB204\uC801 \uCC44\uAE08)`);
                 await notifyAlert(blob, "warning", "\u26D4 \uC790\uB3D9 \uCC44\uAE08 (\uC2E0\uACE0 \uB204\uC801)", {
                   lines: [
                     `\uB300\uC0C1: **${t.target}**${b.displayName ? ` (${b.displayName})` : ""}`,
-                    `\uC2E0\uACE0 ${t.count}\uBA85 \uB204\uC801 \u2192 **${mins}\uBD84 \uCC44\uD305 \uAE08\uC9C0** \uC801\uC6A9`,
+                    `\uC2E0\uACE0 ${t.count}\uBA85 \uB204\uC801 (${t.step || 1}\uCC28) \u2192 **${mins}\uBD84 \uCC44\uD305 \uAE08\uC9C0** \uC801\uC6A9`,
                     "\uD480\uB824\uBA74 `/unban \uB300\uC0C1`. \uC624\uC870\uCE58\uBA74 `/unban` \uD6C4 YT_AUTO_TIMEOUT \uC870\uC815."
                   ]
                 });
