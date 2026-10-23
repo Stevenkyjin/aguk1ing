@@ -8709,6 +8709,8 @@ let policeLogsData = [];
 let policeTargetsData = [];
 let policeBlockedData = [];
 let policeEnvBlockedData = [];
+let policeProtectedData = [];
+let policeEnvProtectedData = [];
 
 function escapePoliceHtml(s) {
   return String(s || "")
@@ -8733,6 +8735,8 @@ async function loadPoliceData(ch) {
     policeLogsData = Array.isArray(data.logs) ? data.logs : [];
     policeBlockedData = Array.isArray(data.blocked) ? data.blocked : [];
     policeEnvBlockedData = Array.isArray(data.envBlocked) ? data.envBlocked : [];
+    policeProtectedData = Array.isArray(data.protectedTargets) ? data.protectedTargets : [];
+    policeEnvProtectedData = Array.isArray(data.envProtected) ? data.envProtected : [];
 
     const targetCountEl = document.getElementById("policeTargetCount");
     if (targetCountEl) targetCountEl.textContent = policeTargetsData.length;
@@ -8740,8 +8744,11 @@ async function loadPoliceData(ch) {
     if (logCountEl) logCountEl.textContent = policeLogsData.length;
     const blockedCountEl = document.getElementById("policeBlockedCount");
     if (blockedCountEl) blockedCountEl.textContent = policeBlockedData.length;
+    const protectedCountEl = document.getElementById("policeProtectedCount");
+    if (protectedCountEl) protectedCountEl.textContent = policeProtectedData.length;
 
     renderPoliceBlacklist();
+    renderPoliceProtected();
     renderPoliceTargets();
     renderPoliceLogs();
 
@@ -8775,6 +8782,31 @@ function renderPoliceBlacklist() {
       const u = btn.dataset.unblock;
       if (!(await uiConfirm("\uCC28\uB2E8\uC744 \uD574\uC81C\uD560\uAE4C\uC694?", u + " \uC0AC\uC6A9\uC790\uC758 \uC2E0\uACE0 \uC81C\uD55C\uC744 \uD574\uC81C\uD569\uB2C8\uB2E4.", "\uCC28\uB2E8 \uD574\uC81C"))) return;
       await runPoliceAction({ action: "unblock", caller: u });
+    };
+  });
+}
+
+function renderPoliceProtected() {
+  const container = document.getElementById("policeProtectList");
+  if (!container) return;
+  if (!policeProtectedData.length) {
+    container.innerHTML = '<span class="card-hint">\uB4F1\uB85D\uB41C \uBCF4\uD638 \uB300\uC0C1\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.</span>';
+    return;
+  }
+  container.innerHTML = policeProtectedData.map(u => {
+    const isEnv = policeEnvProtectedData.includes(u.toLowerCase());
+    if (isEnv) {
+      return '<span class="police-chip env">\u{1F6E1}\uFE0F ' + escapePoliceHtml(u) + ' <small style="font-size:11px;opacity:0.8;">(\uAE30\uBCF8)</small></span>';
+    }
+    return '<span class="police-chip">\u{1F6E1}\uFE0F ' + escapePoliceHtml(u) +
+      ' <button type="button" title="\uBCF4\uD638 \uD574\uC81C" data-unprotect="' + escapePoliceHtml(u) + '">&times;</button></span>';
+  }).join("");
+
+  container.querySelectorAll("[data-unprotect]").forEach(btn => {
+    btn.onclick = async () => {
+      const u = btn.dataset.unprotect;
+      if (!(await uiConfirm("\uBCF4\uD638 \uB300\uC0C1\uC744 \uD574\uC81C\uD560\uAE4C\uC694?", u + " \uB2D8\uC744 \uBCF4\uD638 \uB300\uC0C1(\uC2E0\uACE0 \uBD88\uAC00)\uC5D0\uC11C \uD574\uC81C\uD569\uB2C8\uB2E4.", "\uBCF4\uD638 \uD574\uC81C"))) return;
+      await runPoliceAction({ action: "unprotect", target: u });
     };
   });
 }
@@ -8925,6 +8957,22 @@ document.getElementById("policeBlackInput")?.addEventListener("keydown", (e) => 
   if (e.key === "Enter") {
     e.preventDefault();
     document.getElementById("policeBlackAddBtn")?.click();
+  }
+});
+
+document.getElementById("policeProtectAddBtn")?.addEventListener("click", () => {
+  const input = document.getElementById("policeProtectInput");
+  const val = (input?.value || "").trim();
+  if (!val) return;
+  runPoliceAction({ action: "protect", target: val }).then(() => {
+    if (input) input.value = "";
+  });
+});
+
+document.getElementById("policeProtectInput")?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    document.getElementById("policeProtectAddBtn")?.click();
   }
 });
 
@@ -9094,6 +9142,10 @@ var ADMIN_SIDE_HTML = `<aside class="side" id="adminSide">
         <div style="font-size:12px;color:var(--c-text-3);font-weight:600;">\uBE14\uB799\uB9AC\uC2A4\uD2B8</div>
         <div style="font-size:24px;font-weight:800;color:var(--c-danger);margin-top:2px;" id="policeBlockedCount">0</div>
       </div>
+      <div style="background:var(--c-field);padding:12px;border-radius:12px;text-align:center;">
+        <div style="font-size:12px;color:var(--c-text-3);font-weight:600;">\uBCF4\uD638 \uB300\uC0C1</div>
+        <div style="font-size:24px;font-weight:800;color:var(--c-go);margin-top:2px;" id="policeProtectedCount">0</div>
+      </div>
     </div>
     <div class="btn-row" style="margin-top:14px;">
       <button class="btn btn-danger" id="policeResetAllBtn" type="button">${icon("trash")} \uC2E0\uACE0 \uAE30\uB85D \uC804\uCCB4 \uCD08\uAE30\uD654</button>
@@ -9109,6 +9161,16 @@ var ADMIN_SIDE_HTML = `<aside class="side" id="adminSide">
     </div>
     <p class="card-note">\uCC28\uB2E8\uB41C \uC0AC\uC6A9\uC790\uAC00 \uCC44\uD305\uC5D0\uC11C !\uC2E0\uACE0\uB97C \uC785\uB825\uD558\uBA74 \uC811\uC218\uB418\uC9C0 \uC54A\uACE0 \uAD8C\uD55C \uC81C\uD55C \uC548\uB0B4\uAC00 \uCD9C\uB825\uB429\uB2C8\uB2E4.</p>
     <div id="policeBlackList" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;"></div>
+  </section>
+
+  <section class="card" data-tab="police">
+    <div class="card-title">\uD53C\uC2E0\uACE0\uC790 \uBCF4\uD638 \uB300\uC0C1 (\uD654\uC774\uD2B8\uB9AC\uC2A4\uD2B8) <span class="card-hint">\uC2E0\uACE0 \uC811\uC218 \uBD88\uAC00 \uB300\uC0C1</span></div>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:4px;">
+      <input class="field" type="text" id="policeProtectInput" maxlength="100" autocomplete="off" style="flex:1;min-width:0" placeholder="\uBCF4\uD638\uD560 \uB2C9\uB124\uC784 (\uC2A4\uD2B8\uB9AC\uBA38, \uB9E4\uB2C8\uC800, \uAC8C\uC2A4\uD2B8 \uB4F1)">
+      <button class="btn btn-sm btn-primary" id="policeProtectAddBtn" type="button">${icon("shield")} \uBCF4\uD638 \uCD94\uAC00</button>
+    </div>
+    <p class="card-note">\uB4F1\uB85D\uB41C \uB300\uC0C1\uC740 \uC2DC\uCCAD\uC790\uAC00 !\uC2E0\uACE0\uB85C \uC9C0\uBAA9\uD574\uB3C4 \uC811\uC218\uB418\uC9C0 \uC54A\uACE0 \uBCF4\uD638 \uC548\uB0B4\uAC00 \uCD9C\uB825\uB429\uB2C8\uB2E4.</p>
+    <div id="policeProtectList" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;"></div>
   </section>
 
   <section class="card" data-tab="police">
@@ -17619,6 +17681,67 @@ init_notify();
 var FEATURE_REPORT_DISABLED_PREFIX = "feature_report_disabled_";
 var FEATURE_REPORT_BLOCKED_PREFIX = "feature_report_blocked_";
 var FEATURE_REPORT_LOGS_PREFIX = "feature_report_logs_";
+var FEATURE_REPORT_PROTECTED_PREFIX = "feature_report_protected_";
+async function getProtectedTargets(blob, channel) {
+  const envProtected = reportIgnore();
+  const dbProtected = await getJSONOr(blob, `${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`, []);
+  const set = /* @__PURE__ */ new Set();
+  for (const u of envProtected) set.add(u);
+  if (Array.isArray(dbProtected)) {
+    for (const u of dbProtected) {
+      const norm = normalizeReporterName(u);
+      if (norm) set.add(norm);
+    }
+  }
+  return Array.from(set);
+}
+async function isTargetProtected(blob, channel, target) {
+  const norm = normalizeReporterName(target);
+  if (!norm) return false;
+  const list = await getProtectedTargets(blob, channel);
+  return list.includes(norm);
+}
+async function protectTarget(blob, channel, target) {
+  const norm = normalizeReporterName(target);
+  if (!norm) return {
+    added: false,
+    list: await getProtectedTargets(blob, channel)
+  };
+  const current = await getJSONOr(blob, `${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`, []);
+  const currentList = Array.isArray(current) ? current.map(normalizeReporterName).filter(Boolean) : [];
+  let added = false;
+  if (!currentList.includes(norm)) {
+    currentList.push(norm);
+    await blob.setJSON(`${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`, currentList);
+    added = true;
+  }
+  return {
+    added,
+    list: await getProtectedTargets(blob, channel)
+  };
+}
+async function unprotectTarget(blob, channel, target) {
+  const norm = normalizeReporterName(target);
+  if (!norm) return {
+    removed: false,
+    list: await getProtectedTargets(blob, channel)
+  };
+  const current = await getJSONOr(blob, `${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`, []);
+  const currentList = Array.isArray(current) ? current.map(normalizeReporterName).filter(Boolean) : [];
+  const nextList = currentList.filter((u) => u !== norm);
+  const removed = nextList.length !== currentList.length;
+  if (removed) {
+    if (nextList.length === 0) {
+      await blob.delete(`${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`);
+    } else {
+      await blob.setJSON(`${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`, nextList);
+    }
+  }
+  return {
+    removed,
+    list: await getProtectedTargets(blob, channel)
+  };
+}
 async function getReportLogs(blob, channel) {
   const logs = await getJSONOr(blob, `${FEATURE_REPORT_LOGS_PREFIX}${channel}`, []);
   return Array.isArray(logs) ? logs : [];
@@ -17644,6 +17767,9 @@ async function getPoliceData(blob, channel) {
   const blocked = await getBlockedReporters(blob, channel);
   const envBlocked = getEnvBlockedReporters();
   const dbBlocked = await getJSONOr(blob, `${FEATURE_REPORT_BLOCKED_PREFIX}${channel}`, []);
+  const protectedTargets = await getProtectedTargets(blob, channel);
+  const dbProtected = await getJSONOr(blob, `${FEATURE_REPORT_PROTECTED_PREFIX}${channel}`, []);
+  const envProtected = reportIgnore();
   const rs = await readReports(blob);
   const targets = Object.values(rs.targets || {}).map((t) => ({
     target: t.target,
@@ -17657,6 +17783,9 @@ async function getPoliceData(blob, channel) {
     blocked,
     dbBlocked: Array.isArray(dbBlocked) ? dbBlocked : [],
     envBlocked,
+    protectedTargets,
+    dbProtected: Array.isArray(dbProtected) ? dbProtected : [],
+    envProtected,
     targets,
     logs
   };
@@ -17784,8 +17913,7 @@ async function handleReport(blob, channel, caller, rawContent) {
     return "\uC0AC\uC6A9\uBC95 : !\uC2E0\uACE0 [\uB300\uC0C1] [\uC0AC\uC720] (\uC608: !\uC2E0\uACE0 \uD64D\uAE38\uB3D9 \uB3C4\uBC30 \uBC0F \uC695\uC124)";
   }
   const { target } = extractReportTarget(content);
-  const ignoreList = reportIgnore();
-  if (ignoreList.includes(target.toLowerCase())) {
+  if (await isTargetProtected(blob, channel, target)) {
     return "\u{1F645} \uBCF4\uD638 \uB300\uC0C1(\uC2A4\uD2B8\uB9AC\uBA38/\uB9E4\uB2C8\uC800 \uB4F1)\uC740 \uC2E0\uACE0\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.";
   }
   if (caller && target.toLowerCase() === caller.trim().replace(/^@+/, "").toLowerCase()) {
@@ -19357,6 +19485,12 @@ function telegramCommands(blob, url) {
       case "unblack":
       case "blacklist":
         return await featureToggleReply(blob, "report", name === "blacklist" ? "blacklist" : `${name} ${args}`, who);
+      case "protect":
+      case "unprotect":
+      case "whitelist":
+      case "white":
+      case "unwhite":
+        return await featureToggleReply(blob, "report", name === "whitelist" || name === "white" && !args.trim() ? "whitelist" : `${name} ${args}`, who);
       case "report": {
         const lowerArgs = args.trim().toLowerCase();
         if (lowerArgs.startsWith("on") || lowerArgs.startsWith("off") || lowerArgs.startsWith("\uC628") || lowerArgs.startsWith("\uC624\uD504") || lowerArgs.startsWith("status") || lowerArgs.startsWith("\uC0C1\uD0DC")) {
@@ -19847,6 +19981,97 @@ async function featureToggleReply(blob, feature, args, who) {
         }
       };
     }
+    if (first === "protect" || first === "white" || first === "\uBCF4\uD638") {
+      const targetUser = parts.slice(1).join(" ").trim();
+      const ch2 = PRIMARY_CHANNEL;
+      if (!targetUser) {
+        return {
+          title: "\uD53C\uC2E0\uACE0\uC790 \uBCF4\uD638 \uB300\uC0C1 \uC0AC\uC6A9\uBC95",
+          body: {
+            facts: [
+              actorFact("telegram", who)
+            ],
+            lines: [
+              "\uBCF4\uD638 \uB300\uC0C1(\uC2E0\uACE0 \uBD88\uAC00)\uC73C\uB85C \uB4F1\uB85D\uD560 \uB2C9\uB124\uC784\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694.",
+              "\u2022 \uC0AC\uC6A9\uBC95: `/protect [\uB2C9\uB124\uC784]` (\uB610\uB294 `/police protect [\uB2C9\uB124\uC784]`)",
+              "\uC608\uC2DC: `/protect \uD64D\uAE38\uB3D9`"
+            ],
+            hint: "\uD574\uC81C\uB294 /unprotect [\uB2C9\uB124\uC784] \uB610\uB294 /police unprotect [\uB2C9\uB124\uC784]"
+          }
+        };
+      }
+      const { list } = await protectTarget(blob, ch2, targetUser);
+      return {
+        level: "resolved",
+        title: "\u{1F6E1}\uFE0F \uD53C\uC2E0\uACE0\uC790 \uBCF4\uD638 \uB300\uC0C1(\uD654\uC774\uD2B8\uB9AC\uC2A4\uD2B8) \uB4F1\uB85D \uC644\uB8CC",
+        suffix: channelTag(ch2),
+        body: {
+          facts: [
+            actorFact("telegram", who)
+          ],
+          lines: [
+            `\u2022 \uB300\uC0C1 \uC720\uC800: **${targetUser}**`,
+            `\uC2DC\uCCAD\uC790\uAC00 \uD574\uB2F9 \uC0AC\uC6A9\uC790\uB97C !\uC2E0\uACE0\uD574\uB3C4 \uC811\uC218\uB418\uC9C0 \uC54A\uC73C\uBA70 \uC54C\uB9BC\uB3C4 \uBC1C\uC1A1\uB418\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`,
+            `\u2022 \uD604\uC7AC \uBCF4\uD638 \uB300\uC0C1 \uCD1D\uC6D0: ${list.length}\uBA85`
+          ],
+          hint: `\uD574\uC81C\uD558\uB824\uBA74 /unprotect ${targetUser}`
+        }
+      };
+    }
+    if (first === "unprotect" || first === "unwhite" || first === "\uBCF4\uD638\uD574\uC81C") {
+      const targetUser = parts.slice(1).join(" ").trim();
+      const ch2 = PRIMARY_CHANNEL;
+      if (!targetUser) {
+        return {
+          title: "\uD53C\uC2E0\uACE0\uC790 \uBCF4\uD638 \uD574\uC81C \uC0AC\uC6A9\uBC95",
+          body: {
+            facts: [
+              actorFact("telegram", who)
+            ],
+            lines: [
+              "\uBCF4\uD638 \uB300\uC0C1\uC5D0\uC11C \uD574\uC81C\uD560 \uB2C9\uB124\uC784\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694.",
+              "\u2022 \uC0AC\uC6A9\uBC95: `/unprotect [\uB2C9\uB124\uC784]` (\uB610\uB294 `/police unprotect [\uB2C9\uB124\uC784]`)"
+            ],
+            hint: "\uBAA9\uB85D\uC740 /whitelist \uB610\uB294 /police whitelist"
+          }
+        };
+      }
+      const { removed, list } = await unprotectTarget(blob, ch2, targetUser);
+      return {
+        level: "resolved",
+        title: removed ? "\u2705 \uD53C\uC2E0\uACE0\uC790 \uBCF4\uD638 \uB300\uC0C1 \uD574\uC81C \uC644\uB8CC" : "\u2139\uFE0F \uBCF4\uD638 \uBAA9\uB85D\uC5D0 \uC5C6\uB294 \uC0AC\uC6A9\uC790",
+        suffix: channelTag(ch2),
+        body: {
+          facts: [
+            actorFact("telegram", who)
+          ],
+          lines: [
+            `\u2022 \uB300\uC0C1 \uC720\uC800: **${targetUser}**`,
+            removed ? `\uD574\uB2F9 \uC0AC\uC6A9\uC790\uC758 \uBCF4\uD638 \uC124\uC815\uC774 \uD574\uC81C\uB418\uC5B4 \uC77C\uBC18 \uC2E0\uACE0 \uC811\uC218\uAC00 \uAC00\uB2A5\uD574\uC9D1\uB2C8\uB2E4.` : `\uD574\uB2F9 \uC0AC\uC6A9\uC790\uB294 \uBCF4\uD638 \uB300\uC0C1\uC5D0 \uB4F1\uB85D\uB418\uC5B4 \uC788\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`,
+            `\u2022 \uD604\uC7AC \uBCF4\uD638 \uB300\uC0C1 \uCD1D\uC6D0: ${list.length}\uBA85`
+          ],
+          hint: "\uBAA9\uB85D\uC744 \uBCF4\uB824\uBA74 /whitelist"
+        }
+      };
+    }
+    if (first === "whitelist" || first === "protects" || first === "\uD654\uC774\uD2B8\uB9AC\uC2A4\uD2B8" || first === "\uBCF4\uD638\uBAA9\uB85D") {
+      const ch2 = PRIMARY_CHANNEL;
+      const list = await getProtectedTargets(blob, ch2);
+      return {
+        title: "\u{1F6E1}\uFE0F \uD53C\uC2E0\uACE0\uC790 \uBCF4\uD638 \uB300\uC0C1(\uD654\uC774\uD2B8\uB9AC\uC2A4\uD2B8) \uBAA9\uB85D",
+        suffix: channelTag(ch2),
+        body: {
+          facts: [
+            actorFact("telegram", who),
+            `\uCD1D ${list.length}\uBA85`
+          ],
+          lines: list.length > 0 ? list.map((u, i) => `${i + 1}. **${u}**`) : [
+            "\uD604\uC7AC \uB4F1\uB85D\uB41C \uBCF4\uD638 \uB300\uC0C1\uC774 \uC5C6\uC2B5\uB2C8\uB2E4."
+          ],
+          hint: "\uCD94\uAC00: /protect [\uB2C9\uB124\uC784] | \uD574\uC81C: /unprotect [\uB2C9\uB124\uC784]"
+        }
+      };
+    }
     if (first === "reset" || first === "clear" || first === "\uCD08\uAE30\uD654" || first === "\uB9AC\uC14B") {
       const specificTarget = parts.slice(1).join(" ").trim();
       const ch2 = PRIMARY_CHANNEL;
@@ -19898,7 +20123,7 @@ async function featureToggleReply(blob, feature, args, who) {
             blockedSummary
           ] : []
         ],
-        hint: isCall ? `\uC0C1\uD0DC\uB97C \uBCC0\uACBD\uD558\uB824\uBA74 /call on \uB610\uB294 /call off` : `\uC0C1\uD0DC \uBCC0\uACBD: /police on|off, \uC720\uC800 \uCC28\uB2E8: /black [\uB2C9\uB124\uC784], \uAE30\uB85D \uCD08\uAE30\uD654: /police reset`
+        hint: isCall ? `\uC0C1\uD0DC\uB97C \uBCC0\uACBD\uD558\uB824\uBA74 /call on \uB610\uB294 /call off` : `\uC0C1\uD0DC \uBCC0\uACBD: /police on|off, \uC2E0\uACE0 \uCC28\uB2E8: /black [\uB2C9\uB124\uC784], \uB300\uC0C1 \uBCF4\uD638: /protect [\uB2C9\uB124\uC784], \uAE30\uB85D \uCD08\uAE30\uD654: /police reset`
       }
     };
   }
@@ -21228,6 +21453,32 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         message: `${caller} \uC0AC\uC6A9\uC790\uC758 \uCC28\uB2E8\uC774 \uD574\uC81C\uB418\uC5C8\uC2B5\uB2C8\uB2E4.`,
+        list: res.list
+      });
+    }
+    if (action === "protect") {
+      const target = String(body.target || "").trim();
+      if (!target) return jsonResponse({
+        ok: false,
+        error: "\uBCF4\uD638\uD560 \uB2C9\uB124\uC784\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694."
+      }, 400);
+      const res = await protectTarget(blob, ch, target);
+      return jsonResponse({
+        ok: true,
+        message: `${target} \uB2D8\uC774 \uD53C\uC2E0\uACE0\uC790 \uBCF4\uD638 \uB300\uC0C1(\uD654\uC774\uD2B8\uB9AC\uC2A4\uD2B8)\uC73C\uB85C \uB4F1\uB85D\uB418\uC5C8\uC2B5\uB2C8\uB2E4.`,
+        list: res.list
+      });
+    }
+    if (action === "unprotect") {
+      const target = String(body.target || "").trim();
+      if (!target) return jsonResponse({
+        ok: false,
+        error: "\uD574\uC81C\uD560 \uB2C9\uB124\uC784\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694."
+      }, 400);
+      const res = await unprotectTarget(blob, ch, target);
+      return jsonResponse({
+        ok: true,
+        message: `${target} \uB2D8\uC758 \uD53C\uC2E0\uACE0\uC790 \uBCF4\uD638 \uB300\uC0C1 \uB4F1\uB85D\uC774 \uD574\uC81C\uB418\uC5C8\uC2B5\uB2C8\uB2E4.`,
         list: res.list
       });
     }
