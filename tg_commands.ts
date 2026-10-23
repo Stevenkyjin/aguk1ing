@@ -324,6 +324,15 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
           name === "police" ? args : (name === "policeon" ? "on " + args : "off " + args),
           who,
         );
+      case "black":
+      case "unblack":
+      case "blacklist":
+        return await featureToggleReply(
+          blob,
+          "report",
+          name === "blacklist" ? "blacklist" : `${name} ${args}`,
+          who,
+        );
       case "report": {
         const lowerArgs = args.trim().toLowerCase();
         if (
@@ -803,61 +812,62 @@ async function featureToggleReply(
   const isCall = feature === "call";
   const featureLabel = isCall ? "!호출" : "!신고";
 
-  // !신고 전용: 악성 신고자 차단 및 차단 목록 관리
+  // !신고 전용: 악성 신고자 블랙리스트 및 목록 관리
   if (!isCall) {
-    if (first === "block" || first === "차단") {
+    if (first === "black" || first === "block" || first === "차단") {
       const targetUser = parts.slice(1).join(" ").trim();
       const ch = PRIMARY_CHANNEL;
       if (!targetUser) {
         return {
-          title: "신고 차단 사용법",
+          title: "신고 블랙리스트 사용법",
           body: {
             facts: [actorFact("telegram", who)],
             lines: [
-              "차단할 신고자의 닉네임을 입력해주세요.",
-              "• 사용법: `/police block [닉네임]` (예: `/police block 수베so`)",
+              "블랙리스트에 등록할 신고자의 닉네임을 입력해주세요.",
+              "• 사용법: `/police black [닉네임]` (또는 `/black [닉네임]`)",
+              "예시: `/police black 수베so`",
             ],
-            hint: "해제는 /police unblock [닉네임]",
+            hint: "해제는 /police unblack [닉네임] 또는 /unblack [닉네임]",
           },
         };
       }
       const { list } = await blockReporter(blob, ch, targetUser);
       return {
         level: "warning",
-        title: "🚫 신고 차단 등록 완료",
+        title: "🚫 신고 블랙리스트 등록 완료",
         suffix: channelTag(ch),
         body: {
           facts: [actorFact("telegram", who)],
           lines: [
             `• 대상 유저: **${targetUser}**`,
             `해당 사용자의 !신고 명령어는 더 이상 접수되지 않으며 알림도 발송되지 않습니다.`,
-            `• 현재 차단 총원: ${list.length}명`,
+            `• 현재 블랙리스트 총원: ${list.length}명`,
           ],
-          hint: `차단을 해제하려면 /police unblock ${targetUser}`,
+          hint: `해제하려면 /police unblack ${targetUser}`,
         },
       };
     }
 
-    if (first === "unblock" || first === "해제") {
+    if (first === "unblack" || first === "unblock" || first === "해제") {
       const targetUser = parts.slice(1).join(" ").trim();
       const ch = PRIMARY_CHANNEL;
       if (!targetUser) {
         return {
-          title: "신고 차단 해제 사용법",
+          title: "신고 블랙리스트 해제 사용법",
           body: {
             facts: [actorFact("telegram", who)],
             lines: [
-              "차단 해제할 신고자의 닉네임을 입력해주세요.",
-              "• 사용법: `/police unblock [닉네임]`",
+              "블랙리스트에서 해제할 신고자의 닉네임을 입력해주세요.",
+              "• 사용법: `/police unblack [닉네임]` (또는 `/unblack [닉네임]`)",
             ],
-            hint: "차단 목록은 /police blocklist",
+            hint: "목록은 /police blacklist 또는 /blacklist",
           },
         };
       }
       const { removed, list } = await unblockReporter(blob, ch, targetUser);
       return {
         level: "resolved",
-        title: removed ? "✅ 신고 차단 해제 완료" : "ℹ️ 차단 목록에 없는 사용자",
+        title: removed ? "✅ 신고 블랙리스트 해제 완료" : "ℹ️ 블랙리스트에 없는 사용자",
         suffix: channelTag(ch),
         body: {
           facts: [actorFact("telegram", who)],
@@ -865,26 +875,26 @@ async function featureToggleReply(
             `• 대상 유저: **${targetUser}**`,
             removed
               ? `해당 사용자의 !신고 기능 제한이 해제되었습니다.`
-              : `해당 사용자는 차단 목록에 등록되어 있지 않습니다.`,
-            `• 현재 차단 총원: ${list.length}명`,
+              : `해당 사용자는 블랙리스트에 등록되어 있지 않습니다.`,
+            `• 현재 블랙리스트 총원: ${list.length}명`,
           ],
-          hint: "목록을 보려면 /police blocklist",
+          hint: "목록을 보려면 /police blacklist",
         },
       };
     }
 
-    if (first === "blocklist" || first === "차단목록" || first === "list" || first === "목록") {
+    if (first === "blacklist" || first === "blocklist" || first === "차단목록" || first === "list" || first === "목록") {
       const ch = PRIMARY_CHANNEL;
       const list = await getBlockedReporters(blob, ch);
       return {
-        title: "🚫 신고 차단 유저 목록",
+        title: "🚫 신고 블랙리스트 목록",
         suffix: channelTag(ch),
         body: {
           facts: [actorFact("telegram", who), `총 ${list.length}명`],
           lines: list.length > 0
             ? list.map((u, i) => `${i + 1}. **${u}**`)
-            : ["현재 차단된 신고자가 없습니다."],
-          hint: "추가: /police block [닉네임] | 해제: /police unblock [닉네임]",
+            : ["현재 등록된 블랙리스트가 없습니다."],
+          hint: "추가: /police black [닉네임] | 해제: /police unblack [닉네임]",
         },
       };
     }
@@ -912,8 +922,8 @@ async function featureToggleReply(
       : await isReportEnabled(blob, ch);
     const blockedList = !isCall ? await getBlockedReporters(blob, ch) : [];
     const blockedSummary = blockedList.length > 0
-      ? `• 🚫 차단된 신고자 (${blockedList.length}명): ${blockedList.slice(0, 5).join(", ")}${blockedList.length > 5 ? ` 외 ${blockedList.length - 5}명` : ""}`
-      : (isCall ? null : "• 🚫 차단된 신고자: 없음");
+      ? `• 🚫 블랙리스트 (${blockedList.length}명): ${blockedList.slice(0, 5).join(", ")}${blockedList.length > 5 ? ` 외 ${blockedList.length - 5}명` : ""}`
+      : (isCall ? null : "• 🚫 블랙리스트: 없음");
 
     return {
       title: `${featureLabel} 기능 상태`,
@@ -929,7 +939,7 @@ async function featureToggleReply(
         ],
         hint: isCall
           ? `상태를 변경하려면 /call on 또는 /call off`
-          : `상태 변경: /police on|off, 악성 신고자 차단: /police block [닉네임]`,
+          : `상태 변경: /police on|off, 유저 차단: /black [닉네임] (목록: /blacklist)`,
       },
     };
   }

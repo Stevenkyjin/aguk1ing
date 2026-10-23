@@ -137,23 +137,29 @@ Deno.test("텔레그램 명령어: /call 및 /police 로 기능 켜기/끄기 �
   assertMatch(resReportOn?.title || "", /!신고 기능 켜짐/);
   assertEquals(await isReportEnabled(blob, CHANNEL), true);
 
-  // 10. /police block 유저 차단
-  const resBlock = await hook("police", "block 악성신고자", "관리자");
-  assertMatch(resBlock?.title || "", /신고 차단 등록 완료/);
-  assertMatch(String(resBlock?.body?.lines?.[0] || ""), /악성신고자/);
+  // 10. /police black 유저 블랙리스트 등록
+  const resBlack = await hook("police", "black 악성신고자", "관리자");
+  assertMatch(resBlack?.title || "", /신고 블랙리스트 등록 완료/);
+  assertMatch(String(resBlack?.body?.lines?.[0] || ""), /악성신고자/);
 
-  // 11. /police blocklist 조회
-  const resList = await hook("police", "blocklist", "관리자");
-  assertMatch(resList?.title || "", /신고 차단 유저 목록/);
+  // 11. /blacklist 단축 명령어 조회
+  const resList = await hook("blacklist", "", "관리자");
+  assertMatch(resList?.title || "", /신고 블랙리스트 목록/);
   assertMatch(String(resList?.body?.lines?.[0] || ""), /악성신고자/);
 
-  // 12. /police 상태 조회 시 차단자 표시
+  // 12. /police 상태 조회 시 블랙리스트 표시
   const resStatusWithBlocked = await hook("police", "", "관리자");
-  assertMatch(String(resStatusWithBlocked?.body?.lines?.[2] || ""), /차단된 신고자/);
+  assertMatch(String(resStatusWithBlocked?.body?.lines?.[2] || ""), /블랙리스트/);
 
-  // 13. /police unblock 유저 차단 해제
-  const resUnblock = await hook("police", "unblock 악성신고자", "관리자");
-  assertMatch(resUnblock?.title || "", /신고 차단 해제 완료/);
+  // 13. /unblack 단축 명령어로 해제
+  const resUnblack = await hook("unblack", "악성신고자", "관리자");
+  assertMatch(resUnblack?.title || "", /신고 블랙리스트 해제 완료/);
+
+  // 14. /police block 호환성
+  const resBlockCompat = await hook("police", "block 호환유저", "관리자");
+  assertMatch(resBlockCompat?.title || "", /신고 블랙리스트 등록 완료/);
+  const resUnblockCompat = await hook("police", "unblock 호환유저", "관리자");
+  assertMatch(resUnblockCompat?.title || "", /신고 블랙리스트 해제 완료/);
 });
 
 Deno.test("!신고: 차단된 신고자는 접수가 거부되고 안내 메시지를 반환한다", async () => {
