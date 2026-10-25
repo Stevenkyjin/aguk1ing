@@ -16324,8 +16324,8 @@ function formatModHits(hits) {
 var SPAM_TRACKER_KEY = "ytchat_spam_tracker";
 function spamTimeoutEnabled() {
   const env3 = typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_TIMEOUT") : void 0;
-  if (env3 !== void 0) return env3.trim() === "1";
-  return false;
+  if (env3 !== void 0) return env3.trim() !== "0";
+  return true;
 }
 function spamWindowMs() {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_WINDOW_SEC") : "") || "");
@@ -16333,7 +16333,7 @@ function spamWindowMs() {
 }
 function spamThreshold() {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_THRESHOLD") : "") || "");
-  return Number.isFinite(v) && v >= 2 ? Math.floor(v) : 3;
+  return Number.isFinite(v) && v >= 2 ? Math.floor(v) : 5;
 }
 function spamTimeoutSeconds() {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_TIMEOUT_SEC") : "") || "");
@@ -16369,9 +16369,10 @@ function stringSimilarity(a, b) {
 }
 function isSpamExempt(text) {
   const t = toNfc(text).trim();
-  if (t.length < 2) return true;
+  if (t.length <= 8) return true;
   if (/^![^\s]+/u.test(t)) return true;
-  if (/^[ㅋㅎ\s!?~^.,]+$/u.test(t)) return true;
+  if (/^[ㄱ-ㅎ\s!?~^.,]+$/u.test(t)) return true;
+  if (/업[!?~^.\s]*$/u.test(t)) return true;
   const withoutEmoji = t.replace(/[\p{Extended_Pictographic}\uFE0F\u200D\s]/gu, "").trim();
   if (withoutEmoji.length === 0) return true;
   return false;
