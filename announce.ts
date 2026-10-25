@@ -905,10 +905,11 @@ export async function handleAnnouncementRunDue(
                   });
                 }
               }
-              // 자동 채금 (YT_AUTO_TIMEOUT=1): 신고 누적 대상을 단계별로 5분씩 누적하여 채팅 금지.
+              // 자동 채금: 신고 누적 또는 도배 감지 대상을 채팅 금지
               for (const t of timeouts) {
                 const durSec = t.durationSeconds || timeoutSeconds();
                 const mins = Math.round(durSec / 60);
+                const nameHint = t.author || t.target;
                 try {
                   const b = await banUser(
                     blob,
@@ -916,19 +917,21 @@ export async function handleAnnouncementRunDue(
                     t.target,
                     "timeout",
                     durSec,
-                    `시청자 신고 ${t.count}명 누적 (${t.step || 1}차 누적 채금)`,
+                    t.reason || `시청자 신고 ${t.count}명 누적 (${t.step || 1}차 누적 채금)`,
+                    nameHint,
                   );
-                  await notifyAlert(blob, "warning", "⛔ 자동 채금 (신고 누적)", {
+                  const displayName = b.displayName || nameHint || t.target;
+                  await notifyAlert(blob, "warning", t.alertTitle || "⛔ 자동 채금 (신고 누적)", {
                     lines: [
-                      `대상: **${t.target}**${b.displayName ? ` (${b.displayName})` : ""}`,
-                      `신고 ${t.count}명 누적 (${t.step || 1}차) → **${mins}분 채팅 금지** 적용`,
-                      "풀려면 `/unban 대상`. 오조치면 `/unban` 후 YT_AUTO_TIMEOUT 조정.",
+                      `대상: **${formatMention(displayName)}** (${b.channelId})`,
+                      t.alertDetail || `신고 ${t.count}명 누적 (${t.step || 1}차) → **${mins}분 채팅 금지** 적용`,
+                      "풀려면 `/unban 대상`. 오조치면 `/unban` 후 설정 조정.",
                     ],
                   });
                 } catch (err) {
                   await notifyAlert(blob, "warning", "자동 채금 실패", {
                     lines: [
-                      `대상: **${t.target}** (신고 ${t.count}명)`,
+                      `대상: **${formatMention(t.author || t.target)}** (${t.reason || `신고 ${t.count}명`})`,
                       `사유: ${String(err).slice(0, 140)}`,
                       "대상을 못 찾았을 수 있어요. `/ban 대상` 으로 직접 조치하세요.",
                     ],

@@ -23,8 +23,13 @@ import {
   parseReport,
   tallyReports,
   ingestChatConsumers,
+  isDuplicateOrSimilar,
+  isSpamExempt,
   readReports,
+  readSpamTracker,
   REPORTS_KEY,
+  stringSimilarity,
+  checkSpamMessages,
 } from "./ytchat.ts";
 
 Deno.test("isLaughMessage: ㅋㅋ·웃음 이모지·lol 을 웃음으로 본다", () => {
@@ -452,4 +457,114 @@ Deno.test("tallyReports: 나이트봇으로 이미 신고한 사용자가 유튜
   assertEquals(alerts.length, 0);
   assertEquals(Object.keys(state.targets["수맘_개굴"].reporters).length, 1);
   assertEquals(Object.values(state.targets["수맘_개굴"].reporters), ["@석이-s1n"]);
+});
+
+Deno.test("stringSimilarity: 텍스트 유사도 검증", () => {
+  assertEquals(stringSimilarity("안녕하세요", "안녕하세요"), 1.0);
+  assertEquals(stringSimilarity("안녕하세요!", "안녕하세요~"), 1.0);
+  assert(stringSimilarity("구독과 좋아요 부탁드립니다", "구독과 좋아요 부탁드립니다ㅋㅋ") >= 0.8);
+  assert(stringSimilarity("오늘 날씨 좋네요", "오늘 저녁 뭐 먹지") < 0.5);
+});
+
+Deno.test("isSpamExempt: 명령어, 단순 웃음/반응, 짧은 이모지 제외 검증", () => {
+  assertEquals(isSpamExempt("!출석"), true);
+  assertEquals(isSpamExempt("!참여 상품권"), true);
+  assertEquals(isSpamExempt("ㅋㅋㅋㅋ"), true);
+  assertEquals(isSpamExempt("ㅎㅎㅎㅎ"), true);
+  assertEquals(isSpamExempt("???"), true);
+  assertEquals(isSpamExempt("❤️"), true);
+  assertEquals(isSpamExempt("도배하는 문장입니다"), false);
+  assertEquals(isSpamExempt("사칭 계정 주의하세요"), false);
+});
+
+Deno.test("isDuplicateOrSimilar: 완전 일치, 부호 차이, 끝자리 숫자/부호 우회 방어 검증", () => {
+  assertEquals(isDuplicateOrSimilar("동일한 내용", "동일한 내용"), true);
+  assertEquals(isDuplicateOrSimilar("동일한 내용!", "동일한 내용~"), true);
+  assertEquals(isDuplicateOrSimilar("도배테스트 1", "도배테스트 2"), true);
+  assertEquals(isDuplicateOrSimilar("구독 부탁해요", "구독 부탁해요!!"), true);
+  assertEquals(isDuplicateOrSimilar("전혀 다른 문장", "완전히 다른 내용"), false);
+});
+
+Deno.test("checkSpamMessages: 1분 이내 동일/유사 문장 3회 도배 시 5분(300초) 자동 채금", () => {
+  const state = { authors: {} };
+  const baseTime = Date.parse("2026-10-25T12:00:00.000Z");
+
+  // 1회차 메시지 -> 채금 없음
+  let timeouts = checkSpamMessages(state, [
+    { publishedAt: "2026-10-25T12:00:10.000Z", text: "구독과 좋아요 부탁드립니다", authorId: "UC_spammer1", author: "스패머1" },
+  ], baseTime + 10_000);
+  assertEquals(timeouts.length, 0);
+
+  // 2회차 유사 메시지 (문장 부호 차이) -> 채금 없음
+  timeouts = checkSpamMessages(state, [
+    { publishedAt: "2026-10-25T12:00:20.000Z", text: "구독과 좋아요 부탁드립니다!", authorId: "UC_spammer1", author: "스패머1" },
+  ], baseTime + 20_000);
+  assertEquals(timeouts.length, 0);
+
+  // 3회차 유사 메시지 (80% 이상 유사) -> 3회 누적으로 즉시 5분(300초) 자동 채금 발동!
+  timeouts = checkSpamMessages(state, [
+    { publishedAt: "2026-10-25T12:00:30.000Z", text: "구독과 좋아요 부탁드립니다~~", authorId: "UC_spammer1", author: "스패머1" },
+  ], baseTime + 30_000);
+  assertEquals(timeouts.length, 1);
+  assertEquals(timeouts[0].target, "UC_spammer1");
+  assertEquals(timeouts[0].author, "스패머1");
+  assertEquals(timeouts[0].durationSeconds, 300); // 5분
+  assertEquals(timeouts[0].count, 3);
+  assert(timeouts[0].reason?.includes("도배"));
+
+  // 동일 윈도우 내 4회차 메시지 추가 -> 이미 타임아웃 처리되어 중복 채금 없음
+  timeouts = checkSpamMessages(state, [
+    { publishedAt: "2026-10-25T12:00:40.000Z", text: "구독과 좋아요 부탁드립니다", authorId: "UC_spammer1", author: "스패머1" },
+  ], baseTime + 40_000);
+  assertEquals(timeouts.length, 0);
+});
+
+Deno.test("checkSpamMessages: 서로 다른 사용자, 단순 웃음, 명령어는 도배 채금되지 않음", () => {
+  const state = { authors: {} };
+  const baseTime = Date.parse("2026-10-25T12:00:00.000Z");
+
+  // 서로 다른 사용자가 같은 말 1회씩 전송 -> 채금 없음
+  let timeouts = checkSpamMessages(state, [
+    { publishedAt: "2026-10-25T12:00:10.000Z", text: "안녕하세요", authorId: "UC_user1", author: "유저1" },
+    { publishedAt: "2026-10-25T12:00:15.000Z", text: "안녕하세요", authorId: "UC_user2", author: "유저2" },
+    { publishedAt: "2026-10-25T12:00:20.000Z", text: "안녕하세요", authorId: "UC_user3", author: "유저3" },
+  ], baseTime + 20_000);
+  assertEquals(timeouts.length, 0);
+
+  // 한 사용자가 ㅋㅋㅋ 3회 연속 전송 -> 단순 웃음이므로 채금 없음
+  timeouts = checkSpamMessages(state, [
+    { publishedAt: "2026-10-25T12:00:25.000Z", text: "ㅋㅋㅋㅋ", authorId: "UC_user4", author: "웃는사람" },
+    { publishedAt: "2026-10-25T12:00:30.000Z", text: "ㅋㅋㅋㅋㅋ", authorId: "UC_user4", author: "웃는사람" },
+    { publishedAt: "2026-10-25T12:00:35.000Z", text: "ㅋㅋㅋㅋ", authorId: "UC_user4", author: "웃는사람" },
+  ], baseTime + 35_000);
+  assertEquals(timeouts.length, 0);
+
+  // 한 사용자가 !출석 3회 연속 전송 -> 명령어이므로 채금 없음
+  timeouts = checkSpamMessages(state, [
+    { publishedAt: "2026-10-25T12:00:40.000Z", text: "!출석", authorId: "UC_user5", author: "출석자" },
+    { publishedAt: "2026-10-25T12:00:45.000Z", text: "!출석", authorId: "UC_user5", author: "출석자" },
+    { publishedAt: "2026-10-25T12:00:50.000Z", text: "!출석", authorId: "UC_user5", author: "출석자" },
+  ], baseTime + 50_000);
+  assertEquals(timeouts.length, 0);
+});
+
+Deno.test("ingestChatConsumers: 도배 감지 시 timeouts 배열에 5분 자동 채금 전달", async () => {
+  const store = new Map<string, unknown>();
+  const blob = {
+    getJSON: (k: string) => Promise.resolve(store.has(k) ? JSON.parse(JSON.stringify(store.get(k))) : undefined),
+    setJSON: (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); return Promise.resolve(); },
+    delete: (k: string) => { store.delete(k); return Promise.resolve(); },
+  };
+
+  const msgs = [
+    { publishedAt: "2026-10-25T12:00:00.000Z", text: "링크 홍보합니다 도배글", authorId: "UC_spammer_test", author: "도배꾼" },
+    { publishedAt: "2026-10-25T12:00:10.000Z", text: "링크 홍보합니다 도배글!", authorId: "UC_spammer_test", author: "도배꾼" },
+    { publishedAt: "2026-10-25T12:00:20.000Z", text: "링크 홍보합니다 도배글~", authorId: "UC_spammer_test", author: "도배꾼" },
+  ];
+
+  const res = await ingestChatConsumers(blob as never, "vid_spam_test", msgs);
+  assertEquals(res.timeouts.length, 1);
+  assertEquals(res.timeouts[0].target, "UC_spammer_test");
+  assertEquals(res.timeouts[0].durationSeconds, 300); // 5분
+  assert(res.timeouts[0].reason?.includes("도배"));
 });

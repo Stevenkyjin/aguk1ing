@@ -12,7 +12,7 @@
 // 쓰기(명령 답장·모더레이션)는 이 파일에 없다. (#5·#6 에서 확장) 지금은 전부 읽기 전용이다.
 
 import { type BlobStore, getJSONOr } from "./core.ts";
-import { deduplicateReporters, extractReportTarget, normalizeReporterName } from "./shared.ts";
+import { deduplicateReporters, extractReportTarget, normalizeReporterName, toNfc } from "./shared.ts";
 import {
   addDrawEntry,
   CHAT_ACTIVITY_KEY,
@@ -340,6 +340,10 @@ export type TimeoutAction = {
   count: number;
   durationSeconds: number;
   step: number;
+  author?: string;
+  reason?: string;
+  alertTitle?: string;
+  alertDetail?: string;
 };
 
 // 몇 명이 같은 대상을 신고하면 알릴지. 기본 1(첫 신고부터). 많게 잡으면 장난 신고를 거른다.
@@ -751,6 +755,197 @@ export function formatModHits(hits: ModHit[]): string[] {
   ].filter(Boolean);
 }
 
+// ── #6.5 단시간 동일/유사 문장 도배 감지 및 자동 채금 ─────────
+export const SPAM_TRACKER_KEY = "ytchat_spam_tracker";
+
+export type SpamTracker = {
+  videoId?: string;
+  authors: Record<
+    string,
+    {
+      author: string;
+      messages: { text: string; at: number }[];
+      lastTimeoutAt?: number;
+    }
+  >;
+};
+
+export function spamTimeoutEnabled(): boolean {
+  const env = typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_TIMEOUT") : undefined;
+  if (env !== undefined) return env.trim() !== "0";
+  return true;
+}
+
+export function spamWindowMs(): number {
+  const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_WINDOW_SEC") : "") || "");
+  return (Number.isFinite(v) && v >= 10 ? Math.floor(v) : 60) * 1000;
+}
+
+export function spamThreshold(): number {
+  const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_THRESHOLD") : "") || "");
+  return Number.isFinite(v) && v >= 2 ? Math.floor(v) : 3;
+}
+
+export function spamTimeoutSeconds(): number {
+  const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_TIMEOUT_SEC") : "") || "");
+  return Number.isFinite(v) && v >= 10 ? Math.min(Math.floor(v), 86400) : 300; // 기본 5분(300초)
+}
+
+// 텍스트 유사도 계산 (Levenshtein 거리 기반, 0.0 ~ 1.0)
+export function stringSimilarity(a: string, b: string): number {
+  const s1 = toNfc(a).trim().toLowerCase().replace(/\s+/g, " ");
+  const s2 = toNfc(b).trim().toLowerCase().replace(/\s+/g, " ");
+  if (s1 === s2) return 1.0;
+  if (!s1 || !s2) return 0.0;
+
+  // 문장 부호 및 기호 제외 순수 글자 일치 검사
+  const c1 = s1.replace(/[^\p{L}\p{N}]+/gu, "");
+  const c2 = s2.replace(/[^\p{L}\p{N}]+/gu, "");
+  if (c1 && c1 === c2) return 1.0;
+
+  const len1 = s1.length;
+  const len2 = s2.length;
+  const maxLen = Math.max(len1, len2);
+  if (maxLen === 0) return 1.0;
+
+  let prev = new Array(len2 + 1);
+  let curr = new Array(len2 + 1);
+  for (let j = 0; j <= len2; j++) prev[j] = j;
+
+  for (let i = 1; i <= len1; i++) {
+    curr[0] = i;
+    const char1 = s1.charCodeAt(i - 1);
+    for (let j = 1; j <= len2; j++) {
+      const cost = char1 === s2.charCodeAt(j - 1) ? 0 : 1;
+      curr[j] = Math.min(
+        prev[j] + 1,
+        curr[j - 1] + 1,
+        prev[j - 1] + cost,
+      );
+    }
+    const temp = prev;
+    prev = curr;
+    curr = temp;
+  }
+  return Math.max(0, 1 - prev[len2] / maxLen);
+}
+
+// 도배 판정 제외 대상 여부 (명령어, 단순 웃음/리액션, 이모지 전용 등)
+export function isSpamExempt(text: string): boolean {
+  const t = toNfc(text).trim();
+  if (t.length < 2) return true;
+  // !명령어 (예: !출석, !참여, !스택)
+  if (/^![^\s]+/u.test(t)) return true;
+  // 순수 웃음/단순 반응 (ㅋ, ㅎ, ?, !, ~, ^, ., 공백만으로 구성된 경우)
+  if (/^[ㅋㅎ\s!?~^.,]+$/u.test(t)) return true;
+  // 이모지만으로 구성된 짧은 메시지
+  const withoutEmoji = t.replace(/[\p{Extended_Pictographic}\uFE0F\u200D\s]/gu, "").trim();
+  if (withoutEmoji.length === 0) return true;
+  return false;
+}
+
+// 완전 일치 또는 유사도(기본 80% 이상) 판정
+export function isDuplicateOrSimilar(a: string, b: string, threshold = 0.8): boolean {
+  const s1 = toNfc(a).trim().toLowerCase().replace(/\s+/g, " ");
+  const s2 = toNfc(b).trim().toLowerCase().replace(/\s+/g, " ");
+  if (s1 === s2) return true;
+  if (!s1 || !s2) return false;
+
+  // 문장 부호/공백 제외 일치
+  const c1 = s1.replace(/[^\p{L}\p{N}]+/gu, "");
+  const c2 = s2.replace(/[^\p{L}\p{N}]+/gu, "");
+  if (c1 && c1 === c2) return true;
+
+  // 뒤에 숫자나 부호만 바꿔서 우회하는 경우 (예: "도배 1", "도배 2")
+  const base1 = s1.replace(/[\d\s!?~^.,]+$/gu, "");
+  const base2 = s2.replace(/[\d\s!?~^.,]+$/gu, "");
+  if (base1.length >= 2 && base1 === base2) return true;
+
+  return stringSimilarity(s1, s2) >= threshold;
+}
+
+export async function readSpamTracker(blob: Pick<BlobStore, "getJSON">): Promise<SpamTracker> {
+  const st = await getJSONOr<SpamTracker | null>(blob, SPAM_TRACKER_KEY, null);
+  return st && typeof st === "object" && st.authors ? st : { authors: {} };
+}
+
+export function checkSpamMessages(
+  state: SpamTracker,
+  messages: ChatMessage[],
+  now = Date.now(),
+): TimeoutAction[] {
+  if (!state.authors) state.authors = {};
+  const timeouts: TimeoutAction[] = [];
+  const ignore = reportIgnore();
+  const windowMs = spamWindowMs();
+  const threshold = spamThreshold();
+  const durSec = spamTimeoutSeconds();
+
+  for (const m of messages) {
+    if (!m.text || !m.authorId) continue;
+    if (isSpamExempt(m.text)) continue;
+
+    const authorId = m.authorId.trim();
+    const authorName = (m.author || "").trim();
+    const authorNorm = (authorName || authorId).replace(/^[@＠]+/, "").toLowerCase();
+
+    // 보호 대상(화이트리스트)은 도배 채금에서 제외
+    if (ignore.includes(authorId.toLowerCase()) || (authorNorm && ignore.includes(authorNorm))) {
+      continue;
+    }
+
+    const entry = state.authors[authorId] = state.authors[authorId] ?? {
+      author: authorName,
+      messages: [],
+    };
+    if (authorName) entry.author = authorName;
+
+    let at = m.publishedAt ? Date.parse(m.publishedAt) : now;
+    if (!Number.isFinite(at)) at = now;
+
+    // 이미 최근 타임아웃을 받았다면 해당 윈도우 내 중복 채금 방어
+    if (entry.lastTimeoutAt && (at - entry.lastTimeoutAt < windowMs)) {
+      continue;
+    }
+
+    // 윈도우(기본 60초) 지난 과거 메시지 정리
+    entry.messages = entry.messages.filter((prev) => at - prev.at <= windowMs && at >= prev.at - 5000);
+
+    // 새 메시지 추가
+    entry.messages.push({ text: m.text, at });
+
+    // 현재 메시지와 동일/유사한 메시지 카운트
+    const matching = entry.messages.filter((prev) => isDuplicateOrSimilar(prev.text, m.text));
+
+    if (matching.length >= threshold) {
+      entry.lastTimeoutAt = at;
+      entry.messages = entry.messages.filter((prev) => !matching.includes(prev));
+
+      const mins = Math.round(durSec / 60);
+      timeouts.push({
+        target: authorId,
+        author: authorName,
+        count: matching.length,
+        durationSeconds: durSec,
+        step: 1,
+        reason: `단시간 동일/유사 문장 도배 (${matching.length}회 반복): "${m.text.slice(0, 30)}"`,
+        alertTitle: "⛔ 자동 채금 (도배 감지)",
+        alertDetail: `1분 내 동일/유사 문장 ${matching.length}회 반복 도배 → **${mins}분 채팅 금지** 적용\n• 도배 내용: \`${m.text.slice(0, 60)}\``,
+      });
+    }
+  }
+
+  // 메모리 정리: 10분 이상 지난 비활성 유저 정리
+  for (const [k, v] of Object.entries(state.authors)) {
+    v.messages = v.messages.filter((m) => now - m.at <= windowMs);
+    if (v.messages.length === 0 && (!v.lastTimeoutAt || now - v.lastTimeoutAt > 600_000)) {
+      delete state.authors[k];
+    }
+  }
+
+  return timeouts;
+}
+
 // ── blob 래퍼 & run-due 소비자 묶음 ───────────────────────────
 export async function readVote(blob: Pick<BlobStore, "getJSON">): Promise<VoteState | null> {
   return await getJSONOr<VoteState | null>(blob, VOTE_KEY, null);
@@ -870,6 +1065,21 @@ export async function ingestChatConsumers(
     await blob.setJSON(REPORTS_KEY, rs);
   } catch (err) {
     console.error("시청자 신고 집계 오류:", String(err));
+  }
+  // 단시간 동일/유사 문장 도배 감지 및 자동 채금 (기본 5분)
+  if (spamTimeoutEnabled() && messages.length > 0) {
+    try {
+      const spamTracker = await readSpamTracker(blob);
+      if (videoId && spamTracker.videoId !== videoId) {
+        spamTracker.videoId = videoId;
+        spamTracker.authors = {};
+      }
+      const spamTimeouts = checkSpamMessages(spamTracker, messages);
+      timeouts.push(...spamTimeouts);
+      await blob.setJSON(SPAM_TRACKER_KEY, spamTracker);
+    } catch (err) {
+      console.error("도배 감지 오류:", String(err));
+    }
   }
   // 모더레이션: 켜져 있으면 위반 목록 (신고 발송은 부르는 쪽에서)
   const modHits = moderationEnabled() ? moderationHits(messages, bannedWords()) : [];
