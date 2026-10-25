@@ -19,7 +19,7 @@ Val Town 코드와 함께 도는 Cloudflare Workers. 장애 대응·인수인계
   (헤더 `x-announcement-key: <ANNOUNCEMENT_CRON_SECRET>`)
 - 받는 쪽이 한 번에 처리한다: 예약 공지 발송 + 방송 시간 알림(리방)·방송 시작/종료·결산 + 엑셀 자동 타이머 + 상태 점검
   (`main.ts` → `handleAnnouncementRunDue`, `announce.ts`, `syncExcelTimer`, `checkHealth`)
-- 1.9.x ~ 2.2.0(옵트인, `YT_CHAT_ENABLED=1`): 같은 run-due 안에서 라이브 채팅도 처리한다 — 채팅 폴링(하이라이트 액기스 선별 및 화력 점수 기반 보존, 투표, 명령통계, 시청자 신고 무응답/중복 방지, 스피드 퀴즈 감지, 출석/추첨 수집, 채팅 활력 집계),
+- 1.9.x ~ 2.3.0(옵트인, `YT_CHAT_ENABLED=1`): 같은 run-due 안에서 라이브 채팅도 처리한다 — 채팅 폴링(하이라이트 액기스 선별 및 화력 점수 기반 보존, 투표, 명령통계, 시청자 신고 무응답/중복 방지, 스피드 퀴즈 감지, 출석/추첨 수집, 채팅 활력 집계, 단시간 동일/유사 문장 도배 자동 5분 채금),
   `YT_MOD_ENABLED` 위반 신고, `YT_AUTO_TIMEOUT` 자동 채금, `YT_VOD_COMMENT` 방송 종료 후 VOD 하이라이트 댓글(자연스러운 지속시간 표기 및 통일된 헤더).
   모두 실패해도 run-due 본 작업(공지·타이머)은 계속된다. 유튜브 호출은 모더레이터 OAuth 토큰을 쓴다. (`ytchat.ts` · `youtube_mod.ts`)
 - 확인된 동작 (외부에서 호출해 검증):
