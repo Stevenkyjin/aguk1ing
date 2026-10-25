@@ -16321,6 +16321,137 @@ function formatModHits(hits) {
     hits.length > top.length ? `\u2026\uC678 ${hits.length - top.length}\uAC74` : ""
   ].filter(Boolean);
 }
+var SPAM_TRACKER_KEY = "ytchat_spam_tracker";
+function spamTimeoutEnabled() {
+  const env3 = typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_TIMEOUT") : void 0;
+  if (env3 !== void 0) return env3.trim() !== "0";
+  return true;
+}
+function spamWindowMs() {
+  const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_WINDOW_SEC") : "") || "");
+  return (Number.isFinite(v) && v >= 10 ? Math.floor(v) : 60) * 1e3;
+}
+function spamThreshold() {
+  const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_THRESHOLD") : "") || "");
+  return Number.isFinite(v) && v >= 2 ? Math.floor(v) : 3;
+}
+function spamTimeoutSeconds() {
+  const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_TIMEOUT_SEC") : "") || "");
+  return Number.isFinite(v) && v >= 10 ? Math.min(Math.floor(v), 86400) : 300;
+}
+function stringSimilarity(a, b) {
+  const s1 = toNfc(a).trim().toLowerCase().replace(/\s+/g, " ");
+  const s2 = toNfc(b).trim().toLowerCase().replace(/\s+/g, " ");
+  if (s1 === s2) return 1;
+  if (!s1 || !s2) return 0;
+  const c1 = s1.replace(/[^\p{L}\p{N}]+/gu, "");
+  const c2 = s2.replace(/[^\p{L}\p{N}]+/gu, "");
+  if (c1 && c1 === c2) return 1;
+  const len1 = s1.length;
+  const len2 = s2.length;
+  const maxLen = Math.max(len1, len2);
+  if (maxLen === 0) return 1;
+  let prev = new Array(len2 + 1);
+  let curr = new Array(len2 + 1);
+  for (let j = 0; j <= len2; j++) prev[j] = j;
+  for (let i = 1; i <= len1; i++) {
+    curr[0] = i;
+    const char1 = s1.charCodeAt(i - 1);
+    for (let j = 1; j <= len2; j++) {
+      const cost = char1 === s2.charCodeAt(j - 1) ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    const temp = prev;
+    prev = curr;
+    curr = temp;
+  }
+  return Math.max(0, 1 - prev[len2] / maxLen);
+}
+function isSpamExempt(text) {
+  const t = toNfc(text).trim();
+  if (t.length < 2) return true;
+  if (/^![^\s]+/u.test(t)) return true;
+  if (/^[ㅋㅎ\s!?~^.,]+$/u.test(t)) return true;
+  const withoutEmoji = t.replace(/[\p{Extended_Pictographic}\uFE0F\u200D\s]/gu, "").trim();
+  if (withoutEmoji.length === 0) return true;
+  return false;
+}
+function isDuplicateOrSimilar(a, b, threshold = 0.8) {
+  const s1 = toNfc(a).trim().toLowerCase().replace(/\s+/g, " ");
+  const s2 = toNfc(b).trim().toLowerCase().replace(/\s+/g, " ");
+  if (s1 === s2) return true;
+  if (!s1 || !s2) return false;
+  const c1 = s1.replace(/[^\p{L}\p{N}]+/gu, "");
+  const c2 = s2.replace(/[^\p{L}\p{N}]+/gu, "");
+  if (c1 && c1 === c2) return true;
+  const base1 = s1.replace(/[\d\s!?~^.,]+$/gu, "");
+  const base2 = s2.replace(/[\d\s!?~^.,]+$/gu, "");
+  if (base1.length >= 2 && base1 === base2) return true;
+  return stringSimilarity(s1, s2) >= threshold;
+}
+async function readSpamTracker(blob) {
+  const st = await getJSONOr(blob, SPAM_TRACKER_KEY, null);
+  return st && typeof st === "object" && st.authors ? st : {
+    authors: {}
+  };
+}
+function checkSpamMessages(state, messages, now = Date.now()) {
+  if (!state.authors) state.authors = {};
+  const timeouts = [];
+  const ignore = reportIgnore();
+  const windowMs = spamWindowMs();
+  const threshold = spamThreshold();
+  const durSec = spamTimeoutSeconds();
+  for (const m of messages) {
+    if (!m.text || !m.authorId) continue;
+    if (isSpamExempt(m.text)) continue;
+    const authorId = m.authorId.trim();
+    const authorName = (m.author || "").trim();
+    const authorNorm = (authorName || authorId).replace(/^[@＠]+/, "").toLowerCase();
+    if (ignore.includes(authorId.toLowerCase()) || authorNorm && ignore.includes(authorNorm)) {
+      continue;
+    }
+    const entry = state.authors[authorId] = state.authors[authorId] ?? {
+      author: authorName,
+      messages: []
+    };
+    if (authorName) entry.author = authorName;
+    let at = m.publishedAt ? Date.parse(m.publishedAt) : now;
+    if (!Number.isFinite(at)) at = now;
+    if (entry.lastTimeoutAt && at - entry.lastTimeoutAt < windowMs) {
+      continue;
+    }
+    entry.messages = entry.messages.filter((prev) => at - prev.at <= windowMs && at >= prev.at - 5e3);
+    entry.messages.push({
+      text: m.text,
+      at
+    });
+    const matching = entry.messages.filter((prev) => isDuplicateOrSimilar(prev.text, m.text));
+    if (matching.length >= threshold) {
+      entry.lastTimeoutAt = at;
+      entry.messages = entry.messages.filter((prev) => !matching.includes(prev));
+      const mins = Math.round(durSec / 60);
+      timeouts.push({
+        target: authorId,
+        author: authorName,
+        count: matching.length,
+        durationSeconds: durSec,
+        step: 1,
+        reason: `\uB2E8\uC2DC\uAC04 \uB3D9\uC77C/\uC720\uC0AC \uBB38\uC7A5 \uB3C4\uBC30 (${matching.length}\uD68C \uBC18\uBCF5): "${m.text.slice(0, 30)}"`,
+        alertTitle: "\u26D4 \uC790\uB3D9 \uCC44\uAE08 (\uB3C4\uBC30 \uAC10\uC9C0)",
+        alertDetail: `1\uBD84 \uB0B4 \uB3D9\uC77C/\uC720\uC0AC \uBB38\uC7A5 ${matching.length}\uD68C \uBC18\uBCF5 \uB3C4\uBC30 \u2192 **${mins}\uBD84 \uCC44\uD305 \uAE08\uC9C0** \uC801\uC6A9
+\u2022 \uB3C4\uBC30 \uB0B4\uC6A9: \`${m.text.slice(0, 60)}\``
+      });
+    }
+  }
+  for (const [k, v] of Object.entries(state.authors)) {
+    v.messages = v.messages.filter((m) => now - m.at <= windowMs);
+    if (v.messages.length === 0 && (!v.lastTimeoutAt || now - v.lastTimeoutAt > 6e5)) {
+      delete state.authors[k];
+    }
+  }
+  return timeouts;
+}
 async function readVote(blob) {
   return await getJSONOr(blob, VOTE_KEY, null);
 }
@@ -16426,6 +16557,20 @@ async function ingestChatConsumers(blob, videoId, messages) {
     await blob.setJSON(REPORTS_KEY, rs);
   } catch (err) {
     console.error("\uC2DC\uCCAD\uC790 \uC2E0\uACE0 \uC9D1\uACC4 \uC624\uB958:", String(err));
+  }
+  if (spamTimeoutEnabled() && messages.length > 0) {
+    try {
+      const spamTracker = await readSpamTracker(blob);
+      if (videoId && spamTracker.videoId !== videoId) {
+        spamTracker.videoId = videoId;
+        spamTracker.authors = {};
+      }
+      const spamTimeouts = checkSpamMessages(spamTracker, messages);
+      timeouts.push(...spamTimeouts);
+      await blob.setJSON(SPAM_TRACKER_KEY, spamTracker);
+    } catch (err) {
+      console.error("\uB3C4\uBC30 \uAC10\uC9C0 \uC624\uB958:", String(err));
+    }
   }
   const modHits = moderationEnabled() ? moderationHits(messages, bannedWords()) : [];
   return {
@@ -19503,19 +19648,21 @@ async function handleAnnouncementRunDue(req, url, blob) {
             for (const t of timeouts) {
               const durSec = t.durationSeconds || timeoutSeconds();
               const mins = Math.round(durSec / 60);
+              const nameHint = t.author || t.target;
               try {
-                const b = await banUser(blob, url, t.target, "timeout", durSec, `\uC2DC\uCCAD\uC790 \uC2E0\uACE0 ${t.count}\uBA85 \uB204\uC801 (${t.step || 1}\uCC28 \uB204\uC801 \uCC44\uAE08)`);
-                await notifyAlert(blob, "warning", "\u26D4 \uC790\uB3D9 \uCC44\uAE08 (\uC2E0\uACE0 \uB204\uC801)", {
+                const b = await banUser(blob, url, t.target, "timeout", durSec, t.reason || `\uC2DC\uCCAD\uC790 \uC2E0\uACE0 ${t.count}\uBA85 \uB204\uC801 (${t.step || 1}\uCC28 \uB204\uC801 \uCC44\uAE08)`, nameHint);
+                const displayName = b.displayName || nameHint || t.target;
+                await notifyAlert(blob, "warning", t.alertTitle || "\u26D4 \uC790\uB3D9 \uCC44\uAE08 (\uC2E0\uACE0 \uB204\uC801)", {
                   lines: [
-                    `\uB300\uC0C1: **${t.target}**${b.displayName ? ` (${b.displayName})` : ""}`,
-                    `\uC2E0\uACE0 ${t.count}\uBA85 \uB204\uC801 (${t.step || 1}\uCC28) \u2192 **${mins}\uBD84 \uCC44\uD305 \uAE08\uC9C0** \uC801\uC6A9`,
-                    "\uD480\uB824\uBA74 `/unban \uB300\uC0C1`. \uC624\uC870\uCE58\uBA74 `/unban` \uD6C4 YT_AUTO_TIMEOUT \uC870\uC815."
+                    `\uB300\uC0C1: **${formatMention(displayName)}** (${b.channelId})`,
+                    t.alertDetail || `\uC2E0\uACE0 ${t.count}\uBA85 \uB204\uC801 (${t.step || 1}\uCC28) \u2192 **${mins}\uBD84 \uCC44\uD305 \uAE08\uC9C0** \uC801\uC6A9`,
+                    "\uD480\uB824\uBA74 `/unban \uB300\uC0C1`. \uC624\uC870\uCE58\uBA74 `/unban` \uD6C4 \uC124\uC815 \uC870\uC815."
                   ]
                 });
               } catch (err) {
                 await notifyAlert(blob, "warning", "\uC790\uB3D9 \uCC44\uAE08 \uC2E4\uD328", {
                   lines: [
-                    `\uB300\uC0C1: **${t.target}** (\uC2E0\uACE0 ${t.count}\uBA85)`,
+                    `\uB300\uC0C1: **${formatMention(t.author || t.target)}** (${t.reason || `\uC2E0\uACE0 ${t.count}\uBA85`})`,
                     `\uC0AC\uC720: ${String(err).slice(0, 140)}`,
                     "\uB300\uC0C1\uC744 \uBABB \uCC3E\uC558\uC744 \uC218 \uC788\uC5B4\uC694. `/ban \uB300\uC0C1` \uC73C\uB85C \uC9C1\uC811 \uC870\uCE58\uD558\uC138\uC694."
                   ]
