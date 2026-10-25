@@ -12486,7 +12486,9 @@ var DONATION_UNITS = [
 var PRIMARY_ITEMS = new Set(DONATION_UNITS.filter((u) => u.primary).map((u) => u.item));
 var DONATION_UNITS_TEXT = DONATION_UNITS.map((u) => `${u.unit.toLocaleString("ko-KR")}\uC6D0(${u.item})`).join("\xB7");
 var DONATION_EXCLUDED_AMOUNTS = /* @__PURE__ */ new Set([
-  3e4
+  3e4,
+  15e4,
+  3e5
 ]);
 var DONATION_OPPOSITE = {
   "\uD761\uC5F0": "\uAE08\uC5F0",
