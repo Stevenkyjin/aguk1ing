@@ -772,8 +772,8 @@ export type SpamTracker = {
 
 export function spamTimeoutEnabled(): boolean {
   const env = typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_TIMEOUT") : undefined;
-  if (env !== undefined) return env.trim() === "1";
-  return false; // 긴급 비활성화: 기본 꺼짐
+  if (env !== undefined) return env.trim() !== "0";
+  return true;
 }
 
 export function spamWindowMs(): number {
@@ -783,7 +783,7 @@ export function spamWindowMs(): number {
 
 export function spamThreshold(): number {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_THRESHOLD") : "") || "");
-  return Number.isFinite(v) && v >= 2 ? Math.floor(v) : 3;
+  return Number.isFinite(v) && v >= 2 ? Math.floor(v) : 5; // 기본 5회 반복 시 채금
 }
 
 export function spamTimeoutSeconds(): number {
@@ -830,15 +830,18 @@ export function stringSimilarity(a: string, b: string): number {
   return Math.max(0, 1 - prev[len2] / maxLen);
 }
 
-// 도배 판정 제외 대상 여부 (명령어, 단순 웃음/리액션, 이모지 전용 등)
+// 도배 판정 제외 대상 여부 (8자 이하 짧은 연호/응원, 명령어, 자음/초성/웃음/반응, 이모지 등)
 export function isSpamExempt(text: string): boolean {
   const t = toNfc(text).trim();
-  if (t.length < 2) return true;
+  // 8자 이하의 짧은 단어/연호(예: "누구업 누구업", "수혁업", "ㅋㄹㅇ", "나이스", "대박")는 무조건 허용
+  if (t.length <= 8) return true;
   // !명령어 (예: !출석, !참여, !스택)
   if (/^![^\s]+/u.test(t)) return true;
-  // 순수 웃음/단순 반응 (ㅋ, ㅎ, ?, !, ~, ^, ., 공백만으로 구성된 경우)
-  if (/^[ㅋㅎ\s!?~^.,]+$/u.test(t)) return true;
-  // 이모지만으로 구성된 짧은 메시지
+  // 순수 자음/초성/웃음/반응 (ㅋ, ㅎ, ㅋㄹㅇ, ㅅㅅ, ㄲㅂ, ㄷㄷ, ?, !, ~, ^, ., 공백만으로 구성된 경우)
+  if (/^[ㄱ-ㅎ\s!?~^.,]+$/u.test(t)) return true;
+  // ~업 으로 끝나는 방송 응원 연호 (예: "OOO업", "누구누구업")
+  if (/업[!?~^.\s]*$/u.test(t)) return true;
+  // 이모지만으로 구성된 메시지
   const withoutEmoji = t.replace(/[\p{Extended_Pictographic}\uFE0F\u200D\s]/gu, "").trim();
   if (withoutEmoji.length === 0) return true;
   return false;
