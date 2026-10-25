@@ -163,7 +163,7 @@ deno eval 'const pw=prompt("비밀번호:")??"";const it=600000;const s=crypto.g
 | `YT_AUTO_TIMEOUT` | 꺼짐 | `1`이면 `!신고` 누적 대상 자동 채금 (아래 2개로 조정) |
 | `YT_REPORT_TIMEOUT_AT` | 3 | 자동 채금까지 필요한 서로 다른 신고자 수 |
 | `YT_REPORT_TIMEOUT_SEC` | 300 | 자동 채금 시 채팅 금지 시간(초, 5분) |
-| `YT_SPAM_TIMEOUT` | 켜짐 | `0`이 아니면 단시간 동일/유사 문장 도배 시 자동 채금 (아래 3개로 조정) |
+| `YT_SPAM_TIMEOUT` | 꺼짐 | `1`이면 단시간 동일/유사 문장 도배 시 자동 채금 (아래 3개로 조정) |
 | `YT_SPAM_THRESHOLD` | 3 | 도배 판정 반복 횟수 (기본 3회) |
 | `YT_SPAM_WINDOW_SEC` | 60 | 도배 감지 시간 창 (초, 기본 60초) |
 | `YT_SPAM_TIMEOUT_SEC` | 300 | 도배 자동 채금 시간 (초, 기본 300초 = 5분) |

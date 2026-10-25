@@ -772,8 +772,8 @@ export type SpamTracker = {
 
 export function spamTimeoutEnabled(): boolean {
   const env = typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_TIMEOUT") : undefined;
-  if (env !== undefined) return env.trim() !== "0";
-  return true;
+  if (env !== undefined) return env.trim() === "1";
+  return false; // 긴급 비활성화: 기본 꺼짐
 }
 
 export function spamWindowMs(): number {
