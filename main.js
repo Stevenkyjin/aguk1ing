@@ -16324,8 +16324,8 @@ function formatModHits(hits) {
 var SPAM_TRACKER_KEY = "ytchat_spam_tracker";
 function spamTimeoutEnabled() {
   const env3 = typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_TIMEOUT") : void 0;
-  if (env3 !== void 0) return env3.trim() !== "0";
-  return true;
+  if (env3 !== void 0) return env3.trim() === "1";
+  return false;
 }
 function spamWindowMs() {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_WINDOW_SEC") : "") || "");
