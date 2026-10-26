@@ -16335,7 +16335,7 @@ function spamWindowMs() {
 }
 function spamThreshold() {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_THRESHOLD") : "") || "");
-  return Number.isFinite(v) && v >= 2 ? Math.floor(v) : 5;
+  return Number.isFinite(v) && v >= 2 ? Math.floor(v) : 10;
 }
 function spamTimeoutSeconds() {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_TIMEOUT_SEC") : "") || "");
@@ -22422,6 +22422,7 @@ async function route(req, url, blob) {
     const activeAlertKeys = Object.keys(alerts).filter((k) => !k.startsWith("sec_intrusion_"));
     const monitorTokens = await blob.getJSON("monitor_tokens").catch(() => ({})) || {};
     const securityLogs = await readSecurityAuditLogs(blob).catch(() => []);
+    const savedBans = await listSavedBans(blob).catch(() => []);
     return jsonResponse({
       ok: true,
       diag,
@@ -22430,7 +22431,8 @@ async function route(req, url, blob) {
         autoResetChannels: autoReset,
         monitorTokensCount: Object.keys(monitorTokens).length,
         activeAlerts: activeAlertKeys,
-        recentIncidents: securityLogs.slice(0, 10)
+        recentIncidents: securityLogs.slice(0, 10),
+        recentBans: savedBans.slice(0, 10)
       }
     });
   }
