@@ -783,7 +783,7 @@ export function spamWindowMs(): number {
 
 export function spamThreshold(): number {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_THRESHOLD") : "") || "");
-  return Number.isFinite(v) && v >= 2 ? Math.floor(v) : 5; // 기본 5회 반복 시 채금
+  return Number.isFinite(v) && v >= 2 ? Math.floor(v) : 10; // 기본 10회 반복 시 채금
 }
 
 export function spamTimeoutSeconds(): number {

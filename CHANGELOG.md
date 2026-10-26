@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.3.1] - 2026-10-26
+
+### Changed
+- **도배 자동 채금 기준 완화 (`ytchat.ts`)**:
+  - 1분 내 9자 이상 동일/유사 문장 반복 감지 기준을 **5회에서 10회로 완화** (`YT_SPAM_THRESHOLD=10`). 흥분 상태의 시청자 리액션이 억울하게 채금되지 않도록 도배 허용 폭 확대.
+- **서버 종합 진단 API에 채금 이력 추가 (`main.ts`)**:
+  - `GET /api/diag`의 `audit.recentBans`에 최근 7일 내 채금/타임아웃 적용 이력(채널 ID, 표시명, 채금 유형, 지속시간, 만료여부)을 노출하여 관리 편의성 강화.
+
 ## [2.3.0] - 2026-10-25
 
 ### Added

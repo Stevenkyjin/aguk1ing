@@ -151,6 +151,7 @@ import {
   handleYoutubeDisconnect,
   handleYoutubeStatus,
   handleYoutubeUnban,
+  listSavedBans,
 } from "./youtube_mod.ts";
 import { changeMaintenance, maintenanceBody } from "./bot_control.ts";
 import { handleCall } from "./call.ts";
@@ -1501,6 +1502,7 @@ async function route(
     const activeAlertKeys = Object.keys(alerts).filter((k) => !k.startsWith("sec_intrusion_"));
     const monitorTokens = await blob.getJSON("monitor_tokens").catch(() => ({})) || {};
     const securityLogs = await readSecurityAuditLogs(blob).catch(() => []);
+    const savedBans = await listSavedBans(blob).catch(() => []);
     return jsonResponse({
       ok: true,
       diag,
@@ -1510,6 +1512,7 @@ async function route(
         monitorTokensCount: Object.keys(monitorTokens).length,
         activeAlerts: activeAlertKeys,
         recentIncidents: securityLogs.slice(0, 10),
+        recentBans: savedBans.slice(0, 10),
       },
     });
   }
