@@ -1427,6 +1427,12 @@ async function route(
   if (url.pathname === "/admin/nightbot-disconnect" && req.method === "POST") {
     return handleNightbotDisconnect(req, url, blob);
   }
+  if (url.pathname === "/privacy" || url.pathname === "/terms") {
+    return new Response(
+      `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>개인정보처리방침 - aguk1ing</title></head><body style="font-family:sans-serif;padding:2rem;line-height:1.6"><h1>개인정보처리방침 (Privacy Policy)</h1><p>aguk1ing은 YouTube 라이브 채팅 관리 및 모더레이션 기능을 위해 필요한 최소한의 OAuth 토큰만을 사용하며, 사용자 개인정보를 외부에 제공하거나 판매하지 않습니다.</p></body></html>`,
+      { headers: { "content-type": "text/html; charset=utf-8" } },
+    );
+  }
   if (url.pathname === "/admin/youtube-connect") {
     return handleYoutubeConnect(req, url, blob);
   }
