@@ -22357,6 +22357,13 @@ async function route(req, url, blob) {
   if (url.pathname === "/admin/nightbot-disconnect" && req.method === "POST") {
     return handleNightbotDisconnect(req, url, blob);
   }
+  if (url.pathname === "/privacy" || url.pathname === "/terms") {
+    return new Response(`<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>\uAC1C\uC778\uC815\uBCF4\uCC98\uB9AC\uBC29\uCE68 - aguk1ing</title></head><body style="font-family:sans-serif;padding:2rem;line-height:1.6"><h1>\uAC1C\uC778\uC815\uBCF4\uCC98\uB9AC\uBC29\uCE68 (Privacy Policy)</h1><p>aguk1ing\uC740 YouTube \uB77C\uC774\uBE0C \uCC44\uD305 \uAD00\uB9AC \uBC0F \uBAA8\uB354\uB808\uC774\uC158 \uAE30\uB2A5\uC744 \uC704\uD574 \uD544\uC694\uD55C \uCD5C\uC18C\uD55C\uC758 OAuth \uD1A0\uD070\uB9CC\uC744 \uC0AC\uC6A9\uD558\uBA70, \uC0AC\uC6A9\uC790 \uAC1C\uC778\uC815\uBCF4\uB97C \uC678\uBD80\uC5D0 \uC81C\uACF5\uD558\uAC70\uB098 \uD310\uB9E4\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.</p></body></html>`, {
+      headers: {
+        "content-type": "text/html; charset=utf-8"
+      }
+    });
+  }
   if (url.pathname === "/admin/youtube-connect") {
     return handleYoutubeConnect(req, url, blob);
   }
