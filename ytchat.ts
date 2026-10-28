@@ -383,11 +383,11 @@ export function reportIgnore(): string[] {
     .filter(Boolean);
 }
 
-// ③ 한 신고자가 한 방송에서 신고할 수 있는 서로 다른 대상 수 상한. 기본 5. (YT_REPORT_MAX_PER_USER)
+// ③ 한 신고자가 한 방송에서 신고할 수 있는 서로 다른 대상 수 상한. 기본 10. (YT_REPORT_MAX_PER_USER)
 //   이 수를 넘으면 그 신고자의 새 대상 신고는 무시한다. ("아무나 다 신고" 도배 차단)
 export function reportMaxPerUser(): number {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_MAX_PER_USER") : "") || "");
-  return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 5;
+  return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 10;
 }
 
 // 자동 채금: 기본 켜짐 (YT_AUTO_TIMEOUT=0 이면 꺼짐). 신고 YT_REPORT_TIMEOUT_AT명(기본 3) 누적 시

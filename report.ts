@@ -496,7 +496,7 @@ export async function handleReport(
           return { send: false, reason: "already", target };
         }
 
-        // 3) 1인당 한 방송 내 신고 상한 최대 5명 확인 (대상자 채금 만료 후 초기화 시 슬롯 복구)
+        // 3) 1인당 한 방송 내 신고 상한 최대 10명 확인 (대상자 채금 만료 후 초기화 시 슬롯 복구)
         const cap = reportMaxPerUser();
         let distinctTargets = 0;
         for (const [k, other] of Object.entries(rs.targets)) {
@@ -575,7 +575,7 @@ export async function handleReport(
       return "⛔ 해당 대상은 이미 3차 누적으로 영구 숨김(/ban) 처리되었습니다.";
     }
     if (decision.reason === "cap_exceeded") {
-      return "🙅 한 방송 내 신고 상한(최대 5명)을 초과했습니다.";
+      return `🙅 한 방송 내 신고 상한(최대 ${reportMaxPerUser()}명)을 초과했습니다.`;
     }
     const waitKey = `report_wait_${channel}_${callerKey}`;
     if (!(await passCooldown(blob, waitKey, WAIT_NOTICE_COOLDOWN_MS))) {
