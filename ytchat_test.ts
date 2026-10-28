@@ -28,6 +28,7 @@ import {
   readReports,
   readSpamTracker,
   REPORTS_KEY,
+  type ReportsState,
   stringSimilarity,
   checkSpamMessages,
 } from "./ytchat.ts";
@@ -298,7 +299,7 @@ Deno.test("tallyReports: 같은 대상 중복 신고자 1명으로, 기준 넘�
   assertEquals(a3.length, 0);
 });
 
-Deno.test("ingestChatConsumers: 자동채금 켜면 신고 3명마다 배수로 채금 시간 누적", async () => {
+Deno.test("ingestChatConsumers: 자동채금 켜면 신고 3명마다 10분씩 누적 및 3차 영구 숨김(/ban)", async () => {
   const store = new Map<string, unknown>();
   const blob = {
     getJSON: (k: string) => Promise.resolve(store.has(k) ? JSON.parse(JSON.stringify(store.get(k))) : undefined),
@@ -307,33 +308,67 @@ Deno.test("ingestChatConsumers: 자동채금 켜면 신고 3명마다 배수로 
   };
   Deno.env.set("YT_AUTO_TIMEOUT", "1");
   Deno.env.set("YT_REPORT_TIMEOUT_AT", "3");
+  Deno.env.set("YT_REPORT_TIMEOUT_SEC", "600");
   try {
     const msg = (id: string, name: string) => ({ publishedAt: "", text: "!신고 @트롤", authorId: id, author: name });
     let r = await ingestChatConsumers(blob as never, "vid1", [msg("u1", "A"), msg("u2", "B")]);
     assertEquals(r.timeouts.length, 0); // 2명 → 아직
 
-    // 1단계 (3명 누적) → 1배(300초 = 5분) 채금
+    // 1단계 (3명 누적) → 1차 10분(600초) 채금 & 신고자 리셋
     r = await ingestChatConsumers(blob as never, "vid1", [msg("u3", "C")]);
     assertEquals(r.timeouts.length, 1);
     assertEquals(r.timeouts[0].target, "트롤");
     assertEquals(r.timeouts[0].count, 3);
     assertEquals(r.timeouts[0].step, 1);
-    assertEquals(r.timeouts[0].durationSeconds, 300);
+    assertEquals(r.timeouts[0].durationSeconds, 600); // 10분
+    assertEquals(r.timeouts[0].kind, "timeout");
 
-    // 4명, 5명에서는 다음 단계(6명) 미달이므로 추가 채금 발동 안 함
-    r = await ingestChatConsumers(blob as never, "vid1", [msg("u4", "D"), msg("u5", "E")]);
+    // 저장소 확인: 신고자 목록이 초기화되고 timeoutUntil 이 설정되었는지 확인
+    const rs1 = store.get(REPORTS_KEY) as ReportsState;
+    assertEquals(Object.keys(rs1.targets["트롤"].reporters).length, 0);
+    assert(rs1.targets["트롤"].timeoutUntil! > Date.now());
+
+    // 1차 채금 진행 중 추가 신고는 무시됨
+    r = await ingestChatConsumers(blob as never, "vid1", [msg("u4", "D"), msg("u5", "E"), msg("u6", "F")]);
     assertEquals(r.timeouts.length, 0);
 
-    // 2단계 (6명 누적) → 2배(600초 = 10분) 누적 채금 발동!
-    r = await ingestChatConsumers(blob as never, "vid1", [msg("u6", "F")]);
+    // 1차 채금 만료 시점 시뮬레이션 (timeoutUntil 과거로 설정)
+    rs1.targets["트롤"].timeoutUntil = Date.now() - 1000;
+    store.set(REPORTS_KEY, rs1);
+
+    // 2단계 (동일했던 이전 신고자 u1, u2, u3 가 다시 신고 가능!) → 2차 20분(1200초) 채금
+    r = await ingestChatConsumers(blob as never, "vid1", [msg("u1", "A"), msg("u2", "B"), msg("u3", "C")]);
     assertEquals(r.timeouts.length, 1);
     assertEquals(r.timeouts[0].target, "트롤");
-    assertEquals(r.timeouts[0].count, 6);
     assertEquals(r.timeouts[0].step, 2);
-    assertEquals(r.timeouts[0].durationSeconds, 600);
+    assertEquals(r.timeouts[0].durationSeconds, 1200); // 20분
+    assertEquals(r.timeouts[0].kind, "timeout");
+
+    // 2차 채금 만료 시뮬레이션
+    const rs2 = store.get(REPORTS_KEY) as ReportsState;
+    assertEquals(Object.keys(rs2.targets["트롤"].reporters).length, 0);
+    rs2.targets["트롤"].timeoutUntil = Date.now() - 1000;
+    store.set(REPORTS_KEY, rs2);
+
+    // 3단계 (3차 누적 시) → 자동으로 유튜브 숨김(/ban, permanent) 영구 차단 발동!
+    r = await ingestChatConsumers(blob as never, "vid1", [msg("u4", "D"), msg("u5", "E"), msg("u6", "F")]);
+    assertEquals(r.timeouts.length, 1);
+    assertEquals(r.timeouts[0].target, "트롤");
+    assertEquals(r.timeouts[0].step, 3);
+    assertEquals(r.timeouts[0].durationSeconds, 0);
+    assertEquals(r.timeouts[0].kind, "permanent");
+    assert(r.timeouts[0].alertTitle?.includes("영구 숨김"));
+
+    const rs3 = store.get(REPORTS_KEY) as ReportsState;
+    assertEquals(rs3.targets["트롤"].banApplied, true);
+
+    // 영구 숨김 후에는 추가 신고 무시
+    r = await ingestChatConsumers(blob as never, "vid1", [msg("u7", "G"), msg("u8", "H"), msg("u9", "I")]);
+    assertEquals(r.timeouts.length, 0);
   } finally {
     Deno.env.delete("YT_AUTO_TIMEOUT");
     Deno.env.delete("YT_REPORT_TIMEOUT_AT");
+    Deno.env.delete("YT_REPORT_TIMEOUT_SEC");
   }
 });
 
@@ -506,27 +541,27 @@ Deno.test("checkSpamMessages: 8자 이하 연호(누구업/ㅋㄹㅇ)는 5회 �
   assertEquals(timeouts.length, 0);
 });
 
-Deno.test("checkSpamMessages: 1분 이내 9자 이상 동일/유사 문장 10회 도배 시 5분(300초) 자동 채금", () => {
+Deno.test("checkSpamMessages: 1분 이내 9자 이상 동일/유사 문장 5회 도배 시 5분(300초) 자동 채금", () => {
   const state = { authors: {} };
   const baseTime = Date.parse("2026-10-25T12:00:00.000Z");
 
-  // 1~9회차 긴 문장 전송 -> 10회 미만이므로 채금 없음
-  for (let i = 1; i <= 9; i++) {
+  // 1~4회차 긴 문장 전송 -> 5회 미만이므로 채금 없음
+  for (let i = 1; i <= 4; i++) {
     const timeouts = checkSpamMessages(state, [
-      { publishedAt: `2026-10-25T12:00:0${i}.000Z`, text: "구독과 좋아요 부탁드립니다", authorId: "UC_spammer1", author: "스패머1" },
-    ], baseTime + i * 2000);
+      { publishedAt: `2026-10-25T12:00:0${i * 5}.000Z`, text: "구독과 좋아요 부탁드립니다", authorId: "UC_spammer1", author: "스패머1" },
+    ], baseTime + i * 5000);
     assertEquals(timeouts.length, 0);
   }
 
-  // 10회차 유사 메시지 (80% 이상 유사) -> 10회 누적으로 즉시 5분(300초) 자동 채금 발동!
+  // 5회차 유사 메시지 (80% 이상 유사) -> 5회 누적으로 즉시 5분(300초) 자동 채금 발동!
   const timeouts = checkSpamMessages(state, [
-    { publishedAt: "2026-10-25T12:00:25.000Z", text: "구독과 좋아요 부탁드립니다~~", authorId: "UC_spammer1", author: "스패머1" },
-  ], baseTime + 25_000);
+    { publishedAt: "2026-10-25T12:00:30.000Z", text: "구독과 좋아요 부탁드립니다~~", authorId: "UC_spammer1", author: "스패머1" },
+  ], baseTime + 30_000);
   assertEquals(timeouts.length, 1);
   assertEquals(timeouts[0].target, "UC_spammer1");
   assertEquals(timeouts[0].author, "스패머1");
   assertEquals(timeouts[0].durationSeconds, 300); // 5분
-  assertEquals(timeouts[0].count, 10);
+  assertEquals(timeouts[0].count, 5);
   assert(timeouts[0].reason?.includes("도배"));
 });
 
@@ -563,7 +598,7 @@ Deno.test("checkSpamMessages: 서로 다른 사용자, 단순 웃음, 명령어�
   assertEquals(timeouts.length, 0);
 });
 
-Deno.test("ingestChatConsumers: 9자 이상 긴 문장 10회 도배 시 5분 자동 채금 전달", async () => {
+Deno.test("ingestChatConsumers: 9자 이상 긴 문장 5회 도배 시 5분 자동 채금 전달", async () => {
   const store = new Map<string, unknown>();
   const blob = {
     getJSON: (k: string) => Promise.resolve(store.has(k) ? JSON.parse(JSON.stringify(store.get(k))) : undefined),
@@ -571,17 +606,18 @@ Deno.test("ingestChatConsumers: 9자 이상 긴 문장 10회 도배 시 5분 자
     delete: (k: string) => { store.delete(k); return Promise.resolve(); },
   };
 
-  const msgs = Array.from({ length: 10 }, (_, i) => ({
-    publishedAt: `2026-10-25T12:00:${String(i * 3).padStart(2, "0")}.000Z`,
-    text: `링크 홍보합니다 도배글입니다${"!".repeat(i % 3)}`,
-    authorId: "UC_spammer_test",
-    author: "도배꾼",
-  }));
+  const msgs = [
+    { publishedAt: "2026-10-25T12:00:00.000Z", text: "링크 홍보합니다 도배글입니다", authorId: "UC_spammer_test", author: "도배꾼" },
+    { publishedAt: "2026-10-25T12:00:05.000Z", text: "링크 홍보합니다 도배글입니다!", authorId: "UC_spammer_test", author: "도배꾼" },
+    { publishedAt: "2026-10-25T12:00:10.000Z", text: "링크 홍보합니다 도배글입니다~", authorId: "UC_spammer_test", author: "도배꾼" },
+    { publishedAt: "2026-10-25T12:00:15.000Z", text: "링크 홍보합니다 도배글입니다..", authorId: "UC_spammer_test", author: "도배꾼" },
+    { publishedAt: "2026-10-25T12:00:20.000Z", text: "링크 홍보합니다 도배글입니다^^", authorId: "UC_spammer_test", author: "도배꾼" },
+  ];
 
   const res = await ingestChatConsumers(blob as never, "vid_spam_test", msgs);
   assertEquals(res.timeouts.length, 1);
   assertEquals(res.timeouts[0].target, "UC_spammer_test");
   assertEquals(res.timeouts[0].durationSeconds, 300); // 5분
-  assertEquals(res.timeouts[0].count, 10);
+  assertEquals(res.timeouts[0].count, 5);
   assert(res.timeouts[0].reason?.includes("도배"));
 });

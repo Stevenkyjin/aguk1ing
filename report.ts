@@ -30,7 +30,7 @@ export {
 };
 import { type BlobStore, getJSONOr, withBlobGuard } from "./core.ts";
 import { channelTag, notifyTelegram } from "./notify.ts";
-import { readReports, reportIgnore, REPORTS_KEY } from "./ytchat.ts";
+import { readReports, reportIgnore, REPORTS_KEY, reportMaxPerUser } from "./ytchat.ts";
 
 export const FEATURE_REPORT_DISABLED_PREFIX = "feature_report_disabled_";
 export const FEATURE_REPORT_BLOCKED_PREFIX = "feature_report_blocked_";
@@ -222,6 +222,9 @@ export async function getPoliceData(
       target: t.target,
       reporters: Object.values(dedup.reporters),
       count: Object.keys(dedup.reporters).length,
+      step: t.timeoutStep || 0,
+      banned: t.banApplied || false,
+      timedOut: t.timedOut || false,
     };
   }).sort((a, b) => b.count - a.count);
   const logs = await getReportLogs(blob, channel);
@@ -437,7 +440,7 @@ export async function handleReport(
     `lock_report_${channel}`,
     async (): Promise<
       | { send: true; target: string; reason: string; reporters: string[]; count: number }
-      | { send: false; reason: "caller" | "channel" | "already"; since?: number; target?: string }
+      | { send: false; reason: "caller" | "channel" | "already" | "in_timeout" | "banned" | "cap_exceeded"; since?: number; target?: string; remainMins?: number }
     > => {
       const now = Date.now();
       // 채널 쿨다운
@@ -466,12 +469,44 @@ export async function handleReport(
       const t = existing ?? { target, reporters: {}, alerted: 0 };
       t.target = target; // 최신 표기명 유지
 
+      // 1) 3차 누적으로 이미 영구 숨김(/ban)된 대상인지 확인
+      if (t.banApplied) {
+        return { send: false, reason: "banned", target };
+      }
+
+      // 2) 대상자의 채금 상태 및 만료 여부 확인
+      if (t.timedOut && t.timeoutUntil) {
+        if (now < t.timeoutUntil) {
+          const remainMins = Math.max(1, Math.ceil((t.timeoutUntil - now) / 60000));
+          return { send: false, reason: "in_timeout", target, remainMins };
+        } else {
+          // 채금 만료되어 풀림 -> 신고자 목록 초기화하여 재신고 허용
+          t.timedOut = false;
+          t.reporters = {};
+          t.alerted = 0;
+          delete t.timeoutUntil;
+        }
+      }
+
       const cNorm = callerKey !== "anonymous" ? normalizeReporterName(callerKey) : "";
       if (cNorm && cNorm !== "anonymous") {
         const alreadyReported = Object.keys(t.reporters).some((rid) => normalizeReporterName(rid) === cNorm) ||
           Object.values(t.reporters).some((rname) => normalizeReporterName(rname) === cNorm);
         if (alreadyReported) {
           return { send: false, reason: "already", target };
+        }
+
+        // 3) 1인당 한 방송 내 신고 상한 최대 5명 확인 (대상자 채금 만료 후 초기화 시 슬롯 복구)
+        const cap = reportMaxPerUser();
+        let distinctTargets = 0;
+        for (const [k, other] of Object.entries(rs.targets)) {
+          if (k === targetKey) continue;
+          if (other.reporters && Object.keys(other.reporters).some((rid) => normalizeReporterName(rid) === cNorm || normalizeReporterName(other.reporters[rid]) === cNorm)) {
+            distinctTargets++;
+          }
+        }
+        if (distinctTargets >= cap) {
+          return { send: false, reason: "cap_exceeded", target };
         }
       }
 
@@ -532,6 +567,15 @@ export async function handleReport(
   if (!decision.send) {
     if (decision.reason === "already") {
       return "🙅 이미 신고한 대상입니다.";
+    }
+    if (decision.reason === "in_timeout") {
+      return `⏳ 해당 대상은 현재 채금 진행 중입니다 (약 ${decision.remainMins || 1}분 남음). 풀린 뒤에도 문제 발생 시 다시 신고해 주세요.`;
+    }
+    if (decision.reason === "banned") {
+      return "⛔ 해당 대상은 이미 3차 누적으로 영구 숨김(/ban) 처리되었습니다.";
+    }
+    if (decision.reason === "cap_exceeded") {
+      return "🙅 한 방송 내 신고 상한(최대 5명)을 초과했습니다.";
     }
     const waitKey = `report_wait_${channel}_${callerKey}`;
     if (!(await passCooldown(blob, waitKey, WAIT_NOTICE_COOLDOWN_MS))) {

@@ -322,7 +322,7 @@ export type ChatMessage = { publishedAt: string; text: string; authorId: string;
 export const REPORTS_KEY = "ytchat_reports";
 export type ReportsState = {
   videoId?: string;
-  // 대상(소문자) → { 표기용 대상, 신고자ID→이름, 이미 알린 신고자 수, 채금 완료 여부 및 단계 }
+  // 대상(소문자) → { 표기용 대상, 신고자ID→이름, 이미 알린 신고자 수, 채금 완료 여부 및 단계, 만료 시각, 영구 숨김 여부 }
   targets: Record<
     string,
     {
@@ -331,6 +331,8 @@ export type ReportsState = {
       alerted: number;
       timedOut?: boolean;
       timeoutStep?: number;
+      timeoutUntil?: number;
+      banApplied?: boolean;
     }
   >;
 };
@@ -340,6 +342,7 @@ export type TimeoutAction = {
   count: number;
   durationSeconds: number;
   step: number;
+  kind?: "timeout" | "permanent";
   author?: string;
   reason?: string;
   alertTitle?: string;
@@ -387,10 +390,12 @@ export function reportMaxPerUser(): number {
   return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 5;
 }
 
-// 자동 채금: YT_AUTO_TIMEOUT=1 이면 켜짐. 신고 YT_REPORT_TIMEOUT_AT명(기본 3) 누적 시
-// YT_REPORT_TIMEOUT_SEC초(기본 300=5분) 채팅 금지. (실제 채금은 youtube_mod.banUser)
+// 자동 채금: 기본 켜짐 (YT_AUTO_TIMEOUT=0 이면 꺼짐). 신고 YT_REPORT_TIMEOUT_AT명(기본 3) 누적 시
+// YT_REPORT_TIMEOUT_SEC초(기본 600=10분)씩 단계별 누적 (1차 10분, 2차 20분, 3차 영구 숨김 /ban).
 export function autoTimeoutEnabled(): boolean {
-  return (typeof Deno !== "undefined" ? Deno.env.get("YT_AUTO_TIMEOUT") : "")?.trim() === "1";
+  const env = typeof Deno !== "undefined" ? Deno.env.get("YT_AUTO_TIMEOUT") : undefined;
+  if (env !== undefined) return env.trim() !== "0";
+  return true;
 }
 export function autoTimeoutAt(): number {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_TIMEOUT_AT") : "") || "");
@@ -398,7 +403,7 @@ export function autoTimeoutAt(): number {
 }
 export function timeoutSeconds(): number {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_TIMEOUT_SEC") : "") || "");
-  return Number.isFinite(v) && v >= 1 ? Math.min(Math.floor(v), 86400) : 300;
+  return Number.isFinite(v) && v >= 1 ? Math.min(Math.floor(v), 86400) : 600;
 }
 
 // "!신고 @대상 [사유]" 또는 "!report @대상 [사유]" 에서 대상을 뽑는다. @가 없으면 null.
@@ -415,11 +420,22 @@ export function parseReport(text: string): string | null {
 }
 
 // 메시지로 신고를 집계하고, 새로 기준을 넘은 대상의 알림 목록을 돌려준다. (순수 함수)
-export function tallyReports(state: ReportsState, messages: ChatMessage[], min: number): ReportAlert[] {
+export function tallyReports(state: ReportsState, messages: ChatMessage[], min: number, now = Date.now()): ReportAlert[] {
   state.targets = state.targets ?? {};
   const ignore = reportIgnore(); // ② 보호 대상
   const cap = reportMaxPerUser(); // ③ 신고자별 대상 수 상한
   const blocked = reportBlockedList(); // 신고 차단 대상
+
+  // 채금 만료된 대상은 신고자 목록을 리셋하여 재신고 가능하도록 정리
+  for (const t of Object.values(state.targets)) {
+    if (t.timedOut && t.timeoutUntil && now >= t.timeoutUntil) {
+      t.timedOut = false;
+      delete t.timeoutUntil;
+      t.reporters = {};
+      t.alerted = 0;
+    }
+  }
+
   // 신고자별로 이미 신고한 서로 다른 대상 수 (상한 판정용)
   const perUser: Record<string, number> = Object.create(null);
   for (const t of Object.values(state.targets)) {
@@ -438,6 +454,9 @@ export function tallyReports(state: ReportsState, messages: ChatMessage[], min: 
     if (ignore.includes(key)) continue; // ② 보호 대상은 무시
     if (key === authorNorm || key === String(m.author || "").trim().toLowerCase()) continue; // 자기 자신 신고 무시
     const existing = state.targets[key];
+    if (existing?.banApplied) continue; // 3차 영구 숨김 처리된 대상 무시
+    if (existing?.timedOut && existing.timeoutUntil && now < existing.timeoutUntil) continue; // 채금 진행 중 무시
+
     const already = !!existing && (
       Object.hasOwn(existing.reporters, m.authorId) ||
       (authorNorm ? Object.hasOwn(existing.reporters, authorNorm) : false) ||
@@ -504,12 +523,22 @@ export function formatReportList(state: ReportsState): string[] {
   const ignore = reportIgnore();
   const rows = Object.values(state.targets ?? {})
     .filter((t) => !ignore.includes(t.target.trim().replace(/^@+/, "").toLowerCase()))
-    .map((t) => ({ target: t.target, count: Object.keys(t.reporters).length }))
-    .filter((r) => r.count > 0)
+    .map((t) => ({
+      target: t.target,
+      count: Object.keys(t.reporters).length,
+      step: t.timeoutStep || 0,
+      banned: t.banApplied || false,
+    }))
+    .filter((r) => r.count > 0 || r.step > 0)
     .sort((a, b) => b.count - a.count)
     .slice(0, 15);
   if (!rows.length) return ["접수된 시청자 신고가 없어요. (채팅에 `!신고 대상`)"];
-  return ["이번 방송 신고 접수", ...rows.map((r, i) => `${i + 1}. ${r.target} — ${r.count}명`)];
+  return ["이번 방송 신고 접수", ...rows.map((r, i) => {
+    let status = `${r.count}명`;
+    if (r.banned) status += " (🚫 영구 숨김)";
+    else if (r.step > 0) status += ` (⚠️ ${r.step}차 누적)`;
+    return `${i + 1}. ${r.target} — ${status}`;
+  })];
 }
 
 export async function readReports(blob: Pick<BlobStore, "getJSON" | "setJSON">): Promise<ReportsState> {
@@ -550,6 +579,8 @@ export async function readReports(blob: Pick<BlobStore, "getJSON" | "setJSON">):
             alerted: entry.alerted || 0,
             timedOut: entry.timedOut,
             timeoutStep: entry.timeoutStep,
+            timeoutUntil: entry.timeoutUntil,
+            banApplied: entry.banApplied,
           };
         } else {
           Object.assign(rs.targets[cleanKey].reporters, entry.reporters);
@@ -566,6 +597,13 @@ export async function readReports(blob: Pick<BlobStore, "getJSON" | "setJSON">):
               entry.timeoutStep,
             );
           }
+          if (entry.timeoutUntil) {
+            rs.targets[cleanKey].timeoutUntil = Math.max(
+              rs.targets[cleanKey].timeoutUntil || 0,
+              entry.timeoutUntil,
+            );
+          }
+          if (entry.banApplied) rs.targets[cleanKey].banApplied = true;
         }
         delete rs.targets[k];
         changed = true;
@@ -783,7 +821,7 @@ export function spamWindowMs(): number {
 
 export function spamThreshold(): number {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_THRESHOLD") : "") || "");
-  return Number.isFinite(v) && v >= 2 ? Math.floor(v) : 10; // 기본 10회 반복 시 채금
+  return Number.isFinite(v) && v >= 2 ? Math.floor(v) : 5; // 기본 5회 반복 시 채금
 }
 
 export function spamTimeoutSeconds(): number {
@@ -1044,24 +1082,60 @@ export async function ingestChatConsumers(
       rs.targets = {};
     }
     reports = tallyReports(rs, messages, reportMin());
-    // 자동 채금: 켜져 있고, 신고자 수가 임계값을 넘을 때마다 배수로 채금 시간 누적
+    // 자동 채금: 켜져 있고, 신고자 수가 임계값(기본 3명)을 넘을 때마다 채금/숨김 발동
     if (autoTimeoutEnabled()) {
       const at = autoTimeoutAt();
       const baseSec = timeoutSeconds();
+      const now = Date.now();
       for (const t of Object.values(rs.targets)) {
+        if (t.banApplied) continue;
+
+        // 아직 이전 채금이 진행 중인 경우 추가 채금 보류
+        if (t.timedOut && t.timeoutUntil && now < t.timeoutUntil) {
+          continue;
+        }
+
         const count = Object.keys(t.reporters).length;
-        const currentStep = Math.floor(count / at);
-        const prevStep = t.timeoutStep ?? (t.timedOut ? 1 : 0);
-        if (currentStep > prevStep) {
-          t.timeoutStep = currentStep;
+        if (count >= at) {
+          const nextStep = (t.timeoutStep ?? 0) + 1;
+          t.timeoutStep = nextStep;
           t.timedOut = true;
-          const durationSeconds = Math.min(baseSec * currentStep, 86400);
-          timeouts.push({
-            target: t.target,
-            count,
-            durationSeconds,
-            step: currentStep,
-          });
+
+          if (nextStep >= 3) {
+            // 4. 3차 채금이 발동되면, 자동으로 유튜브 숨김(/ban) 영구 차단 자동처리
+            t.banApplied = true;
+            t.reporters = {};
+            t.alerted = 0;
+            delete t.timeoutUntil;
+            timeouts.push({
+              target: t.target,
+              count,
+              durationSeconds: 0,
+              step: nextStep,
+              kind: "permanent",
+              reason: `시청자 신고 3차 누적 제재 (${count}명 누적으로 영구 숨김)`,
+              alertTitle: "🚨 자동 영구 숨김 (/ban)",
+              alertDetail: `신고 3차 누적 (${count}명) → **채널에서 사용자 영구 숨김(/ban)** 적용`,
+            });
+          } else {
+            // 1차: 10분(600초), 2차: 20분(1200초)
+            const durationSeconds = Math.min(baseSec * nextStep, 86400);
+            const mins = Math.round(durationSeconds / 60);
+            t.timeoutUntil = now + durationSeconds * 1000;
+            // 3. 대상자가 자동채금 후 풀리면 다시 초기화되게 만들어서 재신고 가능
+            t.reporters = {};
+            t.alerted = 0;
+            timeouts.push({
+              target: t.target,
+              count,
+              durationSeconds,
+              step: nextStep,
+              kind: "timeout",
+              reason: `시청자 신고 ${count}명 누적 (${nextStep}차 누적 채금, ${mins}분)`,
+              alertTitle: `⛔ 자동 채금 (신고 누적 ${nextStep}차)`,
+              alertDetail: `신고 ${count}명 누적 (${nextStep}차) → **${mins}분 채팅 금지** 적용`,
+            });
+          }
         }
       }
     }

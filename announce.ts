@@ -907,7 +907,9 @@ export async function handleAnnouncementRunDue(
               }
               // 자동 채금: 신고 누적 또는 도배 감지 대상을 채팅 금지
               for (const t of timeouts) {
-                const durSec = t.durationSeconds || timeoutSeconds();
+                const isPermanent = t.kind === "permanent" || (t.step || 1) >= 3;
+                const banKind = isPermanent ? "permanent" : "timeout";
+                const durSec = isPermanent ? 0 : (t.durationSeconds || timeoutSeconds());
                 const mins = Math.round(durSec / 60);
                 const nameHint = t.author || t.target;
                 try {
@@ -915,23 +917,27 @@ export async function handleAnnouncementRunDue(
                     blob,
                     url,
                     t.target,
-                    "timeout",
+                    banKind,
                     durSec,
-                    t.reason || `시청자 신고 ${t.count}명 누적 (${t.step || 1}차 누적 채금)`,
+                    t.reason || (isPermanent
+                      ? `시청자 신고 3차 누적 제재 (영구 숨김)`
+                      : `시청자 신고 ${t.count}명 누적 (${t.step || 1}차 누적 채금)`),
                     nameHint,
                   );
                   const displayName = b.displayName || nameHint || t.target;
-                  await notifyAlert(blob, "warning", t.alertTitle || "⛔ 자동 채금 (신고 누적)", {
+                  await notifyAlert(blob, isPermanent ? "critical" : "warning", t.alertTitle || (isPermanent ? "🚨 자동 영구 숨김 (/ban)" : "⛔ 자동 채금 (신고 누적)"), {
                     lines: [
                       `대상: **${formatMention(displayName)}** (${b.channelId})`,
-                      t.alertDetail || `신고 ${t.count}명 누적 (${t.step || 1}차) → **${mins}분 채팅 금지** 적용`,
-                      "풀려면 `/unban 대상`. 오조치면 `/unban` 후 설정 조정.",
+                      t.alertDetail || (isPermanent
+                        ? `신고 3차 누적 → **채널에서 사용자 영구 숨김(/ban)** 적용`
+                        : `신고 ${t.count}명 누적 (${t.step || 1}차) → **${mins}분 채팅 금지** 적용`),
+                      isPermanent ? "차단 해제하려면 `/unban 대상`" : "풀려면 `/unban 대상`. 오조치면 `/unban` 후 설정 조정.",
                     ],
                   });
                 } catch (err) {
-                  await notifyAlert(blob, "warning", "자동 채금 실패", {
+                  await notifyAlert(blob, "warning", isPermanent ? "자동 영구 숨김 실패" : "자동 채금 실패", {
                     lines: [
-                      `대상: **${formatMention(t.author || t.target)}** (${t.reason || `신고 ${t.count}명`})`,
+                      `대상: **${formatMention(t.author || t.target)}** (${t.reason || (isPermanent ? "신고 3차 누적 영구 숨김" : `신고 ${t.count}명`)})`,
                       `사유: ${String(err).slice(0, 140)}`,
                       "대상을 못 찾았을 수 있어요. `/ban 대상` 으로 직접 조치하세요.",
                     ],

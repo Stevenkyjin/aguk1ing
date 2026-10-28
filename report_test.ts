@@ -22,7 +22,8 @@ import {
 import { handleCall, isCallEnabled, setCallEnabled } from "./call.ts";
 import { telegramCommands } from "./tg_commands.ts";
 import type { BlobStore } from "./core.ts";
-import { assertEquals, assertMatch } from "jsr:@std/assert@1";
+import { assertEquals, assertMatch, assert } from "jsr:@std/assert@1";
+import { readReports, REPORTS_KEY } from "./ytchat.ts";
 
 import { PRIMARY_CHANNEL } from "./shared.ts";
 
@@ -438,4 +439,43 @@ Deno.test("!신고: 신고자는 동일 대상에게 1회만 적용되고, 재�
   const hong = pData2.targets.find((t) => t.target === "홍길동");
   assertEquals(hong?.count, 2);
   assertEquals(hong?.reporters.length, 2);
+});
+
+Deno.test("!신고: 대상자가 채금 중이면 대기 안내, 채금 만료 후에는 기존 신고자가 다시 신고 가능", async () => {
+  const blob = memoryBlob();
+
+  // 신고자1이 @홍길동 신고
+  const r1 = await handleReport(blob, CHANNEL, "신고자1", "@홍길동 1차 신고");
+  assertEquals(r1, "👮 [신고 접수]");
+
+  // 3명 누적으로 채금 발동 상태 시뮬레이션
+  const rs = await readReports(blob);
+  rs.targets["홍길동"].timedOut = true;
+  rs.targets["홍길동"].timeoutStep = 1;
+  rs.targets["홍길동"].timeoutUntil = Date.now() + 600 * 1000; // 10분 후
+  rs.targets["홍길동"].reporters = {}; // 채금 발동 시 신고자 리셋
+  await blob.setJSON(REPORTS_KEY, rs);
+
+  delete blob.data[`report_cooldown_ch_${CHANNEL}`];
+  delete blob.data[`report_cooldown_u_${CHANNEL}_신고자1`];
+
+  // 채금 진행 중 신고 시 안내 메시지
+  const rDuring = await handleReport(blob, CHANNEL, "신고자1", "@홍길동 또 신고");
+  assert(rDuring.includes("현재 채금 진행 중"));
+
+  // 채금 만료 시뮬레이션 (timeoutUntil 과거)
+  rs.targets["홍길동"].timeoutUntil = Date.now() - 1000;
+  await blob.setJSON(REPORTS_KEY, rs);
+
+  delete blob.data[`report_cooldown_ch_${CHANNEL}`];
+  delete blob.data[`report_cooldown_u_${CHANNEL}_신고자1`];
+
+  // 채금 만료 후 기존 신고자1이 다시 @홍길동 신고 가능!
+  const rAfter = await handleReport(blob, CHANNEL, "신고자1", "@홍길동 채금 풀리고 또 난동");
+  assertEquals(rAfter, "👮 [신고 접수]");
+
+  const pData = await getPoliceData(blob, CHANNEL);
+  const hong = pData.targets.find((t) => t.target === "홍길동");
+  assertEquals(hong?.count, 1);
+  assertEquals(hong?.reporters, ["신고자1"]);
 });
