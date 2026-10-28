@@ -16000,7 +16000,7 @@ function reportIgnore() {
 }
 function reportMaxPerUser() {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_MAX_PER_USER") : "") || "");
-  return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 5;
+  return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 10;
 }
 function autoTimeoutEnabled() {
   const env3 = typeof Deno !== "undefined" ? Deno.env.get("YT_AUTO_TIMEOUT") : void 0;
@@ -19042,7 +19042,7 @@ async function handleReport(blob, channel, caller, rawContent) {
       return "\u26D4 \uD574\uB2F9 \uB300\uC0C1\uC740 \uC774\uBBF8 3\uCC28 \uB204\uC801\uC73C\uB85C \uC601\uAD6C \uC228\uAE40(/ban) \uCC98\uB9AC\uB418\uC5C8\uC2B5\uB2C8\uB2E4.";
     }
     if (decision.reason === "cap_exceeded") {
-      return "\u{1F645} \uD55C \uBC29\uC1A1 \uB0B4 \uC2E0\uACE0 \uC0C1\uD55C(\uCD5C\uB300 5\uBA85)\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.";
+      return `\u{1F645} \uD55C \uBC29\uC1A1 \uB0B4 \uC2E0\uACE0 \uC0C1\uD55C(\uCD5C\uB300 ${reportMaxPerUser()}\uBA85)\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.`;
     }
     const waitKey = `report_wait_${channel}_${callerKey}`;
     if (!await passCooldown2(blob, waitKey, WAIT_NOTICE_COOLDOWN_MS2)) {
