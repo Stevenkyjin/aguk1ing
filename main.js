@@ -20703,6 +20703,35 @@ function telegramCommands(blob, url) {
           }
         };
       }
+      case "chatters":
+      case "topchatters":
+      case "\uCC44\uD305\uD65C\uB825\uC655":
+      case "\uD65C\uB825\uC655": {
+        const chatAct = await readChatActivityState(blob).catch(() => ({
+          authors: {}
+        }));
+        const top = getTopChatters(chatAct, 10);
+        const totalCount = Object.values(chatAct.authors).reduce((sum, a) => sum + a.count, 0);
+        return {
+          level: "log",
+          title: "\u{1F4AC} \uCC44\uD305 \uD65C\uB825\uC655 \uC911\uAC04\uC9D1\uACC4",
+          suffix: top.length ? `\uCD1D ${Object.keys(chatAct.authors).length}\uBA85 (${totalCount}\uCC44\uD305)` : "\uC9D1\uACC4 \uC5C6\uC74C",
+          body: {
+            lines: top.length ? [
+              `\uD604\uC7AC \uBC29\uC1A1 \uC2E4\uC2DC\uAC04 \uCC44\uD305 \uD654\uB825 \uC21C\uC704 (Top ${top.length})`,
+              "",
+              ...top.map((c, i) => {
+                const medal = i === 0 ? "\u{1F947}" : i === 1 ? "\u{1F948}" : i === 2 ? "\u{1F949}" : `${i + 1}\uB4F1.`;
+                return `${medal} ${formatMention(c.author)}: **${c.count}\uD68C**`;
+              }),
+              "",
+              `\uCD1D \uCC38\uC5EC \uC2DC\uCCAD\uC790: ${Object.keys(chatAct.authors).length}\uBA85 \xB7 \uCD1D \uCC44\uD305: ${totalCount}\uAC1C`
+            ] : [
+              "\uD604\uC7AC \uC9D1\uACC4\uB41C \uC2E4\uC2DC\uAC04 \uCC44\uD305 \uB0B4\uC5ED\uC774 \uC5C6\uC2B5\uB2C8\uB2E4."
+            ]
+          }
+        };
+      }
       case "reports": {
         const parts = args.trim().split(/\s+/).filter(Boolean);
         const sub = (parts[0] || "").toLowerCase();
@@ -22342,6 +22371,20 @@ async function route(req, url, blob) {
       ...await readDrawState(blob)
     });
   }
+  if (url.pathname === "/api/chat-activity") {
+    const chatAct = await readChatActivityState(blob).catch(() => ({
+      authors: {}
+    }));
+    const topChatters = getTopChatters(chatAct, 20);
+    const totalCount = Object.values(chatAct.authors).reduce((sum, a) => sum + a.count, 0);
+    return jsonResponse({
+      ok: true,
+      videoId: chatAct.videoId,
+      totalChatters: Object.keys(chatAct.authors).length,
+      totalMessages: totalCount,
+      topChatters
+    });
+  }
   if (url.pathname === "/attendance") {
     const user = nightbotUserName(req) || url.searchParams.get("user") || url.searchParams.get("name") || "\uC2DC\uCCAD\uC790";
     const res = await recordAttendance(blob, user, user);
@@ -22536,6 +22579,10 @@ async function route(req, url, blob) {
     const monitorTokens = await blob.getJSON("monitor_tokens").catch(() => ({})) || {};
     const securityLogs = await readSecurityAuditLogs(blob).catch(() => []);
     const savedBans = await listSavedBans(blob).catch(() => []);
+    const chatAct = await readChatActivityState(blob).catch(() => ({
+      authors: {}
+    }));
+    const topChatters = getTopChatters(chatAct, 10);
     return jsonResponse({
       ok: true,
       diag,
@@ -22545,7 +22592,8 @@ async function route(req, url, blob) {
         monitorTokensCount: Object.keys(monitorTokens).length,
         activeAlerts: activeAlertKeys,
         recentIncidents: securityLogs.slice(0, 10),
-        recentBans: savedBans.slice(0, 10)
+        recentBans: savedBans.slice(0, 10),
+        topChatters
       }
     });
   }
