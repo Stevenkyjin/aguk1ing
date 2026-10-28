@@ -16003,7 +16003,9 @@ function reportMaxPerUser() {
   return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 5;
 }
 function autoTimeoutEnabled() {
-  return (typeof Deno !== "undefined" ? Deno.env.get("YT_AUTO_TIMEOUT") : "")?.trim() === "1";
+  const env3 = typeof Deno !== "undefined" ? Deno.env.get("YT_AUTO_TIMEOUT") : void 0;
+  if (env3 !== void 0) return env3.trim() !== "0";
+  return true;
 }
 function autoTimeoutAt() {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_TIMEOUT_AT") : "") || "");
@@ -16011,7 +16013,7 @@ function autoTimeoutAt() {
 }
 function timeoutSeconds() {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_TIMEOUT_SEC") : "") || "");
-  return Number.isFinite(v) && v >= 1 ? Math.min(Math.floor(v), 86400) : 300;
+  return Number.isFinite(v) && v >= 1 ? Math.min(Math.floor(v), 86400) : 600;
 }
 function parseReport(text) {
   const m = (text || "").trim().match(/^!(?:신고|report)\s+(.+)/i);
@@ -16023,11 +16025,19 @@ function parseReport(text) {
   if (/https?:\/\/|www\.|[\w-]+\.(?:com|net|kr|gg|io|xyz|link|tv|me)\b/i.test(target)) return null;
   return target;
 }
-function tallyReports(state, messages, min) {
+function tallyReports(state, messages, min, now = Date.now()) {
   state.targets = state.targets ?? {};
   const ignore = reportIgnore();
   const cap = reportMaxPerUser();
   const blocked = reportBlockedList();
+  for (const t of Object.values(state.targets)) {
+    if (t.timedOut && t.timeoutUntil && now >= t.timeoutUntil) {
+      t.timedOut = false;
+      delete t.timeoutUntil;
+      t.reporters = {};
+      t.alerted = 0;
+    }
+  }
   const perUser = /* @__PURE__ */ Object.create(null);
   for (const t of Object.values(state.targets)) {
     for (const [rid, rname] of Object.entries(t.reporters)) {
@@ -16045,6 +16055,8 @@ function tallyReports(state, messages, min) {
     if (ignore.includes(key)) continue;
     if (key === authorNorm || key === String(m.author || "").trim().toLowerCase()) continue;
     const existing = state.targets[key];
+    if (existing?.banApplied) continue;
+    if (existing?.timedOut && existing.timeoutUntil && now < existing.timeoutUntil) continue;
     const already = !!existing && (Object.hasOwn(existing.reporters, m.authorId) || (authorNorm ? Object.hasOwn(existing.reporters, authorNorm) : false) || (authorNorm ? Object.values(existing.reporters).some((name) => normalizeReporterName(name) === authorNorm) : false));
     if (already) {
       continue;
@@ -16104,14 +16116,21 @@ function formatReportList(state) {
   const ignore = reportIgnore();
   const rows = Object.values(state.targets ?? {}).filter((t) => !ignore.includes(t.target.trim().replace(/^@+/, "").toLowerCase())).map((t) => ({
     target: t.target,
-    count: Object.keys(t.reporters).length
-  })).filter((r) => r.count > 0).sort((a, b) => b.count - a.count).slice(0, 15);
+    count: Object.keys(t.reporters).length,
+    step: t.timeoutStep || 0,
+    banned: t.banApplied || false
+  })).filter((r) => r.count > 0 || r.step > 0).sort((a, b) => b.count - a.count).slice(0, 15);
   if (!rows.length) return [
     "\uC811\uC218\uB41C \uC2DC\uCCAD\uC790 \uC2E0\uACE0\uAC00 \uC5C6\uC5B4\uC694. (\uCC44\uD305\uC5D0 `!\uC2E0\uACE0 \uB300\uC0C1`)"
   ];
   return [
     "\uC774\uBC88 \uBC29\uC1A1 \uC2E0\uACE0 \uC811\uC218",
-    ...rows.map((r, i) => `${i + 1}. ${r.target} \u2014 ${r.count}\uBA85`)
+    ...rows.map((r, i) => {
+      let status = `${r.count}\uBA85`;
+      if (r.banned) status += " (\u{1F6AB} \uC601\uAD6C \uC228\uAE40)";
+      else if (r.step > 0) status += ` (\u26A0\uFE0F ${r.step}\uCC28 \uB204\uC801)`;
+      return `${i + 1}. ${r.target} \u2014 ${status}`;
+    })
   ];
 }
 async function readReports(blob) {
@@ -16150,7 +16169,9 @@ async function readReports(blob) {
             },
             alerted: entry.alerted || 0,
             timedOut: entry.timedOut,
-            timeoutStep: entry.timeoutStep
+            timeoutStep: entry.timeoutStep,
+            timeoutUntil: entry.timeoutUntil,
+            banApplied: entry.banApplied
           };
         } else {
           Object.assign(rs.targets[cleanKey].reporters, entry.reporters);
@@ -16161,6 +16182,10 @@ async function readReports(blob) {
           if (entry.timeoutStep) {
             rs.targets[cleanKey].timeoutStep = Math.max(rs.targets[cleanKey].timeoutStep || 0, entry.timeoutStep);
           }
+          if (entry.timeoutUntil) {
+            rs.targets[cleanKey].timeoutUntil = Math.max(rs.targets[cleanKey].timeoutUntil || 0, entry.timeoutUntil);
+          }
+          if (entry.banApplied) rs.targets[cleanKey].banApplied = true;
         }
         delete rs.targets[k];
         changed = true;
@@ -16335,7 +16360,7 @@ function spamWindowMs() {
 }
 function spamThreshold() {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_THRESHOLD") : "") || "");
-  return Number.isFinite(v) && v >= 2 ? Math.floor(v) : 10;
+  return Number.isFinite(v) && v >= 2 ? Math.floor(v) : 5;
 }
 function spamTimeoutSeconds() {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_TIMEOUT_SEC") : "") || "");
@@ -16540,20 +16565,49 @@ async function ingestChatConsumers(blob, videoId, messages) {
     if (autoTimeoutEnabled()) {
       const at = autoTimeoutAt();
       const baseSec = timeoutSeconds();
+      const now = Date.now();
       for (const t of Object.values(rs.targets)) {
+        if (t.banApplied) continue;
+        if (t.timedOut && t.timeoutUntil && now < t.timeoutUntil) {
+          continue;
+        }
         const count = Object.keys(t.reporters).length;
-        const currentStep = Math.floor(count / at);
-        const prevStep = t.timeoutStep ?? (t.timedOut ? 1 : 0);
-        if (currentStep > prevStep) {
-          t.timeoutStep = currentStep;
+        if (count >= at) {
+          const nextStep = (t.timeoutStep ?? 0) + 1;
+          t.timeoutStep = nextStep;
           t.timedOut = true;
-          const durationSeconds = Math.min(baseSec * currentStep, 86400);
-          timeouts.push({
-            target: t.target,
-            count,
-            durationSeconds,
-            step: currentStep
-          });
+          if (nextStep >= 3) {
+            t.banApplied = true;
+            t.reporters = {};
+            t.alerted = 0;
+            delete t.timeoutUntil;
+            timeouts.push({
+              target: t.target,
+              count,
+              durationSeconds: 0,
+              step: nextStep,
+              kind: "permanent",
+              reason: `\uC2DC\uCCAD\uC790 \uC2E0\uACE0 3\uCC28 \uB204\uC801 \uC81C\uC7AC (${count}\uBA85 \uB204\uC801\uC73C\uB85C \uC601\uAD6C \uC228\uAE40)`,
+              alertTitle: "\u{1F6A8} \uC790\uB3D9 \uC601\uAD6C \uC228\uAE40 (/ban)",
+              alertDetail: `\uC2E0\uACE0 3\uCC28 \uB204\uC801 (${count}\uBA85) \u2192 **\uCC44\uB110\uC5D0\uC11C \uC0AC\uC6A9\uC790 \uC601\uAD6C \uC228\uAE40(/ban)** \uC801\uC6A9`
+            });
+          } else {
+            const durationSeconds = Math.min(baseSec * nextStep, 86400);
+            const mins = Math.round(durationSeconds / 60);
+            t.timeoutUntil = now + durationSeconds * 1e3;
+            t.reporters = {};
+            t.alerted = 0;
+            timeouts.push({
+              target: t.target,
+              count,
+              durationSeconds,
+              step: nextStep,
+              kind: "timeout",
+              reason: `\uC2DC\uCCAD\uC790 \uC2E0\uACE0 ${count}\uBA85 \uB204\uC801 (${nextStep}\uCC28 \uB204\uC801 \uCC44\uAE08, ${mins}\uBD84)`,
+              alertTitle: `\u26D4 \uC790\uB3D9 \uCC44\uAE08 (\uC2E0\uACE0 \uB204\uC801 ${nextStep}\uCC28)`,
+              alertDetail: `\uC2E0\uACE0 ${count}\uBA85 \uB204\uC801 (${nextStep}\uCC28) \u2192 **${mins}\uBD84 \uCC44\uD305 \uAE08\uC9C0** \uC801\uC6A9`
+            });
+          }
         }
       }
     }
@@ -18695,7 +18749,10 @@ async function getPoliceData(blob, channel) {
     return {
       target: t.target,
       reporters: Object.values(dedup.reporters),
-      count: Object.keys(dedup.reporters).length
+      count: Object.keys(dedup.reporters).length,
+      step: t.timeoutStep || 0,
+      banned: t.banApplied || false,
+      timedOut: t.timedOut || false
     };
   }).sort((a, b) => b.count - a.count);
   const logs = await getReportLogs(blob, channel);
@@ -18871,6 +18928,29 @@ async function handleReport(blob, channel, caller, rawContent) {
       alerted: 0
     };
     t.target = target2;
+    if (t.banApplied) {
+      return {
+        send: false,
+        reason: "banned",
+        target: target2
+      };
+    }
+    if (t.timedOut && t.timeoutUntil) {
+      if (now < t.timeoutUntil) {
+        const remainMins = Math.max(1, Math.ceil((t.timeoutUntil - now) / 6e4));
+        return {
+          send: false,
+          reason: "in_timeout",
+          target: target2,
+          remainMins
+        };
+      } else {
+        t.timedOut = false;
+        t.reporters = {};
+        t.alerted = 0;
+        delete t.timeoutUntil;
+      }
+    }
     const cNorm = callerKey !== "anonymous" ? normalizeReporterName(callerKey) : "";
     if (cNorm && cNorm !== "anonymous") {
       const alreadyReported = Object.keys(t.reporters).some((rid) => normalizeReporterName(rid) === cNorm) || Object.values(t.reporters).some((rname) => normalizeReporterName(rname) === cNorm);
@@ -18878,6 +18958,21 @@ async function handleReport(blob, channel, caller, rawContent) {
         return {
           send: false,
           reason: "already",
+          target: target2
+        };
+      }
+      const cap = reportMaxPerUser();
+      let distinctTargets = 0;
+      for (const [k, other] of Object.entries(rs.targets)) {
+        if (k === targetKey) continue;
+        if (other.reporters && Object.keys(other.reporters).some((rid) => normalizeReporterName(rid) === cNorm || normalizeReporterName(other.reporters[rid]) === cNorm)) {
+          distinctTargets++;
+        }
+      }
+      if (distinctTargets >= cap) {
+        return {
+          send: false,
+          reason: "cap_exceeded",
           target: target2
         };
       }
@@ -18939,6 +19034,15 @@ async function handleReport(blob, channel, caller, rawContent) {
   if (!decision.send) {
     if (decision.reason === "already") {
       return "\u{1F645} \uC774\uBBF8 \uC2E0\uACE0\uD55C \uB300\uC0C1\uC785\uB2C8\uB2E4.";
+    }
+    if (decision.reason === "in_timeout") {
+      return `\u23F3 \uD574\uB2F9 \uB300\uC0C1\uC740 \uD604\uC7AC \uCC44\uAE08 \uC9C4\uD589 \uC911\uC785\uB2C8\uB2E4 (\uC57D ${decision.remainMins || 1}\uBD84 \uB0A8\uC74C). \uD480\uB9B0 \uB4A4\uC5D0\uB3C4 \uBB38\uC81C \uBC1C\uC0DD \uC2DC \uB2E4\uC2DC \uC2E0\uACE0\uD574 \uC8FC\uC138\uC694.`;
+    }
+    if (decision.reason === "banned") {
+      return "\u26D4 \uD574\uB2F9 \uB300\uC0C1\uC740 \uC774\uBBF8 3\uCC28 \uB204\uC801\uC73C\uB85C \uC601\uAD6C \uC228\uAE40(/ban) \uCC98\uB9AC\uB418\uC5C8\uC2B5\uB2C8\uB2E4.";
+    }
+    if (decision.reason === "cap_exceeded") {
+      return "\u{1F645} \uD55C \uBC29\uC1A1 \uB0B4 \uC2E0\uACE0 \uC0C1\uD55C(\uCD5C\uB300 5\uBA85)\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.";
     }
     const waitKey = `report_wait_${channel}_${callerKey}`;
     if (!await passCooldown2(blob, waitKey, WAIT_NOTICE_COOLDOWN_MS2)) {
@@ -19649,23 +19753,25 @@ async function handleAnnouncementRunDue(req, url, blob) {
               }
             }
             for (const t of timeouts) {
-              const durSec = t.durationSeconds || timeoutSeconds();
+              const isPermanent = t.kind === "permanent" || (t.step || 1) >= 3;
+              const banKind = isPermanent ? "permanent" : "timeout";
+              const durSec = isPermanent ? 0 : t.durationSeconds || timeoutSeconds();
               const mins = Math.round(durSec / 60);
               const nameHint = t.author || t.target;
               try {
-                const b = await banUser(blob, url, t.target, "timeout", durSec, t.reason || `\uC2DC\uCCAD\uC790 \uC2E0\uACE0 ${t.count}\uBA85 \uB204\uC801 (${t.step || 1}\uCC28 \uB204\uC801 \uCC44\uAE08)`, nameHint);
+                const b = await banUser(blob, url, t.target, banKind, durSec, t.reason || (isPermanent ? `\uC2DC\uCCAD\uC790 \uC2E0\uACE0 3\uCC28 \uB204\uC801 \uC81C\uC7AC (\uC601\uAD6C \uC228\uAE40)` : `\uC2DC\uCCAD\uC790 \uC2E0\uACE0 ${t.count}\uBA85 \uB204\uC801 (${t.step || 1}\uCC28 \uB204\uC801 \uCC44\uAE08)`), nameHint);
                 const displayName = b.displayName || nameHint || t.target;
-                await notifyAlert(blob, "warning", t.alertTitle || "\u26D4 \uC790\uB3D9 \uCC44\uAE08 (\uC2E0\uACE0 \uB204\uC801)", {
+                await notifyAlert(blob, isPermanent ? "critical" : "warning", t.alertTitle || (isPermanent ? "\u{1F6A8} \uC790\uB3D9 \uC601\uAD6C \uC228\uAE40 (/ban)" : "\u26D4 \uC790\uB3D9 \uCC44\uAE08 (\uC2E0\uACE0 \uB204\uC801)"), {
                   lines: [
                     `\uB300\uC0C1: **${formatMention(displayName)}** (${b.channelId})`,
-                    t.alertDetail || `\uC2E0\uACE0 ${t.count}\uBA85 \uB204\uC801 (${t.step || 1}\uCC28) \u2192 **${mins}\uBD84 \uCC44\uD305 \uAE08\uC9C0** \uC801\uC6A9`,
-                    "\uD480\uB824\uBA74 `/unban \uB300\uC0C1`. \uC624\uC870\uCE58\uBA74 `/unban` \uD6C4 \uC124\uC815 \uC870\uC815."
+                    t.alertDetail || (isPermanent ? `\uC2E0\uACE0 3\uCC28 \uB204\uC801 \u2192 **\uCC44\uB110\uC5D0\uC11C \uC0AC\uC6A9\uC790 \uC601\uAD6C \uC228\uAE40(/ban)** \uC801\uC6A9` : `\uC2E0\uACE0 ${t.count}\uBA85 \uB204\uC801 (${t.step || 1}\uCC28) \u2192 **${mins}\uBD84 \uCC44\uD305 \uAE08\uC9C0** \uC801\uC6A9`),
+                    isPermanent ? "\uCC28\uB2E8 \uD574\uC81C\uD558\uB824\uBA74 `/unban \uB300\uC0C1`" : "\uD480\uB824\uBA74 `/unban \uB300\uC0C1`. \uC624\uC870\uCE58\uBA74 `/unban` \uD6C4 \uC124\uC815 \uC870\uC815."
                   ]
                 });
               } catch (err) {
-                await notifyAlert(blob, "warning", "\uC790\uB3D9 \uCC44\uAE08 \uC2E4\uD328", {
+                await notifyAlert(blob, "warning", isPermanent ? "\uC790\uB3D9 \uC601\uAD6C \uC228\uAE40 \uC2E4\uD328" : "\uC790\uB3D9 \uCC44\uAE08 \uC2E4\uD328", {
                   lines: [
-                    `\uB300\uC0C1: **${formatMention(t.author || t.target)}** (${t.reason || `\uC2E0\uACE0 ${t.count}\uBA85`})`,
+                    `\uB300\uC0C1: **${formatMention(t.author || t.target)}** (${t.reason || (isPermanent ? "\uC2E0\uACE0 3\uCC28 \uB204\uC801 \uC601\uAD6C \uC228\uAE40" : `\uC2E0\uACE0 ${t.count}\uBA85`)})`,
                     `\uC0AC\uC720: ${String(err).slice(0, 140)}`,
                     "\uB300\uC0C1\uC744 \uBABB \uCC3E\uC558\uC744 \uC218 \uC788\uC5B4\uC694. `/ban \uB300\uC0C1` \uC73C\uB85C \uC9C1\uC811 \uC870\uCE58\uD558\uC138\uC694."
                   ]
