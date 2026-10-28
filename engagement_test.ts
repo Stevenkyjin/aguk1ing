@@ -1,6 +1,7 @@
 import { assertEquals, assertNotEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
   addDrawEntry,
+  CHAT_ACTIVITY_KEY,
   checkAndClaimQuiz,
   formatMention,
   getTopChatters,
@@ -17,6 +18,7 @@ import {
   stopQuiz,
   tallyChatActivity,
 } from "./engagement.ts";
+import { telegramCommands } from "./tg_commands.ts";
 
 function memoryBlob(seed: Record<string, unknown> = {}) {
   const store = new Map<string, unknown>(Object.entries(seed));
@@ -135,6 +137,25 @@ Deno.test("채팅 활력왕: 작성자별 메시지 수 집계 및 Top 3 추출"
   assertEquals(top[1].count, 2);
   assertEquals(top[2].author, "민수");
   assertEquals(top[2].count, 1);
+});
+
+Deno.test("채팅 활력왕: 텔레그램 /chatters 및 /채팅활력왕 명령어 응답 검증", async () => {
+  const blob = memoryBlob({
+    [CHAT_ACTIVITY_KEY]: {
+      videoId: "v123",
+      authors: {
+        u1: { author: "시청자A", count: 15 },
+        u2: { author: "시청자B", count: 8 },
+      },
+    },
+  });
+  const hook = telegramCommands(blob, new URL("https://example.val.run"));
+  const rep = await hook("채팅활력왕", "", "steven");
+  assertEquals(rep?.title, "💬 채팅 활력왕 중간집계");
+  assertEquals(rep?.suffix, "총 2명 (23채팅)");
+  const lines = (rep?.body as { lines: string[] }).lines.join("\n");
+  assertEquals(lines.includes("시청자A") && lines.includes("15회"), true);
+  assertEquals(lines.includes("시청자B") && lines.includes("8회"), true);
 });
 
 Deno.test("시청자 즉석 추첨: 시작, 참여(1인 1참여), 당첨자 추첨, 초기화", async () => {

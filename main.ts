@@ -203,6 +203,8 @@ import {
 import {
   addDrawEntry,
   checkAndClaimQuiz,
+  getTopChatters,
+  readChatActivityState,
   readDrawState,
   recordAttendance,
   renderDrawOverlay,
@@ -1264,6 +1266,20 @@ async function route(
     return jsonResponse({ ok: true, ...(await readDrawState(blob)) });
   }
 
+  // ── 시청자 참여: 채팅 활력왕 중간집계 API (GET /api/chat-activity) ────────
+  if (url.pathname === "/api/chat-activity") {
+    const chatAct = await readChatActivityState(blob).catch(() => ({ authors: {} }));
+    const topChatters = getTopChatters(chatAct, 20);
+    const totalCount = Object.values(chatAct.authors).reduce((sum, a) => sum + a.count, 0);
+    return jsonResponse({
+      ok: true,
+      videoId: chatAct.videoId,
+      totalChatters: Object.keys(chatAct.authors).length,
+      totalMessages: totalCount,
+      topChatters,
+    });
+  }
+
   // ── 시청자 참여: 출석체크 직통 경로 (GET /attendance?ch=...&user=...) ──
   if (url.pathname === "/attendance") {
     const user = nightbotUserName(req) || url.searchParams.get("user") || url.searchParams.get("name") || "시청자";
@@ -1509,6 +1525,8 @@ async function route(
     const monitorTokens = await blob.getJSON("monitor_tokens").catch(() => ({})) || {};
     const securityLogs = await readSecurityAuditLogs(blob).catch(() => []);
     const savedBans = await listSavedBans(blob).catch(() => []);
+    const chatAct = await readChatActivityState(blob).catch(() => ({ authors: {} }));
+    const topChatters = getTopChatters(chatAct, 10);
     return jsonResponse({
       ok: true,
       diag,
@@ -1519,6 +1537,7 @@ async function route(
         activeAlerts: activeAlertKeys,
         recentIncidents: securityLogs.slice(0, 10),
         recentBans: savedBans.slice(0, 10),
+        topChatters,
       },
     });
   }
