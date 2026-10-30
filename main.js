@@ -15458,6 +15458,54 @@ function tallyChatActivity(state, messages) {
 function getTopChatters(state, limit = 3) {
   return Object.values(state.authors).filter((a) => a.count > 0).sort((a, b) => b.count - a.count).slice(0, limit);
 }
+function formatSumamComment(state, limit = 10) {
+  const top = getTopChatters(state, limit);
+  if (!top.length) return "";
+  const total = Object.values(state.authors).reduce((s, a) => s + a.count, 0);
+  const totalChatters = Object.keys(state.authors).length;
+  const medals = [
+    "\u{1F947}",
+    "\u{1F948}",
+    "\u{1F949}"
+  ];
+  const lines = top.map((c, i) => {
+    const pct = total > 0 ? (c.count / total * 100).toFixed(1) : "0.0";
+    const medal = medals[i] ?? `${i + 1}\uC704`;
+    return `${medal} ${formatMention(c.author).replace(/^@/, "")}: ${c.count}\uD68C (${pct}%)`;
+  });
+  return [
+    "",
+    "\u{1F3C6} \uC624\uB298\uC758 \uC218\uB9D8 TOP 10",
+    "",
+    ...lines,
+    "",
+    `\u{1F4CA} \uCD1D \uCC38\uC5EC \uC2DC\uCCAD\uC790: ${totalChatters}\uBA85 \xB7 \uCD1D \uCC44\uD305: ${total}\uAC1C`
+  ].join("\n");
+}
+function formatSumamTelegram(state, limit = 10) {
+  const top = getTopChatters(state, limit);
+  if (!top.length) return [
+    "\uD604\uC7AC \uC9D1\uACC4\uB41C \uC2E4\uC2DC\uAC04 \uCC44\uD305 \uB0B4\uC5ED\uC774 \uC5C6\uC2B5\uB2C8\uB2E4."
+  ];
+  const total = Object.values(state.authors).reduce((s, a) => s + a.count, 0);
+  const totalChatters = Object.keys(state.authors).length;
+  const medals = [
+    "\u{1F947}",
+    "\u{1F948}",
+    "\u{1F949}"
+  ];
+  return [
+    `\uD604\uC7AC \uBC29\uC1A1 \uC2E4\uC2DC\uAC04 \uC218\uB9D8 \uC21C\uC704 (Top ${top.length})`,
+    "",
+    ...top.map((c, i) => {
+      const pct = total > 0 ? (c.count / total * 100).toFixed(1) : "0.0";
+      const medal = medals[i] ?? `${i + 1}\uC704.`;
+      return `${medal} ${formatMention(c.author)}: **${c.count}\uD68C** (${pct}%)`;
+    }),
+    "",
+    `\uCD1D \uCC38\uC5EC \uC2DC\uCCAD\uC790: ${totalChatters}\uBA85 \xB7 \uCD1D \uCC44\uD305: ${total}\uAC1C`
+  ];
+}
 var DRAW_STATE_KEY = "engagement_draw";
 async function readDrawState(blob) {
   return await getJSONOr(blob, DRAW_STATE_KEY, null) ?? {
@@ -20023,8 +20071,12 @@ function buildStreamSettlement(s, endIso, donation, stack, engagement) {
     lines.push(`\u{1F947} \uC624\uB298 \uCD9C\uC11D 1\uB4F1: ${formatMention(engagement.attendanceFirst)}`);
   }
   if (engagement?.topChatters?.length) {
-    const chattersText = engagement.topChatters.map((c, i) => `${i + 1}\uC704 ${formatMention(c.author)}(${c.count}\uAC1C)`).join(" \xB7 ");
-    lines.push(`\u{1F4AC} \uC624\uB298 \uCC44\uD305 \uD65C\uB825\uC655: ${chattersText}`);
+    const total = engagement.topChatters.reduce((s2, c) => s2 + c.count, 0) || 1;
+    const chattersText = engagement.topChatters.map((c, i) => {
+      const pct = (c.count / total * 100).toFixed(1);
+      return `${i + 1}\uC704 ${formatMention(c.author)}(${c.count}\uD68C, ${pct}%)`;
+    }).join(" \xB7 ");
+    lines.push(`\u{1F3C6} \uC624\uB298\uC758 \uC218\uB9D8 TOP ${engagement.topChatters.length}: ${chattersText}`);
   }
   lines.push("\uC624\uB298\uB3C4 \uBC29\uC1A1 \uC218\uACE0 \uB9CE\uC73C\uC168\uC2B5\uB2C8\uB2E4! \u{1F389}");
   return {
@@ -20053,7 +20105,7 @@ async function notifyStreamSettlement(blob, s, endIso) {
         authors: {}
       }))
     ]);
-    const topChatters = getTopChatters(chatAct, 3);
+    const topChatters = getTopChatters(chatAct, 10);
     const topAttendance = Object.values(attendance.entries).find((e) => e.seq === 1);
     const card = buildStreamSettlement(s, endIso, donation, stack, {
       attendanceFirst: topAttendance?.author,
@@ -20075,15 +20127,22 @@ async function maybePostVodHighlightComment(blob, url) {
   if (chat.videoId !== videoId) return;
   if (chat.commentedVideoId === videoId) return;
   const highlights = chat.highlights ?? [];
+  const chatAct = await readChatActivityState(blob).catch(() => ({
+    authors: {}
+  }));
+  const sumamSection = formatSumamComment(chatAct, 10);
   chat.commentedVideoId = videoId;
   await blob.setJSON(YT_CHAT_STATE_KEY, chat);
-  if (!highlights.length) return;
-  const text = formatHighlightComment(highlights);
+  if (!highlights.length && !sumamSection) return;
+  const parts = [];
+  if (highlights.length) parts.push(formatHighlightComment(highlights));
+  if (sumamSection) parts.push(sumamSection);
+  const text = parts.join("\n");
   try {
     const r = await postVodComment(blob, url, videoId, text);
-    await notifyAlert(blob, "info", "\u{1F4FA} VOD \uD558\uC774\uB77C\uC774\uD2B8 \uB313\uAE00 \uC791\uC131", {
+    await notifyAlert(blob, "info", "\u{1F4FA} VOD \uD558\uC774\uB77C\uC774\uD2B8\xB7\uC218\uB9D8 \uB313\uAE00 \uC791\uC131", {
       lines: [
-        `\uBC29\uC1A1 \uD558\uC774\uB77C\uC774\uD2B8 ${highlights.length}\uAC1C\uB97C \uB2E4\uC2DC\uBCF4\uAE30 \uB313\uAE00\uB85C \uC62C\uB838\uC5B4\uC694.`,
+        highlights.length ? `\uBC29\uC1A1 \uD558\uC774\uB77C\uC774\uD2B8 ${highlights.length}\uAC1C\uB97C \uB2E4\uC2DC\uBCF4\uAE30 \uB313\uAE00\uB85C \uC62C\uB838\uC5B4\uC694.` : "\uD558\uC774\uB77C\uC774\uD2B8 \uC5C6\uC774 \uC218\uB9D8 TOP 10\uB9CC \uB2E4\uC2DC\uBCF4\uAE30 \uB313\uAE00\uB85C \uC62C\uB838\uC5B4\uC694.",
         `https://youtu.be/${videoId}`,
         r.commentId ? "\uB313\uAE00 \uC18D \uC2DC\uAC01\uC744 \uB204\uB974\uBA74 \uADF8 \uC7A5\uBA74\uC73C\uB85C \uC774\uB3D9\uD569\uB2C8\uB2E4." : ""
       ].filter(Boolean)
@@ -20706,29 +20765,19 @@ function telegramCommands(blob, url) {
       case "chatters":
       case "topchatters":
       case "\uCC44\uD305\uD65C\uB825\uC655":
-      case "\uD65C\uB825\uC655": {
+      case "\uD65C\uB825\uC655":
+      case "\uC218\uB9D8":
+      case "\uC218\uB9D8top10": {
         const chatAct = await readChatActivityState(blob).catch(() => ({
           authors: {}
         }));
-        const top = getTopChatters(chatAct, 10);
         const totalCount = Object.values(chatAct.authors).reduce((sum, a) => sum + a.count, 0);
         return {
           level: "log",
-          title: "\u{1F4AC} \uCC44\uD305 \uD65C\uB825\uC655 \uC911\uAC04\uC9D1\uACC4",
-          suffix: top.length ? `\uCD1D ${Object.keys(chatAct.authors).length}\uBA85 (${totalCount}\uCC44\uD305)` : "\uC9D1\uACC4 \uC5C6\uC74C",
+          title: "\u{1F3C6} \uC624\uB298\uC758 \uC218\uB9D8 TOP 10",
+          suffix: Object.keys(chatAct.authors).length ? `\uCD1D ${Object.keys(chatAct.authors).length}\uBA85 (${totalCount}\uCC44\uD305)` : "\uC9D1\uACC4 \uC5C6\uC74C",
           body: {
-            lines: top.length ? [
-              `\uD604\uC7AC \uBC29\uC1A1 \uC2E4\uC2DC\uAC04 \uCC44\uD305 \uD654\uB825 \uC21C\uC704 (Top ${top.length})`,
-              "",
-              ...top.map((c, i) => {
-                const medal = i === 0 ? "\u{1F947}" : i === 1 ? "\u{1F948}" : i === 2 ? "\u{1F949}" : `${i + 1}\uB4F1.`;
-                return `${medal} ${formatMention(c.author)}: **${c.count}\uD68C**`;
-              }),
-              "",
-              `\uCD1D \uCC38\uC5EC \uC2DC\uCCAD\uC790: ${Object.keys(chatAct.authors).length}\uBA85 \xB7 \uCD1D \uCC44\uD305: ${totalCount}\uAC1C`
-            ] : [
-              "\uD604\uC7AC \uC9D1\uACC4\uB41C \uC2E4\uC2DC\uAC04 \uCC44\uD305 \uB0B4\uC5ED\uC774 \uC5C6\uC2B5\uB2C8\uB2E4."
-            ]
+            lines: formatSumamTelegram(chatAct, 10)
           }
         };
       }
@@ -21602,6 +21651,150 @@ function renderGoalAdmin(channel, target) {
 </html>`;
 }
 
+// summary.ts
+init_core();
+init_shared();
+var SUMMARY_COOLDOWN_KEY = "summary_cooldown";
+var COOLDOWN_MS = 10 * 60 * 1e3;
+function geminiApiKey() {
+  return (typeof Deno !== "undefined" ? Deno.env.get("GEMINI_API_KEY") : "")?.trim() ?? "";
+}
+function elapsedText(startedAt, now) {
+  const ms = now - Date.parse(startedAt);
+  const h = Math.floor(ms / 36e5);
+  const m = Math.floor(ms % 36e5 / 6e4);
+  if (h > 0) return `${h}\uC2DC\uAC04 ${m}\uBD84`;
+  return `${m}\uBD84`;
+}
+async function callGemini(prompt) {
+  const key = geminiApiKey();
+  if (!key) throw new Error("GEMINI_API_KEY \uC5C6\uC74C");
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${key}`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({
+      contents: [
+        {
+          parts: [
+            {
+              text: prompt
+            }
+          ]
+        }
+      ],
+      generationConfig: {
+        temperature: 0.7,
+        maxOutputTokens: 200,
+        topP: 0.9
+      }
+    }),
+    signal: AbortSignal.timeout(15e3)
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`Gemini API ${res.status}: ${errText.slice(0, 200)}`);
+  }
+  const data = await res.json();
+  const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+  return text.trim();
+}
+function buildFactSummary(elapsed, highlights, donationCount, donationWon, topChatters, stackText) {
+  const parts = [];
+  parts.push(`\u{1F4FA} \uD604\uC7AC ${elapsed}\uC9F8 \uBC29\uC1A1 \uC911`);
+  if (highlights.length) {
+    const latest = [
+      ...highlights
+    ].sort((a, b) => b.atMs - a.atMs)[0];
+    const { tag } = highlightTag(latest);
+    parts.push(`\uCD5C\uADFC ${tag} \uAD6C\uAC04: ${clockFromMs(latest.atMs)}`);
+  }
+  if (donationCount > 0) {
+    parts.push(`\uD6C4\uC6D0 ${donationCount}\uAC74(${Math.round(donationWon).toLocaleString()}\uC6D0)`);
+  }
+  if (topChatters.length) {
+    parts.push(`\uC218\uB9D8 1\uC704: ${topChatters[0].author}(${topChatters[0].count}\uD68C)`);
+  }
+  return parts.join(" \xB7 ");
+}
+async function generateStreamSummary(blob, url) {
+  const now = Date.now();
+  const cooldown = await getJSONOr(blob, SUMMARY_COOLDOWN_KEY, {});
+  if (cooldown.lastAt && now - cooldown.lastAt < COOLDOWN_MS && cooldown.cachedText) {
+    const remainSec = Math.ceil((COOLDOWN_MS - (now - cooldown.lastAt)) / 1e3);
+    const min = Math.floor(remainSec / 60);
+    const sec = remainSec % 60;
+    return `${cooldown.cachedText} (\uB2E4\uC74C \uC694\uC57D: ${min}\uBD84 ${sec}\uCD08 \uB4A4)`;
+  }
+  const [chatState, chatAct, stack, donation] = await Promise.all([
+    readChatState(blob),
+    readChatActivityState(blob).catch(() => ({
+      authors: {}
+    })),
+    readStack(blob, PRIMARY_CHANNEL),
+    readDonationToday(blob, PRIMARY_CHANNEL)
+  ]);
+  const highlights = chatState.highlights ?? [];
+  const startedAt = chatState.startedAt;
+  const topChatters = getTopChatters(chatAct, 5);
+  const totalMessages = Object.values(chatAct.authors).reduce((s, a) => s + a.count, 0);
+  if (!startedAt) {
+    return "\u{1F4FA} \uC544\uC9C1 \uBC29\uC1A1 \uB370\uC774\uD130\uAC00 \uC218\uC9D1\uB418\uC9C0 \uC54A\uC558\uC5B4\uC694. \uC870\uAE08 \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.";
+  }
+  const elapsed = elapsedText(startedAt, now);
+  const stackText = formatStackForChat(stack);
+  const apiKey = geminiApiKey();
+  let summary;
+  if (apiKey) {
+    try {
+      const recentHighlights = [
+        ...highlights
+      ].sort((a, b) => b.atMs - a.atMs).slice(0, 10).sort((a, b) => a.atMs - b.atMs);
+      const highlightLines = recentHighlights.map((h) => {
+        const { tag } = highlightTag(h);
+        return `${clockFromMs(h.atMs)} ${tag} (\uCC44\uD305 ${h.msgs}\uAC1C${h.laughPct ? `, \u314B\uBE44\uC728 ${h.laughPct}%` : ""})`;
+      });
+      const chatterLines = topChatters.map((c, i) => `${i + 1}\uC704 ${c.author}: ${c.count}\uD68C`);
+      const prompt = [
+        "\uB2F9\uC2E0\uC740 \uC720\uD29C\uBE0C \uB77C\uC774\uBE0C \uBC29\uC1A1\uC758 \uC2E4\uC2DC\uAC04 \uC694\uC57D \uBD07\uC785\uB2C8\uB2E4.",
+        "\uC544\uB798 \uB370\uC774\uD130\uB97C \uBC14\uD0D5\uC73C\uB85C '\uD604\uC7AC \uBC29\uC1A1 \uC0C1\uD669'\uC744 \uD55C\uAD6D\uC5B4 2~3\uBB38\uC7A5(\uCD5C\uB300 180\uC790)\uC73C\uB85C \uC790\uC5F0\uC2A4\uB7FD\uAC8C \uC694\uC57D\uD574\uC8FC\uC138\uC694.",
+        "\uB2A6\uAC8C \uB4E4\uC5B4\uC628 \uC2DC\uCCAD\uC790\uAC00 '\uC9C0\uAE08 \uBB34\uC2A8 \uC0C1\uD669\uC778\uC9C0' \uBC14\uB85C \uC54C \uC218 \uC788\uAC8C \uC368\uC8FC\uC138\uC694.",
+        "\uC774\uBAA8\uC9C0\uB97C \uC801\uC808\uD788 1~2\uAC1C\uB9CC \uC0AC\uC6A9\uD558\uACE0, \uC2DC\uAC04\uC740 '\uBA87\uC2DC\uAC04 \uBA87\uBD84\uC9F8'\uB85C \uD45C\uD604\uD574\uC8FC\uC138\uC694.",
+        "",
+        `[\uBC29\uC1A1 \uC815\uBCF4]`,
+        `- \uBC29\uC1A1 \uACBD\uACFC: ${elapsed}`,
+        `- \uCD1D \uCC44\uD305: ${totalMessages}\uAC1C (\uCC38\uC5EC\uC790 ${Object.keys(chatAct.authors).length}\uBA85)`,
+        "",
+        highlightLines.length ? `[\uCC44\uD305 \uD3ED\uBC1C \uAD6C\uAC04]
+${highlightLines.join("\n")}` : "[\uCC44\uD305 \uD3ED\uBC1C \uAD6C\uAC04] \uC544\uC9C1 \uC5C6\uC74C",
+        "",
+        chatterLines.length ? `[\uCC44\uD305 \uC21C\uC704]
+${chatterLines.join("\n")}` : "[\uCC44\uD305 \uC21C\uC704] \uB370\uC774\uD130 \uC5C6\uC74C",
+        "",
+        `[\uD6C4\uC6D0] ${donation.count}\uAC74 / ${Math.round(donation.won).toLocaleString()}\uC6D0`,
+        `[\uD604\uC7AC \uC2A4\uD0DD] ${stackText}`,
+        "",
+        "\uC704 \uB370\uC774\uD130\uB9CC \uCC38\uACE0\uD558\uC5EC \uC694\uC57D\uD558\uC138\uC694. \uC5C6\uB294 \uB0B4\uC6A9\uC744 \uC9C0\uC5B4\uB0B4\uC9C0 \uB9C8\uC138\uC694.",
+        "\uBC18\uB4DC\uC2DC 180\uC790 \uC774\uB0B4\uB85C \uC791\uC131\uD558\uC138\uC694."
+      ].join("\n");
+      const raw = await callGemini(prompt);
+      summary = raw.length > 180 ? raw.slice(0, 177) + "..." : raw;
+    } catch (err) {
+      console.error("Gemini \uC694\uC57D \uC0DD\uC131 \uC2E4\uD328, \uD329\uD2B8 \uD3F4\uBC31:", String(err));
+      summary = buildFactSummary(elapsed, highlights, donation.count, donation.won, topChatters, stackText);
+    }
+  } else {
+    summary = buildFactSummary(elapsed, highlights, donation.count, donation.won, topChatters, stackText);
+  }
+  await blob.setJSON(SUMMARY_COOLDOWN_KEY, {
+    lastAt: now,
+    cachedText: summary,
+    videoId: chatState.videoId
+  });
+  return `\u{1F4A1} ${summary}`;
+}
+
 // main.ts
 var SETTINGS_GUARD_KEY = "settings_guard";
 function adminLoginPage(loggedOut) {
@@ -22141,6 +22334,36 @@ async function handleNightbotRequest(req, url, blob) {
       return textResponse(`\u{1F389} \uC815\uB2F5! ${win.author}\uB2D8\uC774 \uAC00\uC7A5 \uBA3C\uC800 \uB9DE\uD788\uC168\uC2B5\uB2C8\uB2E4! (${win.elapsedSec}\uCD08 \uCEF7)`);
     }
     return textResponse("");
+  }
+  if (/^수맘(\s|$)/.test(requestedQuery)) {
+    if (isNightbotTimer(req)) return textResponse("");
+    const chatAct = await readChatActivityState(blob).catch(() => ({
+      authors: {}
+    }));
+    const top = getTopChatters(chatAct, 10);
+    if (!top.length) return textResponse("\u{1F3C6} \uC544\uC9C1 \uC9D1\uACC4\uB41C \uCC44\uD305 \uB0B4\uC5ED\uC774 \uC5C6\uC5B4\uC694.");
+    const total = Object.values(chatAct.authors).reduce((s, a) => s + a.count, 0);
+    const medals = [
+      "\u{1F947}",
+      "\u{1F948}",
+      "\u{1F949}"
+    ];
+    const lines = top.slice(0, 5).map((c, i) => {
+      const pct = total > 0 ? (c.count / total * 100).toFixed(1) : "0.0";
+      const medal = medals[i] ?? `${i + 1}\uC704`;
+      return `${medal}${c.author}(${c.count}\uD68C,${pct}%)`;
+    });
+    return textResponse(`\u{1F3C6} \uC218\uB9D8 TOP 5: ${lines.join(" ")}`);
+  }
+  if (/^요약(\s|$)/.test(requestedQuery)) {
+    if (isNightbotTimer(req)) return textResponse("");
+    try {
+      const result = await generateStreamSummary(blob, url);
+      return textResponse(result);
+    } catch (err) {
+      console.error("!\uC694\uC57D \uC624\uB958:", String(err));
+      return textResponse("\u26A0\uFE0F \uC694\uC57D\uC744 \uC0DD\uC131\uD558\uC9C0 \uBABB\uD588\uC5B4\uC694. \uC7A0\uC2DC \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.");
+    }
   }
   const toggle = botToggleWord(requestedQuery);
   if (toggle !== null) {
