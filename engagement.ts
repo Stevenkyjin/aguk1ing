@@ -235,6 +235,54 @@ export function getTopChatters(
     .slice(0, limit);
 }
 
+// 오늘의 수맘 TOP 10 포맷 (VOD 댓글용 — 일반 텍스트, 마크다운 없음)
+export function formatSumamComment(
+  state: ChatActivityState,
+  limit = 10,
+): string {
+  const top = getTopChatters(state, limit);
+  if (!top.length) return "";
+  const total = Object.values(state.authors).reduce((s, a) => s + a.count, 0);
+  const totalChatters = Object.keys(state.authors).length;
+  const medals = ["🥇", "🥈", "🥉"];
+  const lines = top.map((c, i) => {
+    const pct = total > 0 ? ((c.count / total) * 100).toFixed(1) : "0.0";
+    const medal = medals[i] ?? `${i + 1}위`;
+    return `${medal} ${formatMention(c.author).replace(/^@/, "")}: ${c.count}회 (${pct}%)`;
+  });
+  return [
+    "",
+    "🏆 오늘의 수맘 TOP 10",
+    "",
+    ...lines,
+    "",
+    `📊 총 참여 시청자: ${totalChatters}명 · 총 채팅: ${total}개`,
+  ].join("\n");
+}
+
+// 오늘의 수맘 TOP 10 포맷 (텔레그램 카드용 — 마크다운 OK)
+export function formatSumamTelegram(
+  state: ChatActivityState,
+  limit = 10,
+): string[] {
+  const top = getTopChatters(state, limit);
+  if (!top.length) return ["현재 집계된 실시간 채팅 내역이 없습니다."];
+  const total = Object.values(state.authors).reduce((s, a) => s + a.count, 0);
+  const totalChatters = Object.keys(state.authors).length;
+  const medals = ["🥇", "🥈", "🥉"];
+  return [
+    `현재 방송 실시간 수맘 순위 (Top ${top.length})`,
+    "",
+    ...top.map((c, i) => {
+      const pct = total > 0 ? ((c.count / total) * 100).toFixed(1) : "0.0";
+      const medal = medals[i] ?? `${i + 1}위.`;
+      return `${medal} ${formatMention(c.author)}: **${c.count}회** (${pct}%)`;
+    }),
+    "",
+    `총 참여 시청자: ${totalChatters}명 · 총 채팅: ${total}개`,
+  ];
+}
+
 // ── 4. 시청자 즉석 추첨기 / 룰렛 (Viewer Raffle & OBS Overlay) ────
 
 export const DRAW_STATE_KEY = "engagement_draw";

@@ -58,6 +58,7 @@ import { countYouTube } from "./usage.ts";
 import { banUser, pollLiveChat, postVodComment } from "./youtube_mod.ts";
 import {
   formatMention,
+  formatSumamComment,
   getTopChatters,
   readAttendanceState,
   readChatActivityState,
@@ -1284,10 +1285,14 @@ export function buildStreamSettlement(
     lines.push(`🥇 오늘 출석 1등: ${formatMention(engagement.attendanceFirst)}`);
   }
   if (engagement?.topChatters?.length) {
+    const total = engagement.topChatters.reduce((s, c) => s + c.count, 0) || 1;
     const chattersText = engagement.topChatters
-      .map((c, i) => `${i + 1}위 ${formatMention(c.author)}(${c.count}개)`)
+      .map((c, i) => {
+        const pct = ((c.count / total) * 100).toFixed(1);
+        return `${i + 1}위 ${formatMention(c.author)}(${c.count}회, ${pct}%)`;
+      })
       .join(" · ");
-    lines.push(`💬 오늘 채팅 활력왕: ${chattersText}`);
+    lines.push(`🏆 오늘의 수맘 TOP ${engagement.topChatters.length}: ${chattersText}`);
   }
   lines.push("오늘도 방송 수고 많으셨습니다! 🎉");
   return {
@@ -1313,7 +1318,7 @@ async function notifyStreamSettlement(
       readAttendanceState(blob).catch(() => ({ dayKey: "", entries: {}, total: 0 })),
       readChatActivityState(blob).catch(() => ({ authors: {} })),
     ]);
-    const topChatters = getTopChatters(chatAct, 3);
+    const topChatters = getTopChatters(chatAct, 10);
     const topAttendance = Object.values(attendance.entries).find((e) => e.seq === 1);
     const card = buildStreamSettlement(s, endIso, donation, stack, {
       attendanceFirst: topAttendance?.author,
@@ -1343,17 +1348,26 @@ async function maybePostVodHighlightComment(blob: BlobStore, url: URL): Promise<
   if (chat.commentedVideoId === videoId) return; // 이미 처리함
   const highlights = chat.highlights ?? [];
 
+  // 채팅 활력 집계 (수맘 TOP 10) — 하이라이트와 함께 VOD 댓글에 붙인다
+  const chatAct = await readChatActivityState(blob).catch(() => ({ authors: {} }));
+  const sumamSection = formatSumamComment(chatAct, 10);
+
   // 먼저 "처리함" 으로 표시해 매분 재시도·중복 댓글을 막는다. (실패 시 수동으로 다시 올리면 됨)
   chat.commentedVideoId = videoId;
   await blob.setJSON(YT_CHAT_STATE_KEY, chat);
-  if (!highlights.length) return; // 하이라이트가 없으면 조용히 넘긴다
+  if (!highlights.length && !sumamSection) return; // 하이라이트도 수맘도 없으면 조용히 넘긴다
 
-  const text = formatHighlightComment(highlights);
+  const parts: string[] = [];
+  if (highlights.length) parts.push(formatHighlightComment(highlights));
+  if (sumamSection) parts.push(sumamSection);
+  const text = parts.join("\n");
   try {
     const r = await postVodComment(blob, url, videoId, text);
-    await notifyAlert(blob, "info", "📺 VOD 하이라이트 댓글 작성", {
+    await notifyAlert(blob, "info", "📺 VOD 하이라이트·수맘 댓글 작성", {
       lines: [
-        `방송 하이라이트 ${highlights.length}개를 다시보기 댓글로 올렸어요.`,
+        highlights.length
+          ? `방송 하이라이트 ${highlights.length}개를 다시보기 댓글로 올렸어요.`
+          : "하이라이트 없이 수맘 TOP 10만 다시보기 댓글로 올렸어요.",
         `https://youtu.be/${videoId}`,
         r.commentId ? "댓글 속 시각을 누르면 그 장면으로 이동합니다." : "",
       ].filter(Boolean),

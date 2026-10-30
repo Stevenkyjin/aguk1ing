@@ -4,6 +4,8 @@ import {
   CHAT_ACTIVITY_KEY,
   checkAndClaimQuiz,
   formatMention,
+  formatSumamComment,
+  formatSumamTelegram,
   getTopChatters,
   normalizeQuizAnswer,
   pickDrawWinner,
@@ -139,7 +141,7 @@ Deno.test("채팅 활력왕: 작성자별 메시지 수 집계 및 Top 3 추출"
   assertEquals(top[2].count, 1);
 });
 
-Deno.test("채팅 활력왕: 텔레그램 /chatters 및 /채팅활력왕 명령어 응답 검증", async () => {
+Deno.test("오늘의 수맘 TOP 10: 텔레그램 /chatters 및 /수맘 명령어 응답 검증", async () => {
   const blob = memoryBlob({
     [CHAT_ACTIVITY_KEY]: {
       videoId: "v123",
@@ -150,12 +152,14 @@ Deno.test("채팅 활력왕: 텔레그램 /chatters 및 /채팅활력왕 명령�
     },
   });
   const hook = telegramCommands(blob, new URL("https://example.val.run"));
-  const rep = await hook("채팅활력왕", "", "steven");
-  assertEquals(rep?.title, "💬 채팅 활력왕 중간집계");
+  const rep = await hook("수맘", "", "steven");
+  assertEquals(rep?.title, "🏆 오늘의 수맘 TOP 10");
   assertEquals(rep?.suffix, "총 2명 (23채팅)");
   const lines = (rep?.body as { lines: string[] }).lines.join("\n");
   assertEquals(lines.includes("시청자A") && lines.includes("15회"), true);
   assertEquals(lines.includes("시청자B") && lines.includes("8회"), true);
+  // 점유율(%) 표시 확인
+  assertEquals(lines.includes("%"), true);
 });
 
 Deno.test("시청자 즉석 추첨: 시작, 참여(1인 1참여), 당첨자 추첨, 초기화", async () => {

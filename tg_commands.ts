@@ -49,6 +49,7 @@ import {
 import {
   checkAndClaimQuiz,
   formatMention,
+  formatSumamTelegram,
   getTopChatters,
   pickDrawWinner,
   readAttendanceState,
@@ -506,27 +507,19 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
       case "chatters":
       case "topchatters":
       case "채팅활력왕":
-      case "활력왕": {
+      case "활력왕":
+      case "수맘":
+      case "수맘top10": {
         const chatAct = await readChatActivityState(blob).catch(() => ({ authors: {} }));
-        const top = getTopChatters(chatAct, 10);
         const totalCount = Object.values(chatAct.authors).reduce((sum, a) => sum + a.count, 0);
         return {
           level: "log",
-          title: "💬 채팅 활력왕 중간집계",
-          suffix: top.length ? `총 ${Object.keys(chatAct.authors).length}명 (${totalCount}채팅)` : "집계 없음",
+          title: "🏆 오늘의 수맘 TOP 10",
+          suffix: Object.keys(chatAct.authors).length
+            ? `총 ${Object.keys(chatAct.authors).length}명 (${totalCount}채팅)`
+            : "집계 없음",
           body: {
-            lines: top.length
-              ? [
-                  `현재 방송 실시간 채팅 화력 순위 (Top ${top.length})`,
-                  "",
-                  ...top.map((c, i) => {
-                    const medal = i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : `${i + 1}등.`;
-                    return `${medal} ${formatMention(c.author)}: **${c.count}회**`;
-                  }),
-                  "",
-                  `총 참여 시청자: ${Object.keys(chatAct.authors).length}명 · 총 채팅: ${totalCount}개`,
-                ]
-              : ["현재 집계된 실시간 채팅 내역이 없습니다."],
+            lines: formatSumamTelegram(chatAct, 10),
           },
         };
       }

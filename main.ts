@@ -209,6 +209,7 @@ import {
   recordAttendance,
   renderDrawOverlay,
 } from "./engagement.ts";
+import { generateStreamSummary, SUMMARY_COOLDOWN_KEY } from "./summary.ts";
 
 // 채널 key · 매일 초기화 목록을 바꿀 때 쓰는 잠금 (두 관리자가 동시에 바꿔도 덮어쓰지 않게)
 const SETTINGS_GUARD_KEY = "settings_guard";
@@ -895,6 +896,34 @@ async function handleNightbotRequest(
       return textResponse(`🎉 정답! ${win.author}님이 가장 먼저 맞히셨습니다! (${win.elapsedSec}초 컷)`);
     }
     return textResponse("");
+  }
+
+  // !수맘 : 오늘의 수맘 TOP 10 — 실시간 채팅 순위 (engagement.ts)
+  if (/^수맘(\s|$)/.test(requestedQuery)) {
+    if (isNightbotTimer(req)) return textResponse("");
+    const chatAct = await readChatActivityState(blob).catch(() => ({ authors: {} }));
+    const top = getTopChatters(chatAct, 10);
+    if (!top.length) return textResponse("🏆 아직 집계된 채팅 내역이 없어요.");
+    const total = Object.values(chatAct.authors).reduce((s, a) => s + a.count, 0);
+    const medals = ["🥇", "🥈", "🥉"];
+    const lines = top.slice(0, 5).map((c, i) => {
+      const pct = total > 0 ? ((c.count / total) * 100).toFixed(1) : "0.0";
+      const medal = medals[i] ?? `${i + 1}위`;
+      return `${medal}${c.author}(${c.count}회,${pct}%)`;
+    });
+    return textResponse(`🏆 수맘 TOP 5: ${lines.join(" ")}`);
+  }
+
+  // !요약 : Gemini AI 방송 요약 — 방송시작~현재 요약본 (summary.ts, 쿨다운 10분)
+  if (/^요약(\s|$)/.test(requestedQuery)) {
+    if (isNightbotTimer(req)) return textResponse("");
+    try {
+      const result = await generateStreamSummary(blob, url);
+      return textResponse(result);
+    } catch (err) {
+      console.error("!요약 오류:", String(err));
+      return textResponse("⚠️ 요약을 생성하지 못했어요. 잠시 뒤 다시 시도해 주세요.");
+    }
   }
 
   // !스택 오프 / !스택 온 : 이 채널 스택봇 점검모드 ON / OFF (관리 화면 "이 채널 스택봇 점검"과 같음)
