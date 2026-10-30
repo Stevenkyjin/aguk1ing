@@ -10,7 +10,7 @@
 // 2026.10.30 Ver. 2.2.0
 // summary.ts — 실시간 방송 요약 (!요약 명령) — Gemini AI Flash 모델 기반.
 //
-// 1분 크론에서 수집 중인 하이라이트(채팅 폭발·빵터짐 구간), 후원 내역, 스택 현황,
+// 1분 크론에서 수집 중인 하이라이트(채팅 폭발·빵터짐 구간), 스택 현황,
 // 채팅 활력왕(수맘) 순위를 Gemini API에 전달하여 2~3줄의 자연스러운 한국어 요약문을 생성한다.
 //
 // 안전장치:
@@ -23,7 +23,6 @@ import { readChatActivityState, getTopChatters } from "./engagement.ts";
 import { readChatState, type Highlight, clockFromMs, highlightTag } from "./ytchat.ts";
 import { readStack, formatStackForChat } from "./stack.ts";
 import { PRIMARY_CHANNEL } from "./shared.ts";
-import { readDonationToday } from "./donation.ts";
 
 export const SUMMARY_COOLDOWN_KEY = "summary_cooldown";
 const COOLDOWN_MS = 10 * 60 * 1000; // 10분
@@ -84,8 +83,6 @@ async function callGemini(prompt: string): Promise<string> {
 function buildFactSummary(
   elapsed: string,
   highlights: Highlight[],
-  donationCount: number,
-  donationWon: number,
   topChatters: { author: string; count: number }[],
   stackText: string,
 ): string {
@@ -98,12 +95,12 @@ function buildFactSummary(
     parts.push(`최근 ${tag} 구간: ${clockFromMs(latest.atMs)}`);
   }
 
-  if (donationCount > 0) {
-    parts.push(`후원 ${donationCount}건(${Math.round(donationWon).toLocaleString()}원)`);
-  }
-
   if (topChatters.length) {
     parts.push(`수맘 1위: ${topChatters[0].author}(${topChatters[0].count}회)`);
+  }
+
+  if (stackText) {
+    parts.push(stackText);
   }
 
   return parts.join(" · ");
@@ -116,7 +113,7 @@ export async function generateStreamSummary(
 ): Promise<string> {
   const now = Date.now();
 
-  // 1. 쿨다운 확인 — 5분 이내면 캐시 반환
+  // 1. 쿨다운 확인 — 10분 이내면 캐시 반환
   const cooldown = await getJSONOr<SummaryCooldownState>(blob, SUMMARY_COOLDOWN_KEY, {});
   if (cooldown.lastAt && now - cooldown.lastAt < COOLDOWN_MS && cooldown.cachedText) {
     const remainSec = Math.ceil((COOLDOWN_MS - (now - cooldown.lastAt)) / 1000);
@@ -126,11 +123,10 @@ export async function generateStreamSummary(
   }
 
   // 2. 데이터 수집
-  const [chatState, chatAct, stack, donation] = await Promise.all([
+  const [chatState, chatAct, stack] = await Promise.all([
     readChatState(blob),
     readChatActivityState(blob).catch(() => ({ authors: {} })),
     readStack(blob, PRIMARY_CHANNEL),
-    readDonationToday(blob, PRIMARY_CHANNEL),
   ]);
 
   const highlights = chatState.highlights ?? [];
@@ -185,7 +181,6 @@ export async function generateStreamSummary(
           ? `[채팅 순위]\n${chatterLines.join("\n")}`
           : "[채팅 순위] 데이터 없음",
         "",
-        `[후원] ${donation.count}건 / ${Math.round(donation.won).toLocaleString()}원`,
         `[현재 스택] ${stackText}`,
         "",
         "위 데이터만 참고하여 요약하세요. 없는 내용을 지어내지 마세요.",
@@ -197,10 +192,10 @@ export async function generateStreamSummary(
       summary = raw.length > 180 ? raw.slice(0, 177) + "..." : raw;
     } catch (err) {
       console.error("Gemini 요약 생성 실패, 팩트 폴백:", String(err));
-      summary = buildFactSummary(elapsed, highlights, donation.count, donation.won, topChatters, stackText);
+      summary = buildFactSummary(elapsed, highlights, topChatters, stackText);
     }
   } else {
-    summary = buildFactSummary(elapsed, highlights, donation.count, donation.won, topChatters, stackText);
+    summary = buildFactSummary(elapsed, highlights, topChatters, stackText);
   }
 
   // 4. 쿨다운 저장
