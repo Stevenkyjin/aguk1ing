@@ -20346,6 +20346,7 @@ async function callGemini(prompt) {
   const key = geminiApiKey();
   if (!key) throw new Error("GEMINI_API_KEY \uC5C6\uC74C");
   const models = [
+    "gemini-3.5-flash-lite",
     "gemini-3.8-flash"
   ];
   let lastErr = null;
@@ -20372,7 +20373,7 @@ async function callGemini(prompt) {
             topP: 0.9
           }
         }),
-        signal: AbortSignal.timeout(15e3)
+        signal: AbortSignal.timeout(7e3)
       });
       if (!res.ok) {
         const errText = await res.text().catch(() => "");
