@@ -20326,6 +20326,175 @@ async function processStreamReminders(blob, url, forceCheck = false) {
   }
 }
 
+// summary.ts
+init_core();
+init_shared();
+var SUMMARY_COOLDOWN_KEY = "summary_cooldown";
+var COOLDOWN_MS = 10 * 60 * 1e3;
+function geminiApiKey() {
+  return (typeof Deno !== "undefined" ? Deno.env.get("GEMINI_API_KEY") : "")?.trim() ?? "";
+}
+function elapsedText(startedAt, now) {
+  const ms = now - Date.parse(startedAt);
+  const h = Math.floor(ms / 36e5);
+  const m = Math.floor(ms % 36e5 / 6e4);
+  if (h > 0) return `${h}\uC2DC\uAC04 ${m}\uBD84`;
+  return `${m}\uBD84`;
+}
+async function callGemini(prompt) {
+  const key = geminiApiKey();
+  if (!key) throw new Error("GEMINI_API_KEY \uC5C6\uC74C");
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${key}`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({
+      contents: [
+        {
+          parts: [
+            {
+              text: prompt
+            }
+          ]
+        }
+      ],
+      generationConfig: {
+        temperature: 0.7,
+        maxOutputTokens: 200,
+        topP: 0.9
+      }
+    }),
+    signal: AbortSignal.timeout(15e3)
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`Gemini API ${res.status}: ${errText.slice(0, 200)}`);
+  }
+  const data = await res.json();
+  const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+  return text.trim();
+}
+function buildFactSummary(elapsedLabel, highlights, topChatters, stackText) {
+  const parts = [];
+  parts.push(`\u{1F4FA} ${elapsedLabel}`);
+  if (highlights.length) {
+    const latest = [
+      ...highlights
+    ].sort((a, b) => b.atMs - a.atMs)[0];
+    const { tag } = highlightTag(latest);
+    parts.push(`\uCD5C\uADFC ${tag} \uAD6C\uAC04: ${clockFromMs(latest.atMs)}`);
+  }
+  if (topChatters.length) {
+    parts.push(`\uC218\uB9D8 1\uC704: ${topChatters[0].author}(${topChatters[0].count}\uD68C)`);
+  }
+  if (stackText) {
+    parts.push(stackText);
+  }
+  return parts.join(" \xB7 ");
+}
+async function generateStreamSummary(blob, url) {
+  const now = Date.now();
+  const force = url.searchParams.get("force") === "1";
+  const cooldown = await getJSONOr(blob, SUMMARY_COOLDOWN_KEY, {});
+  if (!force && cooldown.lastAt && now - cooldown.lastAt < COOLDOWN_MS && cooldown.cachedText) {
+    const remainSec = Math.ceil((COOLDOWN_MS - (now - cooldown.lastAt)) / 1e3);
+    const min = Math.floor(remainSec / 60);
+    const sec = remainSec % 60;
+    return `${cooldown.cachedText} (\uB2E4\uC74C \uC694\uC57D: ${min}\uBD84 ${sec}\uCD08 \uB4A4)`;
+  }
+  const [chatState, chatAct, stack, streamState] = await Promise.all([
+    readChatState(blob),
+    readChatActivityState(blob).catch(() => ({
+      authors: {}
+    })),
+    readStack(blob, PRIMARY_CHANNEL),
+    getJSONOr(blob, "stream_reminder_state", null)
+  ]);
+  const highlights = chatState.highlights ?? [];
+  const startedAt = chatState.startedAt || streamState?.startedAt;
+  const topChatters = getTopChatters(chatAct, 5);
+  const totalMessages = Object.values(chatAct.authors).reduce((s, a) => s + a.count, 0);
+  if (!startedAt) {
+    return "\u{1F4FA} \uC544\uC9C1 \uBC29\uC1A1 \uB370\uC774\uD130\uAC00 \uC218\uC9D1\uB418\uC9C0 \uC54A\uC558\uC5B4\uC694. \uC870\uAE08 \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.";
+  }
+  const isLive = streamState?.live !== false;
+  const endMs = !isLive && streamState?.endedAt ? Date.parse(streamState.endedAt) : now;
+  const elapsed = elapsedText(startedAt, endMs);
+  const elapsedLabel = isLive ? `\uD604\uC7AC ${elapsed}\uC9F8 \uBC29\uC1A1 \uC911` : `\uC9C0\uB09C \uBC29\uC1A1 (\uCD1D ${elapsed} \uC9C4\uD589, \uBC29\uC885)`;
+  const stackText = formatStackForChat(stack);
+  const apiKey = geminiApiKey();
+  let summary;
+  if (apiKey) {
+    try {
+      const recentHighlights = [
+        ...highlights
+      ].sort((a, b) => b.atMs - a.atMs).slice(0, 10).sort((a, b) => a.atMs - b.atMs);
+      const highlightLines = recentHighlights.map((h) => {
+        const { tag } = highlightTag(h);
+        return `${clockFromMs(h.atMs)} ${tag} (\uCC44\uD305 ${h.msgs}\uAC1C${h.laughPct ? `, \u314B\uBE44\uC728 ${h.laughPct}%` : ""})`;
+      });
+      const chatterLines = topChatters.map((c, i) => `${i + 1}\uC704 ${c.author}: ${c.count}\uD68C`);
+      const prompt = isLive ? [
+        "\uB2F9\uC2E0\uC740 \uC720\uD29C\uBE0C \uB77C\uC774\uBE0C \uBC29\uC1A1\uC758 \uC2E4\uC2DC\uAC04 \uC694\uC57D \uBD07\uC785\uB2C8\uB2E4.",
+        "\uC544\uB798 \uB370\uC774\uD130\uB97C \uBC14\uD0D5\uC73C\uB85C '\uD604\uC7AC \uBC29\uC1A1 \uC0C1\uD669'\uC744 \uD55C\uAD6D\uC5B4 2~3\uBB38\uC7A5(\uCD5C\uB300 180\uC790)\uC73C\uB85C \uC790\uC5F0\uC2A4\uB7FD\uAC8C \uC694\uC57D\uD574\uC8FC\uC138\uC694.",
+        "\uB2A6\uAC8C \uB4E4\uC5B4\uC628 \uC2DC\uCCAD\uC790\uAC00 '\uC9C0\uAE08 \uBB34\uC2A8 \uC0C1\uD669\uC778\uC9C0' \uBC14\uB85C \uC54C \uC218 \uC788\uAC8C \uC368\uC8FC\uC138\uC694.",
+        "\uC774\uBAA8\uC9C0\uB97C \uC801\uC808\uD788 1~2\uAC1C\uB9CC \uC0AC\uC6A9\uD558\uACE0, \uC2DC\uAC04\uC740 '\uBA87\uC2DC\uAC04 \uBA87\uBD84\uC9F8'\uB85C \uD45C\uD604\uD574\uC8FC\uC138\uC694.",
+        "",
+        `[\uBC29\uC1A1 \uC815\uBCF4]`,
+        streamState?.title ? `- \uBC29\uC1A1 \uC81C\uBAA9: ${streamState.title}` : "",
+        `- \uBC29\uC1A1 \uACBD\uACFC: ${elapsed}`,
+        `- \uCD1D \uCC44\uD305: ${totalMessages}\uAC1C (\uCC38\uC5EC\uC790 ${Object.keys(chatAct.authors).length}\uBA85)`,
+        "",
+        highlightLines.length ? `[\uCC44\uD305 \uD3ED\uBC1C \uAD6C\uAC04]
+${highlightLines.join("\n")}` : "[\uCC44\uD305 \uD3ED\uBC1C \uAD6C\uAC04] \uC544\uC9C1 \uC5C6\uC74C",
+        "",
+        chatterLines.length ? `[\uCC44\uD305 \uC21C\uC704]
+${chatterLines.join("\n")}` : "[\uCC44\uD305 \uC21C\uC704] \uB370\uC774\uD130 \uC5C6\uC74C",
+        "",
+        `[\uD604\uC7AC \uC2A4\uD0DD] ${stackText}`,
+        "",
+        "\uC704 \uB370\uC774\uD130\uB9CC \uCC38\uACE0\uD558\uC5EC \uC694\uC57D\uD558\uC138\uC694. \uC5C6\uB294 \uB0B4\uC6A9\uC744 \uC9C0\uC5B4\uB0B4\uC9C0 \uB9C8\uC138\uC694.",
+        "\uBC18\uB4DC\uC2DC 180\uC790 \uC774\uB0B4\uB85C \uC791\uC131\uD558\uC138\uC694."
+      ].filter(Boolean).join("\n") : [
+        "\uB2F9\uC2E0\uC740 \uC720\uD29C\uBE0C \uB77C\uC774\uBE0C \uBC29\uC1A1\uC758 \uC694\uC57D \uBD07\uC785\uB2C8\uB2E4.",
+        "\uD604\uC7AC \uBC29\uC1A1\uC740 \uC885\uB8CC(\uBC29\uC885)\uB41C \uC0C1\uD0DC\uC785\uB2C8\uB2E4.",
+        "\uC544\uB798 \uC9C0\uB09C \uBC29\uC1A1 \uB370\uC774\uD130\uB97C \uBC14\uD0D5\uC73C\uB85C '\uC624\uB298 \uBC29\uC1A1\uC774 \uC5B4\uB5A4 \uD750\uB984\uC774\uC5C8\uB294\uC9C0' \uD55C\uAD6D\uC5B4 2~3\uBB38\uC7A5(\uCD5C\uB300 180\uC790)\uC73C\uB85C \uC790\uC5F0\uC2A4\uB7FD\uAC8C \uACB0\uC0B0 \uC694\uC57D\uD574\uC8FC\uC138\uC694.",
+        "\uC774\uBAA8\uC9C0\uB97C \uC801\uC808\uD788 1~2\uAC1C\uB9CC \uC0AC\uC6A9\uD558\uC138\uC694.",
+        "",
+        `[\uBC29\uC1A1 \uC815\uBCF4]`,
+        streamState?.title ? `- \uBC29\uC1A1 \uC81C\uBAA9: ${streamState.title}` : "",
+        `- \uBC29\uC1A1 \uC2DC\uAC04: \uCD1D ${elapsed} \uC9C4\uD589`,
+        `- \uCD1D \uCC44\uD305: ${totalMessages}\uAC1C (\uCC38\uC5EC\uC790 ${Object.keys(chatAct.authors).length}\uBA85)`,
+        "",
+        highlightLines.length ? `[\uC8FC\uC694 \uBA85\uC7A5\uBA74 \uAD6C\uAC04]
+${highlightLines.join("\n")}` : "[\uC8FC\uC694 \uBA85\uC7A5\uBA74 \uAD6C\uAC04] \uC5C6\uC74C",
+        "",
+        chatterLines.length ? `[\uCC44\uD305 \uC21C\uC704]
+${chatterLines.join("\n")}` : "[\uCC44\uD305 \uC21C\uC704] \uB370\uC774\uD130 \uC5C6\uC74C",
+        "",
+        `[\uCD5C\uC885 \uC2A4\uD0DD] ${stackText}`,
+        "",
+        "\uC704 \uB370\uC774\uD130\uB9CC \uCC38\uACE0\uD558\uC5EC \uC694\uC57D\uD558\uC138\uC694. \uC5C6\uB294 \uB0B4\uC6A9\uC744 \uC9C0\uC5B4\uB0B4\uC9C0 \uB9C8\uC138\uC694.",
+        "\uBC18\uB4DC\uC2DC 180\uC790 \uC774\uB0B4\uB85C \uC791\uC131\uD558\uC138\uC694."
+      ].filter(Boolean).join("\n");
+      const raw = await callGemini(prompt);
+      summary = raw.length > 180 ? raw.slice(0, 177) + "..." : raw;
+    } catch (err) {
+      console.error("Gemini \uC694\uC57D \uC0DD\uC131 \uC2E4\uD328, \uD329\uD2B8 \uD3F4\uBC31:", String(err));
+      summary = buildFactSummary(elapsedLabel, highlights, topChatters, stackText);
+    }
+  } else {
+    summary = buildFactSummary(elapsedLabel, highlights, topChatters, stackText);
+  }
+  await blob.setJSON(SUMMARY_COOLDOWN_KEY, {
+    lastAt: now,
+    cachedText: summary,
+    videoId: chatState.videoId
+  });
+  return `\u{1F4A1} ${summary}`;
+}
+
 // tg_commands.ts
 init_notify();
 var PENDING_KEY_RE2 = /^donation_pending_(.+)_[0-9a-f]{32}$/;
@@ -20784,6 +20953,20 @@ function telegramCommands(blob, url) {
           suffix: Object.keys(chatAct.authors).length ? `\uCD1D ${Object.keys(chatAct.authors).length}\uBA85 (${totalCount}\uCC44\uD305)` : "\uC9D1\uACC4 \uC5C6\uC74C",
           body: {
             lines: formatSumamTelegram(chatAct, 10)
+          }
+        };
+      }
+      case "summary":
+      case "\uC694\uC57D": {
+        const text = await generateStreamSummary(blob, url);
+        return {
+          level: "log",
+          title: "\u{1F4A1} \uBC29\uC1A1 \uC694\uC57D \uBE0C\uB9AC\uD551",
+          suffix: "",
+          body: {
+            lines: [
+              text
+            ]
           }
         };
       }
@@ -21657,148 +21840,6 @@ function renderGoalAdmin(channel, target) {
 </html>`;
 }
 
-// summary.ts
-init_core();
-init_shared();
-var SUMMARY_COOLDOWN_KEY = "summary_cooldown";
-var COOLDOWN_MS = 10 * 60 * 1e3;
-function geminiApiKey() {
-  return (typeof Deno !== "undefined" ? Deno.env.get("GEMINI_API_KEY") : "")?.trim() ?? "";
-}
-function elapsedText(startedAt, now) {
-  const ms = now - Date.parse(startedAt);
-  const h = Math.floor(ms / 36e5);
-  const m = Math.floor(ms % 36e5 / 6e4);
-  if (h > 0) return `${h}\uC2DC\uAC04 ${m}\uBD84`;
-  return `${m}\uBD84`;
-}
-async function callGemini(prompt) {
-  const key = geminiApiKey();
-  if (!key) throw new Error("GEMINI_API_KEY \uC5C6\uC74C");
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${key}`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json"
-    },
-    body: JSON.stringify({
-      contents: [
-        {
-          parts: [
-            {
-              text: prompt
-            }
-          ]
-        }
-      ],
-      generationConfig: {
-        temperature: 0.7,
-        maxOutputTokens: 200,
-        topP: 0.9
-      }
-    }),
-    signal: AbortSignal.timeout(15e3)
-  });
-  if (!res.ok) {
-    const errText = await res.text().catch(() => "");
-    throw new Error(`Gemini API ${res.status}: ${errText.slice(0, 200)}`);
-  }
-  const data = await res.json();
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-  return text.trim();
-}
-function buildFactSummary(elapsed, highlights, topChatters, stackText) {
-  const parts = [];
-  parts.push(`\u{1F4FA} \uD604\uC7AC ${elapsed}\uC9F8 \uBC29\uC1A1 \uC911`);
-  if (highlights.length) {
-    const latest = [
-      ...highlights
-    ].sort((a, b) => b.atMs - a.atMs)[0];
-    const { tag } = highlightTag(latest);
-    parts.push(`\uCD5C\uADFC ${tag} \uAD6C\uAC04: ${clockFromMs(latest.atMs)}`);
-  }
-  if (topChatters.length) {
-    parts.push(`\uC218\uB9D8 1\uC704: ${topChatters[0].author}(${topChatters[0].count}\uD68C)`);
-  }
-  if (stackText) {
-    parts.push(stackText);
-  }
-  return parts.join(" \xB7 ");
-}
-async function generateStreamSummary(blob, url) {
-  const now = Date.now();
-  const cooldown = await getJSONOr(blob, SUMMARY_COOLDOWN_KEY, {});
-  if (cooldown.lastAt && now - cooldown.lastAt < COOLDOWN_MS && cooldown.cachedText) {
-    const remainSec = Math.ceil((COOLDOWN_MS - (now - cooldown.lastAt)) / 1e3);
-    const min = Math.floor(remainSec / 60);
-    const sec = remainSec % 60;
-    return `${cooldown.cachedText} (\uB2E4\uC74C \uC694\uC57D: ${min}\uBD84 ${sec}\uCD08 \uB4A4)`;
-  }
-  const [chatState, chatAct, stack] = await Promise.all([
-    readChatState(blob),
-    readChatActivityState(blob).catch(() => ({
-      authors: {}
-    })),
-    readStack(blob, PRIMARY_CHANNEL)
-  ]);
-  const highlights = chatState.highlights ?? [];
-  const startedAt = chatState.startedAt;
-  const topChatters = getTopChatters(chatAct, 5);
-  const totalMessages = Object.values(chatAct.authors).reduce((s, a) => s + a.count, 0);
-  if (!startedAt) {
-    return "\u{1F4FA} \uC544\uC9C1 \uBC29\uC1A1 \uB370\uC774\uD130\uAC00 \uC218\uC9D1\uB418\uC9C0 \uC54A\uC558\uC5B4\uC694. \uC870\uAE08 \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.";
-  }
-  const elapsed = elapsedText(startedAt, now);
-  const stackText = formatStackForChat(stack);
-  const apiKey = geminiApiKey();
-  let summary;
-  if (apiKey) {
-    try {
-      const recentHighlights = [
-        ...highlights
-      ].sort((a, b) => b.atMs - a.atMs).slice(0, 10).sort((a, b) => a.atMs - b.atMs);
-      const highlightLines = recentHighlights.map((h) => {
-        const { tag } = highlightTag(h);
-        return `${clockFromMs(h.atMs)} ${tag} (\uCC44\uD305 ${h.msgs}\uAC1C${h.laughPct ? `, \u314B\uBE44\uC728 ${h.laughPct}%` : ""})`;
-      });
-      const chatterLines = topChatters.map((c, i) => `${i + 1}\uC704 ${c.author}: ${c.count}\uD68C`);
-      const prompt = [
-        "\uB2F9\uC2E0\uC740 \uC720\uD29C\uBE0C \uB77C\uC774\uBE0C \uBC29\uC1A1\uC758 \uC2E4\uC2DC\uAC04 \uC694\uC57D \uBD07\uC785\uB2C8\uB2E4.",
-        "\uC544\uB798 \uB370\uC774\uD130\uB97C \uBC14\uD0D5\uC73C\uB85C '\uD604\uC7AC \uBC29\uC1A1 \uC0C1\uD669'\uC744 \uD55C\uAD6D\uC5B4 2~3\uBB38\uC7A5(\uCD5C\uB300 180\uC790)\uC73C\uB85C \uC790\uC5F0\uC2A4\uB7FD\uAC8C \uC694\uC57D\uD574\uC8FC\uC138\uC694.",
-        "\uB2A6\uAC8C \uB4E4\uC5B4\uC628 \uC2DC\uCCAD\uC790\uAC00 '\uC9C0\uAE08 \uBB34\uC2A8 \uC0C1\uD669\uC778\uC9C0' \uBC14\uB85C \uC54C \uC218 \uC788\uAC8C \uC368\uC8FC\uC138\uC694.",
-        "\uC774\uBAA8\uC9C0\uB97C \uC801\uC808\uD788 1~2\uAC1C\uB9CC \uC0AC\uC6A9\uD558\uACE0, \uC2DC\uAC04\uC740 '\uBA87\uC2DC\uAC04 \uBA87\uBD84\uC9F8'\uB85C \uD45C\uD604\uD574\uC8FC\uC138\uC694.",
-        "",
-        `[\uBC29\uC1A1 \uC815\uBCF4]`,
-        `- \uBC29\uC1A1 \uACBD\uACFC: ${elapsed}`,
-        `- \uCD1D \uCC44\uD305: ${totalMessages}\uAC1C (\uCC38\uC5EC\uC790 ${Object.keys(chatAct.authors).length}\uBA85)`,
-        "",
-        highlightLines.length ? `[\uCC44\uD305 \uD3ED\uBC1C \uAD6C\uAC04]
-${highlightLines.join("\n")}` : "[\uCC44\uD305 \uD3ED\uBC1C \uAD6C\uAC04] \uC544\uC9C1 \uC5C6\uC74C",
-        "",
-        chatterLines.length ? `[\uCC44\uD305 \uC21C\uC704]
-${chatterLines.join("\n")}` : "[\uCC44\uD305 \uC21C\uC704] \uB370\uC774\uD130 \uC5C6\uC74C",
-        "",
-        `[\uD604\uC7AC \uC2A4\uD0DD] ${stackText}`,
-        "",
-        "\uC704 \uB370\uC774\uD130\uB9CC \uCC38\uACE0\uD558\uC5EC \uC694\uC57D\uD558\uC138\uC694. \uC5C6\uB294 \uB0B4\uC6A9\uC744 \uC9C0\uC5B4\uB0B4\uC9C0 \uB9C8\uC138\uC694.",
-        "\uBC18\uB4DC\uC2DC 180\uC790 \uC774\uB0B4\uB85C \uC791\uC131\uD558\uC138\uC694."
-      ].join("\n");
-      const raw = await callGemini(prompt);
-      summary = raw.length > 180 ? raw.slice(0, 177) + "..." : raw;
-    } catch (err) {
-      console.error("Gemini \uC694\uC57D \uC0DD\uC131 \uC2E4\uD328, \uD329\uD2B8 \uD3F4\uBC31:", String(err));
-      summary = buildFactSummary(elapsed, highlights, topChatters, stackText);
-    }
-  } else {
-    summary = buildFactSummary(elapsed, highlights, topChatters, stackText);
-  }
-  await blob.setJSON(SUMMARY_COOLDOWN_KEY, {
-    lastAt: now,
-    cachedText: summary,
-    videoId: chatState.videoId
-  });
-  return `\u{1F4A1} ${summary}`;
-}
-
 // main.ts
 var SETTINGS_GUARD_KEY = "settings_guard";
 function adminLoginPage(loggedOut) {
@@ -22610,6 +22651,14 @@ async function route(req, url, blob) {
       totalChatters: Object.keys(chatAct.authors).length,
       totalMessages: totalCount,
       topChatters
+    });
+  }
+  if (url.pathname === "/api/summary") {
+    const text = await generateStreamSummary(blob, url);
+    return jsonResponse({
+      ok: true,
+      summary: text,
+      geminiConfigured: !!(typeof Deno !== "undefined" ? Deno.env.get("GEMINI_API_KEY") : "")?.trim()
     });
   }
   if (url.pathname === "/attendance") {
