@@ -7140,7 +7140,13 @@ function buildChannelCommands() {
       text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uCD9C\uC11D%20$(querystring)&key=" + key + ")" },
     // !\uCC38\uC5EC \u2192 \uC2DC\uCCAD\uC790 \uC989\uC11D \uCD94\uCCA8/\uB8F0\uB81B \uC751\uBAA8 (engagement.ts, 2.2.0)
     { label: "!\uCC38\uC5EC \uBA85\uB839\uC5B4", kind: "command", name: "!\uCC38\uC5EC", needsKey: true, coolDown: 3,
-      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uCC38\uC5EC%20$(querystring)&key=" + key + ")" }
+      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uCC38\uC5EC%20$(querystring)&key=" + key + ")" },
+    // !\uC218\uB9D8 \u2192 \uC624\uB298\uC758 \uC218\uB9D8 TOP 10 \uC2E4\uC2DC\uAC04 \uCC44\uD305 \uC21C\uC704 (engagement.ts, 2.2.0)
+    { label: "!\uC218\uB9D8 \uBA85\uB839\uC5B4", kind: "command", name: "!\uC218\uB9D8", needsKey: true, coolDown: 5,
+      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uC218\uB9D8&key=" + key + ")" },
+    // !\uC694\uC57D \u2192 \uC2E4\uC2DC\uAC04 \uBC29\uC1A1 \uC0C1\uD669 AI/\uB370\uC774\uD130 \uC694\uC57D (summary.ts, 2.2.0)
+    { label: "!\uC694\uC57D \uBA85\uB839\uC5B4", kind: "command", name: "!\uC694\uC57D", needsKey: true, coolDown: 5,
+      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uC694\uC57D&key=" + key + ")" }
   ];
 }
 function renderChannelCommands() {
@@ -21700,7 +21706,7 @@ async function callGemini(prompt) {
   const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
   return text.trim();
 }
-function buildFactSummary(elapsed, highlights, donationCount, donationWon, topChatters, stackText) {
+function buildFactSummary(elapsed, highlights, topChatters, stackText) {
   const parts = [];
   parts.push(`\u{1F4FA} \uD604\uC7AC ${elapsed}\uC9F8 \uBC29\uC1A1 \uC911`);
   if (highlights.length) {
@@ -21710,11 +21716,11 @@ function buildFactSummary(elapsed, highlights, donationCount, donationWon, topCh
     const { tag } = highlightTag(latest);
     parts.push(`\uCD5C\uADFC ${tag} \uAD6C\uAC04: ${clockFromMs(latest.atMs)}`);
   }
-  if (donationCount > 0) {
-    parts.push(`\uD6C4\uC6D0 ${donationCount}\uAC74(${Math.round(donationWon).toLocaleString()}\uC6D0)`);
-  }
   if (topChatters.length) {
     parts.push(`\uC218\uB9D8 1\uC704: ${topChatters[0].author}(${topChatters[0].count}\uD68C)`);
+  }
+  if (stackText) {
+    parts.push(stackText);
   }
   return parts.join(" \xB7 ");
 }
@@ -21727,13 +21733,12 @@ async function generateStreamSummary(blob, url) {
     const sec = remainSec % 60;
     return `${cooldown.cachedText} (\uB2E4\uC74C \uC694\uC57D: ${min}\uBD84 ${sec}\uCD08 \uB4A4)`;
   }
-  const [chatState, chatAct, stack, donation] = await Promise.all([
+  const [chatState, chatAct, stack] = await Promise.all([
     readChatState(blob),
     readChatActivityState(blob).catch(() => ({
       authors: {}
     })),
-    readStack(blob, PRIMARY_CHANNEL),
-    readDonationToday(blob, PRIMARY_CHANNEL)
+    readStack(blob, PRIMARY_CHANNEL)
   ]);
   const highlights = chatState.highlights ?? [];
   const startedAt = chatState.startedAt;
@@ -21772,7 +21777,6 @@ ${highlightLines.join("\n")}` : "[\uCC44\uD305 \uD3ED\uBC1C \uAD6C\uAC04] \uC544
         chatterLines.length ? `[\uCC44\uD305 \uC21C\uC704]
 ${chatterLines.join("\n")}` : "[\uCC44\uD305 \uC21C\uC704] \uB370\uC774\uD130 \uC5C6\uC74C",
         "",
-        `[\uD6C4\uC6D0] ${donation.count}\uAC74 / ${Math.round(donation.won).toLocaleString()}\uC6D0`,
         `[\uD604\uC7AC \uC2A4\uD0DD] ${stackText}`,
         "",
         "\uC704 \uB370\uC774\uD130\uB9CC \uCC38\uACE0\uD558\uC5EC \uC694\uC57D\uD558\uC138\uC694. \uC5C6\uB294 \uB0B4\uC6A9\uC744 \uC9C0\uC5B4\uB0B4\uC9C0 \uB9C8\uC138\uC694.",
@@ -21782,10 +21786,10 @@ ${chatterLines.join("\n")}` : "[\uCC44\uD305 \uC21C\uC704] \uB370\uC774\uD130 \u
       summary = raw.length > 180 ? raw.slice(0, 177) + "..." : raw;
     } catch (err) {
       console.error("Gemini \uC694\uC57D \uC0DD\uC131 \uC2E4\uD328, \uD329\uD2B8 \uD3F4\uBC31:", String(err));
-      summary = buildFactSummary(elapsed, highlights, donation.count, donation.won, topChatters, stackText);
+      summary = buildFactSummary(elapsed, highlights, topChatters, stackText);
     }
   } else {
-    summary = buildFactSummary(elapsed, highlights, donation.count, donation.won, topChatters, stackText);
+    summary = buildFactSummary(elapsed, highlights, topChatters, stackText);
   }
   await blob.setJSON(SUMMARY_COOLDOWN_KEY, {
     lastAt: now,
