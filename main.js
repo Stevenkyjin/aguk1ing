@@ -20341,39 +20341,56 @@ function elapsedText(startedAt, now) {
   if (h > 0) return `${h}\uC2DC\uAC04 ${m}\uBD84`;
   return `${m}\uBD84`;
 }
+var lastGeminiError = "";
 async function callGemini(prompt) {
   const key = geminiApiKey();
   if (!key) throw new Error("GEMINI_API_KEY \uC5C6\uC74C");
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${key}`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json"
-    },
-    body: JSON.stringify({
-      contents: [
-        {
-          parts: [
+  const models = [
+    "gemini-1.5-flash",
+    "gemini-2.0-flash",
+    "gemini-2.5-flash"
+  ];
+  let lastErr = null;
+  for (const model of models) {
+    try {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json"
+        },
+        body: JSON.stringify({
+          contents: [
             {
-              text: prompt
+              parts: [
+                {
+                  text: prompt
+                }
+              ]
             }
-          ]
-        }
-      ],
-      generationConfig: {
-        temperature: 0.7,
-        maxOutputTokens: 200,
-        topP: 0.9
+          ],
+          generationConfig: {
+            temperature: 0.7,
+            maxOutputTokens: 200,
+            topP: 0.9
+          }
+        }),
+        signal: AbortSignal.timeout(15e3)
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        throw new Error(`${model} ${res.status}: ${errText.slice(0, 200)}`);
       }
-    }),
-    signal: AbortSignal.timeout(15e3)
-  });
-  if (!res.ok) {
-    const errText = await res.text().catch(() => "");
-    throw new Error(`Gemini API ${res.status}: ${errText.slice(0, 200)}`);
+      const data = await res.json();
+      const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+      if (text.trim()) {
+        lastGeminiError = "";
+        return text.trim();
+      }
+    } catch (err) {
+      lastErr = err instanceof Error ? err : new Error(String(err));
+    }
   }
-  const data = await res.json();
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-  return text.trim();
+  throw lastErr ?? new Error("Gemini \uD638\uCD9C \uC2E4\uD328");
 }
 function buildFactSummary(elapsedLabel, highlights, topChatters, stackText) {
   const parts = [];
@@ -20481,6 +20498,7 @@ ${chatterLines.join("\n")}` : "[\uCC44\uD305 \uC21C\uC704] \uB370\uC774\uD130 \u
       const raw = await callGemini(prompt);
       summary = raw.length > 180 ? raw.slice(0, 177) + "..." : raw;
     } catch (err) {
+      lastGeminiError = String(err);
       console.error("Gemini \uC694\uC57D \uC0DD\uC131 \uC2E4\uD328, \uD329\uD2B8 \uD3F4\uBC31:", String(err));
       summary = buildFactSummary(elapsedLabel, highlights, topChatters, stackText);
     }
@@ -22658,7 +22676,8 @@ async function route(req, url, blob) {
     return jsonResponse({
       ok: true,
       summary: text,
-      geminiConfigured: !!(typeof Deno !== "undefined" ? Deno.env.get("GEMINI_API_KEY") : "")?.trim()
+      geminiConfigured: !!(typeof Deno !== "undefined" ? Deno.env.get("GEMINI_API_KEY") : "")?.trim(),
+      geminiError: lastGeminiError || void 0
     });
   }
   if (url.pathname === "/attendance") {
