@@ -20346,9 +20346,7 @@ async function callGemini(prompt) {
   const key = geminiApiKey();
   if (!key) throw new Error("GEMINI_API_KEY \uC5C6\uC74C");
   const models = [
-    "gemini-3.8-flash",
-    "gemini-3.8-pro",
-    "gemini-2.0-flash"
+    "gemini-3.8-flash"
   ];
   let lastErr = null;
   for (const model of models) {
