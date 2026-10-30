@@ -209,7 +209,7 @@ import {
   recordAttendance,
   renderDrawOverlay,
 } from "./engagement.ts";
-import { generateStreamSummary, SUMMARY_COOLDOWN_KEY } from "./summary.ts";
+import { generateStreamSummary, lastGeminiError, SUMMARY_COOLDOWN_KEY } from "./summary.ts";
 
 // 채널 key · 매일 초기화 목록을 바꿀 때 쓰는 잠금 (두 관리자가 동시에 바꿔도 덮어쓰지 않게)
 const SETTINGS_GUARD_KEY = "settings_guard";
@@ -1316,6 +1316,7 @@ async function route(
       ok: true,
       summary: text,
       geminiConfigured: !!(typeof Deno !== "undefined" ? Deno.env.get("GEMINI_API_KEY") : "")?.trim(),
+      geminiError: lastGeminiError || undefined,
     });
   }
 
