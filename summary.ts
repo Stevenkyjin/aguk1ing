@@ -54,7 +54,7 @@ async function callGemini(prompt: string): Promise<string> {
   const key = geminiApiKey();
   if (!key) throw new Error("GEMINI_API_KEY 없음");
 
-  const models = ["gemini-3.8-flash"];
+  const models = ["gemini-3.5-flash-lite", "gemini-3.8-flash"];
   let lastErr: Error | null = null;
 
   for (const model of models) {
@@ -72,7 +72,7 @@ async function callGemini(prompt: string): Promise<string> {
               topP: 0.9,
             },
           }),
-          signal: AbortSignal.timeout(15_000),
+          signal: AbortSignal.timeout(7_000),
         },
       );
       if (!res.ok) {
