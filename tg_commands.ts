@@ -62,6 +62,7 @@ import {
   startQuiz,
   stopQuiz,
 } from "./engagement.ts";
+import { generateStreamSummary } from "./summary.ts";
 import {
   actorFact,
   channelTag,
@@ -520,6 +521,18 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
             : "집계 없음",
           body: {
             lines: formatSumamTelegram(chatAct, 10),
+          },
+        };
+      }
+      case "summary":
+      case "요약": {
+        const text = await generateStreamSummary(blob, url);
+        return {
+          level: "log",
+          title: "💡 방송 요약 브리핑",
+          suffix: "",
+          body: {
+            lines: [text],
           },
         };
       }

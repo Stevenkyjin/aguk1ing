@@ -81,13 +81,13 @@ async function callGemini(prompt: string): Promise<string> {
 
 // 팩트 기반 간단 요약 (Gemini API 키가 없을 때 폴백)
 function buildFactSummary(
-  elapsed: string,
+  elapsedLabel: string,
   highlights: Highlight[],
   topChatters: { author: string; count: number }[],
   stackText: string,
 ): string {
   const parts: string[] = [];
-  parts.push(`📺 현재 ${elapsed}째 방송 중`);
+  parts.push(`📺 ${elapsedLabel}`);
 
   if (highlights.length) {
     const latest = [...highlights].sort((a, b) => b.atMs - a.atMs)[0];
@@ -112,10 +112,11 @@ export async function generateStreamSummary(
   url: URL,
 ): Promise<string> {
   const now = Date.now();
+  const force = url.searchParams.get("force") === "1";
 
-  // 1. 쿨다운 확인 — 10분 이내면 캐시 반환
+  // 1. 쿨다운 확인 — 10분 이내면 캐시 반환 (force=1 제외)
   const cooldown = await getJSONOr<SummaryCooldownState>(blob, SUMMARY_COOLDOWN_KEY, {});
-  if (cooldown.lastAt && now - cooldown.lastAt < COOLDOWN_MS && cooldown.cachedText) {
+  if (!force && cooldown.lastAt && now - cooldown.lastAt < COOLDOWN_MS && cooldown.cachedText) {
     const remainSec = Math.ceil((COOLDOWN_MS - (now - cooldown.lastAt)) / 1000);
     const min = Math.floor(remainSec / 60);
     const sec = remainSec % 60;
@@ -123,14 +124,19 @@ export async function generateStreamSummary(
   }
 
   // 2. 데이터 수집
-  const [chatState, chatAct, stack] = await Promise.all([
+  const [chatState, chatAct, stack, streamState] = await Promise.all([
     readChatState(blob),
     readChatActivityState(blob).catch(() => ({ authors: {} })),
     readStack(blob, PRIMARY_CHANNEL),
+    getJSONOr<{ live?: boolean; startedAt?: string; endedAt?: string; title?: string } | null>(
+      blob,
+      "stream_reminder_state",
+      null,
+    ),
   ]);
 
   const highlights = chatState.highlights ?? [];
-  const startedAt = chatState.startedAt;
+  const startedAt = chatState.startedAt || streamState?.startedAt;
   const topChatters = getTopChatters(chatAct, 5);
   const totalMessages = Object.values(chatAct.authors).reduce((s, a) => s + a.count, 0);
 
@@ -139,7 +145,12 @@ export async function generateStreamSummary(
     return "📺 아직 방송 데이터가 수집되지 않았어요. 조금 뒤 다시 시도해 주세요.";
   }
 
-  const elapsed = elapsedText(startedAt, now);
+  const isLive = streamState?.live !== false;
+  const endMs = (!isLive && streamState?.endedAt) ? Date.parse(streamState.endedAt) : now;
+  const elapsed = elapsedText(startedAt, endMs);
+  const elapsedLabel = isLive
+    ? `현재 ${elapsed}째 방송 중`
+    : `지난 방송 (총 ${elapsed} 진행, 방종)`;
   const stackText = formatStackForChat(stack);
 
   // 3. Gemini API 호출 시도
@@ -163,39 +174,65 @@ export async function generateStreamSummary(
         (c, i) => `${i + 1}위 ${c.author}: ${c.count}회`,
       );
 
-      const prompt = [
-        "당신은 유튜브 라이브 방송의 실시간 요약 봇입니다.",
-        "아래 데이터를 바탕으로 '현재 방송 상황'을 한국어 2~3문장(최대 180자)으로 자연스럽게 요약해주세요.",
-        "늦게 들어온 시청자가 '지금 무슨 상황인지' 바로 알 수 있게 써주세요.",
-        "이모지를 적절히 1~2개만 사용하고, 시간은 '몇시간 몇분째'로 표현해주세요.",
-        "",
-        `[방송 정보]`,
-        `- 방송 경과: ${elapsed}`,
-        `- 총 채팅: ${totalMessages}개 (참여자 ${Object.keys(chatAct.authors).length}명)`,
-        "",
-        highlightLines.length
-          ? `[채팅 폭발 구간]\n${highlightLines.join("\n")}`
-          : "[채팅 폭발 구간] 아직 없음",
-        "",
-        chatterLines.length
-          ? `[채팅 순위]\n${chatterLines.join("\n")}`
-          : "[채팅 순위] 데이터 없음",
-        "",
-        `[현재 스택] ${stackText}`,
-        "",
-        "위 데이터만 참고하여 요약하세요. 없는 내용을 지어내지 마세요.",
-        "반드시 180자 이내로 작성하세요.",
-      ].join("\n");
+      const prompt = isLive
+        ? [
+            "당신은 유튜브 라이브 방송의 실시간 요약 봇입니다.",
+            "아래 데이터를 바탕으로 '현재 방송 상황'을 한국어 2~3문장(최대 180자)으로 자연스럽게 요약해주세요.",
+            "늦게 들어온 시청자가 '지금 무슨 상황인지' 바로 알 수 있게 써주세요.",
+            "이모지를 적절히 1~2개만 사용하고, 시간은 '몇시간 몇분째'로 표현해주세요.",
+            "",
+            `[방송 정보]`,
+            streamState?.title ? `- 방송 제목: ${streamState.title}` : "",
+            `- 방송 경과: ${elapsed}`,
+            `- 총 채팅: ${totalMessages}개 (참여자 ${Object.keys(chatAct.authors).length}명)`,
+            "",
+            highlightLines.length
+              ? `[채팅 폭발 구간]\n${highlightLines.join("\n")}`
+              : "[채팅 폭발 구간] 아직 없음",
+            "",
+            chatterLines.length
+              ? `[채팅 순위]\n${chatterLines.join("\n")}`
+              : "[채팅 순위] 데이터 없음",
+            "",
+            `[현재 스택] ${stackText}`,
+            "",
+            "위 데이터만 참고하여 요약하세요. 없는 내용을 지어내지 마세요.",
+            "반드시 180자 이내로 작성하세요.",
+          ].filter(Boolean).join("\n")
+        : [
+            "당신은 유튜브 라이브 방송의 요약 봇입니다.",
+            "현재 방송은 종료(방종)된 상태입니다.",
+            "아래 지난 방송 데이터를 바탕으로 '오늘 방송이 어떤 흐름이었는지' 한국어 2~3문장(최대 180자)으로 자연스럽게 결산 요약해주세요.",
+            "이모지를 적절히 1~2개만 사용하세요.",
+            "",
+            `[방송 정보]`,
+            streamState?.title ? `- 방송 제목: ${streamState.title}` : "",
+            `- 방송 시간: 총 ${elapsed} 진행`,
+            `- 총 채팅: ${totalMessages}개 (참여자 ${Object.keys(chatAct.authors).length}명)`,
+            "",
+            highlightLines.length
+              ? `[주요 명장면 구간]\n${highlightLines.join("\n")}`
+              : "[주요 명장면 구간] 없음",
+            "",
+            chatterLines.length
+              ? `[채팅 순위]\n${chatterLines.join("\n")}`
+              : "[채팅 순위] 데이터 없음",
+            "",
+            `[최종 스택] ${stackText}`,
+            "",
+            "위 데이터만 참고하여 요약하세요. 없는 내용을 지어내지 마세요.",
+            "반드시 180자 이내로 작성하세요.",
+          ].filter(Boolean).join("\n");
 
       const raw = await callGemini(prompt);
       // 180자 제한 (유튜브 채팅 표시 최적화)
       summary = raw.length > 180 ? raw.slice(0, 177) + "..." : raw;
     } catch (err) {
       console.error("Gemini 요약 생성 실패, 팩트 폴백:", String(err));
-      summary = buildFactSummary(elapsed, highlights, topChatters, stackText);
+      summary = buildFactSummary(elapsedLabel, highlights, topChatters, stackText);
     }
   } else {
-    summary = buildFactSummary(elapsed, highlights, topChatters, stackText);
+    summary = buildFactSummary(elapsedLabel, highlights, topChatters, stackText);
   }
 
   // 4. 쿨다운 저장

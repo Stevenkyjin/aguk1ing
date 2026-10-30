@@ -1309,6 +1309,16 @@ async function route(
     });
   }
 
+  // ── 방송 실시간 요약 API (GET /api/summary) ────────────────────────
+  if (url.pathname === "/api/summary") {
+    const text = await generateStreamSummary(blob, url);
+    return jsonResponse({
+      ok: true,
+      summary: text,
+      geminiConfigured: !!(typeof Deno !== "undefined" ? Deno.env.get("GEMINI_API_KEY") : "")?.trim(),
+    });
+  }
+
   // ── 시청자 참여: 출석체크 직통 경로 (GET /attendance?ch=...&user=...) ──
   if (url.pathname === "/attendance") {
     const user = nightbotUserName(req) || url.searchParams.get("user") || url.searchParams.get("name") || "시청자";
