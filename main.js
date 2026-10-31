@@ -22353,7 +22353,7 @@ async function handleNightbotRequest(req, url, blob) {
   const requestedQuery = toNfc((url.searchParams.get("q") || "").trim());
   const channel = getValidatedChannel(url.searchParams.get("ch"));
   if (!channel) return textResponse("\uCC44\uB110\uBA85\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694.", 200);
-  const isReadOnlyViewerQuery = /^(수맘|요약)(\s|$)/.test(requestedQuery);
+  const isReadOnlyViewerQuery = /^(수맘|요약|출석명단|출석\s+명단)(\s|$)/.test(requestedQuery);
   if (requestedQuery && !isReadOnlyViewerQuery && !checkNightbotApiKey(req) && !await checkChannelKey(req, channel, blob)) return forbiddenResponse();
   if (/^호출(\s|$)/.test(requestedQuery)) {
     if (isNightbotTimer(req)) return textResponse("");
@@ -22368,6 +22368,16 @@ async function handleNightbotRequest(req, url, blob) {
       return textResponse(MAINTENANCE_MESSAGE);
     }
     return textResponse(await handleReport(blob, channel, nightbotUserName(req), requestedQuery.replace(/^신고\s*/, "")));
+  }
+  if (/^(출석명단|출석\s+명단)(\s|$)/.test(requestedQuery)) {
+    if (isNightbotTimer(req)) return textResponse("");
+    const st = await readAttendanceState(blob);
+    const list = Object.values(st.entries).sort((a, b) => a.seq - b.seq);
+    if (!list.length) {
+      return textResponse("\u{1F4CC} \uC624\uB298 \uC544\uC9C1 \uCD9C\uC11D\uD55C \uC2DC\uCCAD\uC790\uAC00 \uC5C6\uC5B4\uC694. (!\uCD9C\uC11D \uC73C\uB85C 1\uB4F1\uC744 \uB178\uB824\uBCF4\uC138\uC694!)");
+    }
+    const top = list.slice(0, 10).map((e) => `${e.seq}\uB4F1.${e.author}`).join(" ");
+    return textResponse(`\u{1F4CB} \uC624\uB298 \uCD9C\uC11D \uBA85\uB2E8 (\uCD1D ${st.total}\uBA85): ${top}${st.total > 10 ? ` \uC678 ${st.total - 10}\uBA85` : ""}`);
   }
   if (/^(출석|출첵)(\s|$)/.test(requestedQuery)) {
     if (isNightbotTimer(req)) return textResponse("");
@@ -22680,9 +22690,28 @@ async function route(req, url, blob) {
       geminiError: lastGeminiError || void 0
     });
   }
+  if (url.pathname === "/api/attendance") {
+    const st = await readAttendanceState(blob);
+    const list = Object.values(st.entries).sort((a, b) => a.seq - b.seq);
+    return jsonResponse({
+      ok: true,
+      dayKey: st.dayKey,
+      total: st.total,
+      entries: list
+    });
+  }
   if (url.pathname === "/attendance") {
-    const user = nightbotUserName(req) || url.searchParams.get("user") || url.searchParams.get("name") || "\uC2DC\uCCAD\uC790";
-    const res = await recordAttendance(blob, user, user);
+    const rawUser = (url.searchParams.get("user") || url.searchParams.get("name") || nightbotUserName(req) || "").trim();
+    if (!rawUser) {
+      const st = await readAttendanceState(blob);
+      const list = Object.values(st.entries).sort((a, b) => a.seq - b.seq);
+      if (!list.length) {
+        return textResponse("\u{1F4CC} \uC624\uB298 \uC544\uC9C1 \uCD9C\uC11D\uD55C \uC2DC\uCCAD\uC790\uAC00 \uC5C6\uC5B4\uC694. (!\uCD9C\uC11D \uC73C\uB85C 1\uB4F1\uC744 \uB178\uB824\uBCF4\uC138\uC694!)");
+      }
+      const top10 = list.slice(0, 10).map((e) => `${e.seq}\uB4F1.${e.author}`).join(" ");
+      return textResponse(`\u{1F4CB} \uC624\uB298 \uCD9C\uC11D \uBA85\uB2E8 (\uCD1D ${st.total}\uBA85): ${top10}${st.total > 10 ? ` \uC678 ${st.total - 10}\uBA85` : ""}`);
+    }
+    const res = await recordAttendance(blob, rawUser, rawUser);
     if (res.isFirst) {
       return textResponse(`\u{1F389} ${res.entry.author}\uB2D8, \uC624\uB298 ${res.entry.seq}\uBC88\uC9F8 \uCD9C\uC11D \uC644\uB8CC! (\uCD1D ${res.total}\uBA85)`);
     }
