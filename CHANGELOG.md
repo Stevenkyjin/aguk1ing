@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.4.10] - 2026-10-31
+
+### Enhanced
+- **수맘 Top 10 및 `!수맘` 명령어 집계에서 나이트봇(Nightbot) 완전 제외 (`engagement.ts`, `main.ts`, `tg_commands.ts`, `summary.ts`, `engagement_test.ts`)**:
+  - `isNightbotUser`: 대소문자, `@` 접두어, 영문/한글("Nightbot", "@nightbot", "나이트봇", "@나이트봇")을 지원하는 봇 판별기 추가.
+  - `tallyChatActivity`: 나이트봇의 채팅(명령어 응답, 타이머 메시지 등)이 활력왕/수맘 집계에 누적되지 않도록 원천 차단.
+  - `getTopChatters`: 저장소에 기존 적립된 레거시 나이트봇 데이터가 있더라도 순위 목록에서 100% 필터링하여 순수 시청자만 표출.
+  - `formatSumamComment` / `formatSumamTelegram`: VOD 댓글 및 텔레그램 카드 생성 시 총 참여 시청자 수, 총 채팅 수 및 점유율(%) 산정에서 나이트봇 제외.
+  - `!수맘` 명령어 (`main.ts`): 채팅 TOP 5 및 백분율(%) 계산 시 나이트봇 메시지를 분모/순위에서 제외하여 정확한 시청자 점유율 표시.
+  - `GET /api/chat-activity` 및 `/수맘` 텔레그램 명령어: 총 참여자 및 총 메시지 수에서 나이트봇 제외 동기화.
+  - 단위 테스트 추가: `isNightbotUser` 판정, 실시간 집계 및 레거시 필터링, 점유율 정상 산출 테스트 3건 추가 (총 170개 전원 통과).
+
 ## [2.4.9] - 2026-10-31
 
 ### Refactored & Enhanced

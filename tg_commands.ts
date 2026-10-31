@@ -52,6 +52,7 @@ import {
   formatMention,
   formatSumamTelegram,
   getTopChatters,
+  isNightbotUser,
   pickDrawWinner,
   readAttendanceState,
   readChatActivityState,
@@ -513,12 +514,15 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
       case "수맘":
       case "수맘top10": {
         const chatAct = await readChatActivityState(blob).catch(() => ({ authors: {} }));
-        const totalCount = Object.values(chatAct.authors).reduce((sum, a) => sum + a.count, 0);
+        const validAuthors = Object.entries(chatAct.authors)
+          .filter(([id, a]) => !isNightbotUser(a.author, id))
+          .map(([_, a]) => a);
+        const totalCount = validAuthors.reduce((sum, a) => sum + a.count, 0);
         return {
           level: "log",
           title: "🏆 오늘의 수맘 TOP 10",
-          suffix: Object.keys(chatAct.authors).length
-            ? `총 ${Object.keys(chatAct.authors).length}명 (${totalCount}채팅)`
+          suffix: validAuthors.length
+            ? `총 ${validAuthors.length}명 (${totalCount}채팅)`
             : "집계 없음",
           body: {
             lines: formatSumamTelegram(chatAct, 10),
