@@ -391,7 +391,7 @@ export function reportMaxPerUser(): number {
 }
 
 // 자동 채금: 기본 켜짐 (YT_AUTO_TIMEOUT=0 이면 꺼짐). 신고 YT_REPORT_TIMEOUT_AT명(기본 3) 누적 시
-// YT_REPORT_TIMEOUT_SEC초(기본 600=10분)씩 단계별 누적 (1차 10분, 2차 20분, 3차 영구 숨김 /ban).
+// YT_REPORT_TIMEOUT_SEC초(기본 600=10분)씩 10분 단위로 계속 누적 (1차 10분, 2차 20분, 3차 30분, 4차 40분, 5차 50분...).
 export function autoTimeoutEnabled(): boolean {
   const env = typeof Deno !== "undefined" ? Deno.env.get("YT_AUTO_TIMEOUT") : undefined;
   if (env !== undefined) return env.trim() !== "0";
@@ -1155,41 +1155,23 @@ export async function ingestChatConsumers(
           t.timeoutStep = nextStep;
           t.timedOut = true;
 
-          if (nextStep >= 3) {
-            // 4. 3차 채금이 발동되면, 자동으로 유튜브 숨김(/ban) 영구 차단 자동처리
-            t.banApplied = true;
-            t.reporters = {};
-            t.alerted = 0;
-            delete t.timeoutUntil;
-            timeouts.push({
-              target: t.target,
-              count,
-              durationSeconds: 0,
-              step: nextStep,
-              kind: "permanent",
-              reason: `시청자 신고 3차 누적 제재 (${count}명 누적으로 영구 숨김)`,
-              alertTitle: "🚨 자동 영구 숨김 (/ban)",
-              alertDetail: `신고 3차 누적 (${count}명) → **채널에서 사용자 영구 숨김(/ban)** 적용`,
-            });
-          } else {
-            // 1차: 10분(600초), 2차: 20분(1200초)
-            const durationSeconds = Math.min(baseSec * nextStep, 86400);
-            const mins = Math.round(durationSeconds / 60);
-            t.timeoutUntil = now + durationSeconds * 1000;
-            // 3. 대상자가 자동채금 후 풀리면 다시 초기화되게 만들어서 재신고 가능
-            t.reporters = {};
-            t.alerted = 0;
-            timeouts.push({
-              target: t.target,
-              count,
-              durationSeconds,
-              step: nextStep,
-              kind: "timeout",
-              reason: `시청자 신고 ${count}명 누적 (${nextStep}차 누적 채금, ${mins}분)`,
-              alertTitle: `⛔ 자동 채금 (신고 누적 ${nextStep}차)`,
-              alertDetail: `신고 ${count}명 누적 (${nextStep}차) → **${mins}분 채팅 금지** 적용`,
-            });
-          }
+          // 1차 10분, 2차 20분, 3차 30분, 4차 40분, 5차 50분... 10분 단위 누적 (/ban 없이 계속 증가)
+          const durationSeconds = Math.min(baseSec * nextStep, 86400);
+          const mins = Math.round(durationSeconds / 60);
+          t.timeoutUntil = now + durationSeconds * 1000;
+          // 대상자가 자동채금 후 풀리면 다시 초기화되게 만들어서 재신고 가능
+          t.reporters = {};
+          t.alerted = 0;
+          timeouts.push({
+            target: t.target,
+            count,
+            durationSeconds,
+            step: nextStep,
+            kind: "timeout",
+            reason: `시청자 신고 ${count}명 누적 (${nextStep}차 누적 채금, ${mins}분)`,
+            alertTitle: `⛔ 자동 채금 (신고 누적 ${nextStep}차)`,
+            alertDetail: `신고 ${count}명 누적 (${nextStep}차) → **${mins}분 채팅 금지** 적용`,
+          });
         }
       }
     }

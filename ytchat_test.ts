@@ -299,7 +299,7 @@ Deno.test("tallyReports: 같은 대상 중복 신고자 1명으로, 기준 넘�
   assertEquals(a3.length, 0);
 });
 
-Deno.test("ingestChatConsumers: 자동채금 켜면 신고 3명마다 10분씩 누적 및 3차 영구 숨김(/ban)", async () => {
+Deno.test("ingestChatConsumers: 자동채금 켜면 신고 3명마다 10분씩 계속 누적 (3차 30분, 4차 40분, 5차 50분... /ban 없음)", async () => {
   const store = new Map<string, unknown>();
   const blob = {
     getJSON: (k: string) => Promise.resolve(store.has(k) ? JSON.parse(JSON.stringify(store.get(k))) : undefined),
@@ -350,21 +350,39 @@ Deno.test("ingestChatConsumers: 자동채금 켜면 신고 3명마다 10분씩 �
     rs2.targets["트롤"].timeoutUntil = Date.now() - 1000;
     store.set(REPORTS_KEY, rs2);
 
-    // 3단계 (3차 누적 시) → 자동으로 유튜브 숨김(/ban, permanent) 영구 차단 발동!
+    // 3단계 (3차 누적 시) → 3차 30분(1800초) 채금! (/ban 아님)
     r = await ingestChatConsumers(blob as never, "vid1", [msg("u4", "D"), msg("u5", "E"), msg("u6", "F")]);
     assertEquals(r.timeouts.length, 1);
     assertEquals(r.timeouts[0].target, "트롤");
     assertEquals(r.timeouts[0].step, 3);
-    assertEquals(r.timeouts[0].durationSeconds, 0);
-    assertEquals(r.timeouts[0].kind, "permanent");
-    assert(r.timeouts[0].alertTitle?.includes("영구 숨김"));
+    assertEquals(r.timeouts[0].durationSeconds, 1800); // 30분
+    assertEquals(r.timeouts[0].kind, "timeout");
 
+    // 3차 채금 만료 시뮬레이션
     const rs3 = store.get(REPORTS_KEY) as ReportsState;
-    assertEquals(rs3.targets["트롤"].banApplied, true);
+    rs3.targets["트롤"].timeoutUntil = Date.now() - 1000;
+    store.set(REPORTS_KEY, rs3);
 
-    // 영구 숨김 후에는 추가 신고 무시
+    // 4단계 (4차 누적 시) → 4차 40분(2400초) 채금!
     r = await ingestChatConsumers(blob as never, "vid1", [msg("u7", "G"), msg("u8", "H"), msg("u9", "I")]);
-    assertEquals(r.timeouts.length, 0);
+    assertEquals(r.timeouts.length, 1);
+    assertEquals(r.timeouts[0].target, "트롤");
+    assertEquals(r.timeouts[0].step, 4);
+    assertEquals(r.timeouts[0].durationSeconds, 2400); // 40분
+    assertEquals(r.timeouts[0].kind, "timeout");
+
+    // 4차 채금 만료 시뮬레이션
+    const rs4 = store.get(REPORTS_KEY) as ReportsState;
+    rs4.targets["트롤"].timeoutUntil = Date.now() - 1000;
+    store.set(REPORTS_KEY, rs4);
+
+    // 5단계 (5차 누적 시) → 5차 50분(3000초) 채금!
+    r = await ingestChatConsumers(blob as never, "vid1", [msg("u1", "A"), msg("u2", "B"), msg("u3", "C")]);
+    assertEquals(r.timeouts.length, 1);
+    assertEquals(r.timeouts[0].target, "트롤");
+    assertEquals(r.timeouts[0].step, 5);
+    assertEquals(r.timeouts[0].durationSeconds, 3000); // 50분
+    assertEquals(r.timeouts[0].kind, "timeout");
   } finally {
     Deno.env.delete("YT_AUTO_TIMEOUT");
     Deno.env.delete("YT_REPORT_TIMEOUT_AT");
