@@ -7,6 +7,7 @@ import {
   formatSumamComment,
   formatSumamTelegram,
   getTopChatters,
+  matchUserIdentity,
   normalizeQuizAnswer,
   pickDrawWinner,
   readAttendanceState,
@@ -15,6 +16,7 @@ import {
   recordAttendance,
   renderDrawOverlay,
   resetDraw,
+  sanitizeAttendanceState,
   startDraw,
   startQuiz,
   stopQuiz,
@@ -117,6 +119,111 @@ Deno.test("출석체크: 첫 출석 순번 부여 및 당일 중복 출석 방�
   assertEquals(r4.isFirst, true);
   assertEquals(r4.entry.seq, 1);
   assertEquals(r4.total, 1);
+});
+
+Deno.test("출석체크: 나이트봇과 유튜브 실시간 채팅 크론 간 동일인 인식 및 1인 1회 엄격 중복 방지", async () => {
+  const blob = memoryBlob();
+  const day = "2026-10-31";
+
+  // 1. 나이트봇으로 먼저 출석 접수 (@JiN_KY_00)
+  const r1 = await recordAttendance(blob, "@JiN_KY_00", "@JiN_KY_00", day);
+  assertEquals(r1.isFirst, true);
+  assertEquals(r1.entry.seq, 1);
+  assertEquals(r1.entry.author, "@JiN_KY_00");
+  assertEquals(r1.total, 1);
+
+  // 2. 유튜브 실시간 채팅 크론에서 동일 메시지 수신 (authorId는 채널ID uca1o4nqxetr9-7noisj3uwa)
+  const r2 = await recordAttendance(blob, "@JiN_KY_00", "uca1o4nqxetr9-7noisj3uwa", day);
+  assertEquals(r2.isFirst, false); // 중복 방어 성공!
+  assertEquals(r2.entry.seq, 1); // 기존 1등 순번 유지
+  assertEquals(r2.entry.authorId, "uca1o4nqxetr9-7noisj3uwa"); // 실제 유튜브 채널 ID로 보강
+  assertEquals(r2.total, 1); // 총원 증가하지 않음!
+
+  // 3. 골뱅이 없이 다시 호출 (JiN_KY_00)
+  const r3 = await recordAttendance(blob, "JiN_KY_00", "JiN_KY_00", day);
+  assertEquals(r3.isFirst, false);
+  assertEquals(r3.entry.seq, 1);
+  assertEquals(r3.total, 1);
+
+  // 4. 다른 사용자 출석 (@석이-s1n)
+  const r4 = await recordAttendance(blob, "@석이-s1n", "@석이-s1n", day);
+  assertEquals(r4.isFirst, true);
+  assertEquals(r4.entry.seq, 2);
+  assertEquals(r4.total, 2);
+
+  // 5. 그 사용자도 유튜브 크론 수신
+  const r5 = await recordAttendance(blob, "@석이-s1n", "ucwsnv69io8a_kmxoa4dm9wq", day);
+  assertEquals(r5.isFirst, false);
+  assertEquals(r5.entry.seq, 2);
+  assertEquals(r5.total, 2);
+});
+
+Deno.test("출석체크: 기존 중복 출석 데이터(14건->7건) 자동 정제 및 순번 연속 재부여", async () => {
+  // 실제 라이브에서 발생했던 14건의 중복 데이터 시뮬레이션
+  const dirtyState = {
+    dayKey: "2026-10-31",
+    total: 14,
+    entries: {
+      "@jin_ky_00": { seq: 1, author: "@JiN_KY_00", authorId: "@jin_ky_00", at: "2026-10-31T03:52:16.262Z" },
+      "uca1o4nqxetr9-7noisj3uwa": { seq: 2, author: "@JiN_KY_00", authorId: "uca1o4nqxetr9-7noisj3uwa", at: "2026-10-31T03:52:18.422Z" },
+      "@병신탐지기so": { seq: 3, author: "@병신탐지기so", authorId: "@병신탐지기so", at: "2026-10-31T03:52:26.353Z" },
+      "@석이-s1n": { seq: 4, author: "@석이-s1n", authorId: "@석이-s1n", at: "2026-10-31T03:52:47.114Z" },
+      "@할머니-samsinhalmeoni": { seq: 5, author: "@할머니-Samsinhalmeoni", authorId: "@할머니-samsinhalmeoni", at: "2026-10-31T03:52:56.058Z" },
+      "@min-n1m7p": { seq: 6, author: "@MIN-n1m7p", authorId: "@min-n1m7p", at: "2026-10-31T03:53:08.905Z" },
+      "ucp8t0n08yjjxls5dvylvaww": { seq: 7, author: "@병신탐지기so", authorId: "ucp8t0n08yjjxls5dvylvaww", at: "2026-10-31T03:53:19.240Z" },
+      "ucwsnv69io8a_kmxoa4dm9wq": { seq: 8, author: "@석이-s1n", authorId: "ucwsnv69io8a_kmxoa4dm9wq", at: "2026-10-31T03:53:19.840Z" },
+      "uccz9ak6m8xxgmjd3g64k6lg": { seq: 9, author: "@할머니-Samsinhalmeoni", authorId: "uccz9ak6m8xxgmjd3g64k6lg", at: "2026-10-31T03:53:20.780Z" },
+      "ucz1-2mc4kobixa6pqwo0p_a": { seq: 10, author: "@MIN-n1m7p", authorId: "ucz1-2mc4kobixa6pqwo0p_a", at: "2026-10-31T03:53:21.367Z" },
+      "@윤이23": { seq: 11, author: "@윤이23", authorId: "@윤이23", at: "2026-10-31T03:53:54.378Z" },
+      "@수맘_개굴": { seq: 12, author: "@수맘_개굴", authorId: "@수맘_개굴", at: "2026-10-31T03:54:08.015Z" },
+      "ucsqatkfb-9mak3eiwionq3a": { seq: 13, author: "@윤이23", authorId: "ucsqatkfb-9mak3eiwionq3a", at: "2026-10-31T03:54:19.375Z" },
+      "ucsf8keokwjhoqwp5clp_peq": { seq: 14, author: "@수맘_개굴", authorId: "ucsf8keokwjhoqwp5clp_peq", at: "2026-10-31T03:54:20.104Z" },
+    },
+  };
+
+  const { state: clean, changed } = sanitizeAttendanceState(dirtyState as never);
+  assertEquals(changed, true);
+  assertEquals(clean.total, 7); // 정확히 7명으로 정제
+
+  const list = Object.values(clean.entries).sort((a, b) => a.seq - b.seq);
+  assertEquals(list.length, 7);
+  assertEquals(list.map((e) => e.seq), [1, 2, 3, 4, 5, 6, 7]);
+  assertEquals(list[0].author, "@JiN_KY_00");
+  assertEquals(list[0].authorId, "uca1o4nqxetr9-7noisj3uwa"); // 유튜브 채널 ID 보존
+  assertEquals(list[1].author, "@병신탐지기so");
+  assertEquals(list[2].author, "@석이-s1n");
+  assertEquals(list[3].author, "@할머니-Samsinhalmeoni");
+  assertEquals(list[4].author, "@MIN-n1m7p");
+  assertEquals(list[5].author, "@윤이23");
+  assertEquals(list[6].author, "@수맘_개굴");
+
+  // readAttendanceState 를 통해서도 자동 저장 및 정제되는지 확인
+  const blob = memoryBlob({ engagement_attendance: dirtyState });
+  const readSt = await readAttendanceState(blob);
+  assertEquals(readSt.total, 7);
+  const readList = Object.values(readSt.entries).sort((a, b) => a.seq - b.seq);
+  assertEquals(readList.length, 7);
+  assertEquals(readList[0].seq, 1);
+  assertEquals(readList[6].seq, 7);
+});
+
+Deno.test("matchUserIdentity: 닉네임 @ 유무, 채널ID 교차, 대소문자 무관 매칭", () => {
+  assertEquals(
+    matchUserIdentity({ author: "@JiN_KY_00", authorId: "@jin_ky_00" }, { author: "@JiN_KY_00", authorId: "uca123" }),
+    true,
+  );
+  assertEquals(
+    matchUserIdentity({ author: "@JiN_KY_00", authorId: "uca123" }, { author: "jin_ky_00", authorId: "jin_ky_00" }),
+    true,
+  );
+  assertEquals(
+    matchUserIdentity({ author: "김철수", authorId: "u1" }, { author: "이영희", authorId: "u2" }),
+    false,
+  );
+  assertEquals(
+    matchUserIdentity({ author: "시청자", authorId: "u1" }, { author: "시청자", authorId: "u2" }),
+    false,
+  );
 });
 
 Deno.test("채팅 활력왕: 작성자별 메시지 수 집계 및 Top 3 추출", () => {

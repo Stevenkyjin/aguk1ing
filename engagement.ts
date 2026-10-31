@@ -20,9 +20,9 @@
 //    - 시청자 !참여 [사연/내용] → 실시간 참여 풀 수집 (1인 1참여)
 //    - 텔레그램 /drawpick (또는 관리 화면) → OBS 화면에서 화려한 룰렛 회전 및 폭죽 이펙트와 함께 당첨자 팝업
 
-import { type BlobStore, broadcastDay, getJSONOr } from "./core.ts";
+import { type BlobStore, broadcastDay, getJSONOr, withBlobGuard } from "./core.ts";
 import { escapeHtml } from "./notify.ts";
-import { toNfc } from "./shared.ts";
+import { cleanReporterDisplayName, normalizeReporterName, toNfc } from "./shared.ts";
 
 // 닉네임 앞의 중복 @를 정리하여 항상 @ 1개로 통일 ("@@홍길동" -> "@홍길동")
 export function formatMention(name?: string | null): string {
@@ -150,17 +150,175 @@ export type AttendanceState = {
 };
 
 export async function readAttendanceState(
-  blob: Pick<BlobStore, "getJSON">,
+  blob: Pick<BlobStore, "getJSON" | "setJSON">,
 ): Promise<AttendanceState> {
   const curDay = broadcastDay();
   const st = await getJSONOr<AttendanceState | null>(blob, ATTENDANCE_KEY, null);
   if (!st || st.dayKey !== curDay) {
     return { dayKey: curDay, entries: {}, total: 0 };
   }
-  return st;
+  const sanitized = sanitizeAttendanceState(st);
+  if (sanitized.changed && "setJSON" in blob && typeof blob.setJSON === "function") {
+    await blob.setJSON(ATTENDANCE_KEY, sanitized.state);
+  }
+  return sanitized.state;
 }
 
-// 출석 등록: 이미 출석했으면 기존 순번 반환, 신규면 새 순번 부여
+// 동일 사용자 판별 (대소문자 무관, @ 유무 무관, YouTube 채널 ID와 닉네임 교차 매칭)
+export function matchUserIdentity(
+  existing: { author: string; authorId?: string | null },
+  query: { author?: string | null; authorId?: string | null },
+): boolean {
+  const eId = (existing.authorId || "").trim().toLowerCase();
+  const qId = (query.authorId || "").trim().toLowerCase();
+  if (
+    eId &&
+    qId &&
+    eId !== "guest" &&
+    eId !== "anonymous" &&
+    eId !== "시청자" &&
+    eId === qId
+  ) {
+    return true;
+  }
+
+  const eAuthorNorm = normalizeReporterName(existing.author);
+  const qAuthorNorm = normalizeReporterName(query.author || "");
+  if (
+    eAuthorNorm &&
+    qAuthorNorm &&
+    eAuthorNorm !== "시청자" &&
+    eAuthorNorm !== "anonymous" &&
+    eAuthorNorm !== "guest" &&
+    eAuthorNorm === qAuthorNorm
+  ) {
+    return true;
+  }
+
+  const eIdNorm = normalizeReporterName(existing.authorId || "");
+  const qIdNorm = normalizeReporterName(query.authorId || "");
+  if (
+    eIdNorm &&
+    qAuthorNorm &&
+    eIdNorm !== "시청자" &&
+    eIdNorm !== "anonymous" &&
+    eIdNorm !== "guest" &&
+    eIdNorm === qAuthorNorm
+  ) {
+    return true;
+  }
+  if (
+    eAuthorNorm &&
+    qIdNorm &&
+    eAuthorNorm !== "시청자" &&
+    eAuthorNorm !== "anonymous" &&
+    eAuthorNorm !== "guest" &&
+    eAuthorNorm === qIdNorm
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+// 출석 상태 무결성 검증 및 중복 정제: 동일 인물 중복 제거, 최초 출석 시각 기준 순번(1, 2, 3...) 재부여
+export function sanitizeAttendanceState(
+  st: AttendanceState,
+): { state: AttendanceState; changed: boolean } {
+  if (!st || !st.entries || typeof st.entries !== "object") {
+    return {
+      state: { dayKey: st?.dayKey || broadcastDay(), entries: {}, total: 0 },
+      changed: false,
+    };
+  }
+
+  const rawList = Object.values(st.entries).filter(
+    (e): e is AttendanceEntry =>
+      !!e && typeof e === "object" && typeof e.author === "string" && typeof e.seq === "number",
+  );
+
+  if (rawList.length === 0) {
+    const emptyChanged = st.total !== 0 || Object.keys(st.entries).length !== 0;
+    return {
+      state: { dayKey: st.dayKey || broadcastDay(), entries: {}, total: 0 },
+      changed: emptyChanged,
+    };
+  }
+
+  // 순번 오름차순, 등록시각 오름차순으로 정렬
+  const sorted = [...rawList].sort((a, b) => {
+    if (a.seq !== b.seq) return a.seq - b.seq;
+    return Date.parse(a.at || "") - Date.parse(b.at || "");
+  });
+
+  const uniqueList: AttendanceEntry[] = [];
+  let hasDuplicate = false;
+
+  for (const item of sorted) {
+    const existingIndex = uniqueList.findIndex((u) => matchUserIdentity(u, item));
+    if (existingIndex >= 0) {
+      hasDuplicate = true;
+      const prev = uniqueList[existingIndex];
+      // YouTube channel ID(uc...)를 우선 보존하고, @가 있는 닉네임을 우선 보존
+      const itemIsChannelId = (item.authorId || "").toLowerCase().startsWith("uc");
+      const prevIsChannelId = (prev.authorId || "").toLowerCase().startsWith("uc");
+      const bestId = itemIsChannelId && !prevIsChannelId ? item.authorId : prev.authorId;
+
+      const itemHasAt = (item.author || "").startsWith("@");
+      const prevHasAt = (prev.author || "").startsWith("@");
+      const bestAuthor = itemHasAt && !prevHasAt ? item.author : prev.author;
+
+      const earliestAt = Date.parse(item.at || "") < Date.parse(prev.at || "") ? item.at : prev.at;
+
+      uniqueList[existingIndex] = {
+        ...prev,
+        author: bestAuthor,
+        authorId: bestId,
+        at: earliestAt,
+      };
+    } else {
+      uniqueList.push({ ...item });
+    }
+  }
+
+  // 최초 등록 시각(at) 기준 순서대로 재정렬
+  uniqueList.sort((a, b) => {
+    const diffAt = Date.parse(a.at || "") - Date.parse(b.at || "");
+    if (!isNaN(diffAt) && diffAt !== 0) return diffAt;
+    return a.seq - b.seq;
+  });
+
+  // 1부터 순번 재부여
+  const nextEntries: Record<string, AttendanceEntry> = {};
+  uniqueList.forEach((entry, index) => {
+    const newSeq = index + 1;
+    if (entry.seq !== newSeq) {
+      hasDuplicate = true;
+    }
+    const cleanEntry: AttendanceEntry = {
+      ...entry,
+      seq: newSeq,
+    };
+    const key = (cleanEntry.authorId || cleanEntry.author).trim().toLowerCase() || `u_${newSeq}`;
+    nextEntries[key] = cleanEntry;
+  });
+
+  const changed =
+    hasDuplicate ||
+    st.total !== uniqueList.length ||
+    Object.keys(st.entries).length !== uniqueList.length;
+
+  return {
+    state: {
+      dayKey: st.dayKey || broadcastDay(),
+      entries: nextEntries,
+      total: uniqueList.length,
+    },
+    changed,
+  };
+}
+
+// 출석 등록: 1인당 1회만 인정 (중복 출석 시 기존 순번 반환, 신규면 새 순번 부여)
 export async function recordAttendance(
   blob: Pick<BlobStore, "getJSON" | "setJSON">,
   author?: string | null,
@@ -168,27 +326,57 @@ export async function recordAttendance(
   dayKey?: string,
 ): Promise<{ isFirst: boolean; entry: AttendanceEntry; total: number }> {
   const curDay = dayKey || broadcastDay();
-  let st = await getJSONOr<AttendanceState | null>(blob, ATTENDANCE_KEY, null);
-  if (!st || st.dayKey !== curDay) {
-    st = { dayKey: curDay, entries: {}, total: 0 };
-  }
-
   const safeAuthor = (author || "").trim() || "시청자";
-  const safeId = (authorId || safeAuthor).trim().toLowerCase() || "guest";
-  if (st.entries[safeId]) {
-    return { isFirst: false, entry: st.entries[safeId], total: st.total };
-  }
+  const rawId = (authorId || safeAuthor).trim();
+  const safeId = rawId.toLowerCase() || "guest";
 
-  st.total++;
-  const entry: AttendanceEntry = {
-    seq: st.total,
-    author: safeAuthor,
-    authorId: safeId,
-    at: new Date().toISOString(),
+  const run = async () => {
+    let st = await getJSONOr<AttendanceState | null>(blob, ATTENDANCE_KEY, null);
+    if (!st || st.dayKey !== curDay) {
+      st = { dayKey: curDay, entries: {}, total: 0 };
+    }
+
+    const { state: cleanSt, changed: sanitizedChanged } = sanitizeAttendanceState(st);
+    st = cleanSt;
+
+    // 이미 출석한 사용자인지 판별
+    const existingKey = Object.keys(st.entries).find((k) =>
+      matchUserIdentity(st.entries[k], { author: safeAuthor, authorId: safeId })
+    );
+
+    if (existingKey) {
+      const existing = st.entries[existingKey];
+      let updated = false;
+      if (safeId.startsWith("uc") && !existing.authorId.toLowerCase().startsWith("uc")) {
+        existing.authorId = safeId;
+        updated = true;
+      }
+      if (safeAuthor.startsWith("@") && !existing.author.startsWith("@")) {
+        existing.author = safeAuthor;
+        updated = true;
+      }
+      if (sanitizedChanged || updated) {
+        await blob.setJSON(ATTENDANCE_KEY, st);
+      }
+      return { isFirst: false, entry: existing, total: st.total };
+    }
+
+    st.total++;
+    const entry: AttendanceEntry = {
+      seq: st.total,
+      author: safeAuthor,
+      authorId: safeId,
+      at: new Date().toISOString(),
+    };
+    st.entries[safeId] = entry;
+    await blob.setJSON(ATTENDANCE_KEY, st);
+    return { isFirst: true, entry, total: st.total };
   };
-  st.entries[safeId] = entry;
-  await blob.setJSON(ATTENDANCE_KEY, st);
-  return { isFirst: true, entry, total: st.total };
+
+  if ("delete" in blob && typeof (blob as BlobStore).delete === "function") {
+    return await withBlobGuard(blob as BlobStore, "lock_attendance", run);
+  }
+  return await run();
 }
 
 // ── 3. 채팅 활력왕 집계 (Chat Activity Champions) ─────────────────
@@ -345,13 +533,29 @@ export async function addDrawEntry(
     return { success: false, isNew: false, total: 0 };
   }
   const safeAuthor = (author || "").trim() || "시청자";
-  const safeId = (authorId || safeAuthor).trim().toLowerCase() || "guest";
-  const isNew = !state.entries[safeId];
-  state.entries[safeId] = {
-    author: safeAuthor,
-    authorId: safeId,
+  const rawId = (authorId || safeAuthor).trim();
+  const safeId = rawId.toLowerCase() || "guest";
+
+  const existingKey = Object.keys(state.entries).find((k) =>
+    matchUserIdentity(state.entries[k], { author: safeAuthor, authorId: safeId })
+  );
+
+  const key = existingKey || safeId;
+  const isNew = !existingKey;
+
+  const existingEntry = existingKey ? state.entries[existingKey] : null;
+  const bestAuthor = safeAuthor.startsWith("@") || !existingEntry
+    ? safeAuthor
+    : existingEntry.author;
+  const bestId = safeId.startsWith("uc") || !existingEntry
+    ? safeId
+    : existingEntry.authorId;
+
+  state.entries[key] = {
+    author: bestAuthor,
+    authorId: bestId,
     text: (text || "").trim(),
-    at: new Date().toISOString(),
+    at: existingEntry?.at || new Date().toISOString(),
   };
   await blob.setJSON(DRAW_STATE_KEY, state);
   return {
