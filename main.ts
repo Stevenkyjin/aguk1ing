@@ -1201,7 +1201,21 @@ export default async function (req: Request): Promise<Response> {
       );
     }
     console.error("서버 내부 오류:", maskSensitive(String(err)));
-    throw err;
+    const isNightbot =
+      (url.pathname === "/" || !url.pathname.startsWith("/admin")) &&
+      url.searchParams.has("ch") && !url.pathname.startsWith("/api/");
+    if (isNightbot) {
+      return applyGlobalSecurityHeaders(
+        textResponse(
+          isNightbotTimer(req) ? "" : "⚠️ 일시적인 서버 오류가 발생했어요. 잠시 뒤 다시 시도해 주세요.",
+        ),
+        url,
+      );
+    }
+    return applyGlobalSecurityHeaders(
+      jsonResponse({ ok: false, error: "서버 내부 오류가 발생했습니다." }, 500),
+      url,
+    );
   }
 }
 
@@ -1472,7 +1486,7 @@ async function route(
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.7",
+        version: "2.4.8",
         latencyMs: Date.now() - start,
         timestamp: kstIso,
       });

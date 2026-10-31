@@ -939,58 +939,83 @@ export async function deletePermanentBan(
   }
 }
 
-// 영구 숨김 사용자 목록 조회 (영구 보존 DB + 과거 yt_ban_* 소급 병합)
+// 영구 숨김 사용자 목록 조회 (영구 보존 DB + 과거 yt_ban_* 소급 병합 및 병렬 배치 조회)
 export async function listPermanentBans(blob: BlobStore): Promise<PermanentBanRecord[]> {
   const map = new Map<string, PermanentBanRecord>();
 
-  // 1. 전용 영구 보존 DB 조회 (yt_perm_ban_*)
-  for (const { key } of await listBlobKeys(blob, YT_PERM_BAN_PREFIX)) {
-    const cid = key.slice(YT_PERM_BAN_PREFIX.length);
-    if (!cid) continue;
-    const rec = await blob.getJSON(key).catch(() => null) as Partial<PermanentBanRecord> | null;
-    if (!rec) continue;
-    const ts = rec.timestamp || (rec.at ? Date.parse(rec.at) : 0);
-    map.set(cid, {
-      channelId: cid,
-      displayName: String(rec.displayName || ""),
-      banId: typeof rec.banId === "string" ? rec.banId : undefined,
-      videoId: typeof rec.videoId === "string" ? rec.videoId : undefined,
-      at: String(rec.at || new Date(ts || Date.now()).toISOString()),
-      timestamp: ts || Date.now(),
-      kstTime: rec.kstTime || kstFullNow(ts || Date.now()),
-      reason: String(rec.reason || "영구 숨김 (/ban)"),
-      source: rec.source || "bot",
-    });
+  // 1. 전용 영구 보존 DB 병렬 조회 (yt_perm_ban_*)
+  const permKeyEntries = await listBlobKeys(blob, YT_PERM_BAN_PREFIX);
+  const permResults = await Promise.all(
+    permKeyEntries.map(async ({ key }) => {
+      const cid = key.slice(YT_PERM_BAN_PREFIX.length);
+      if (!cid) return null;
+      const rec = await blob.getJSON(key).catch(() => null) as Partial<PermanentBanRecord> | null;
+      if (!rec) return null;
+      const ts = rec.timestamp || (rec.at ? Date.parse(rec.at) : 0);
+      const record: PermanentBanRecord = {
+        channelId: cid,
+        displayName: String(rec.displayName || ""),
+        banId: typeof rec.banId === "string" ? rec.banId : undefined,
+        videoId: typeof rec.videoId === "string" ? rec.videoId : undefined,
+        at: String(rec.at || new Date(ts || Date.now()).toISOString()),
+        timestamp: ts || Date.now(),
+        kstTime: rec.kstTime || kstFullNow(ts || Date.now()),
+        reason: String(rec.reason || "영구 숨김 (/ban)"),
+        source: rec.source || "bot",
+      };
+      return { cid, record };
+    })
+  );
+
+  for (const item of permResults) {
+    if (item) map.set(item.cid, item.record);
   }
 
-  // 2. 과거 YT_BAN_PREFIX (yt_ban_*) 중 kind === "permanent" 인 레코드 소급 병합 및 자동 마이그레이션
-  for (const { key } of await listBlobKeys(blob, YT_BAN_PREFIX)) {
+  // 2. 과거 YT_BAN_PREFIX (yt_ban_*) 중 아직 DB에 없는 항목만 필터링하여 병렬 소급 병합 및 마이그레이션
+  const banKeyEntries = await listBlobKeys(blob, YT_BAN_PREFIX);
+  const unmigratedKeys = banKeyEntries.filter(({ key }) => {
     const m = key.match(/_(UC[A-Za-z0-9_-]{20,})$/);
-    if (!m) continue;
-    const cid = m[1];
-    if (map.has(cid)) continue;
-    const rec = await blob.getJSON(key).catch(() => null) as {
-      banId?: unknown;
-      kind?: unknown;
-      seconds?: unknown;
-      at?: unknown;
-      displayName?: unknown;
-      reason?: unknown;
-    } | null;
-    if (rec && rec.kind === "permanent") {
-      const ts = Date.parse(String(rec.at || "")) || Date.now();
-      const permRec: PermanentBanRecord = {
-        channelId: cid,
-        displayName: typeof rec.displayName === "string" ? rec.displayName : "",
-        banId: typeof rec.banId === "string" ? rec.banId : undefined,
-        at: String(rec.at || new Date(ts).toISOString()),
-        timestamp: ts,
-        kstTime: kstFullNow(ts),
-        reason: typeof rec.reason === "string" && rec.reason ? rec.reason : "기존 영구 숨김 기록",
-        source: "legacy_migration",
-      };
-      map.set(cid, permRec);
-      await blob.setJSON(YT_PERM_BAN_PREFIX + cid, permRec).catch(() => {});
+    return m && !map.has(m[1]);
+  });
+
+  if (unmigratedKeys.length > 0) {
+    const legacyResults = await Promise.all(
+      unmigratedKeys.map(async ({ key }) => {
+        const m = key.match(/_(UC[A-Za-z0-9_-]{20,})$/);
+        if (!m) return null;
+        const cid = m[1];
+        const rec = await blob.getJSON(key).catch(() => null) as {
+          banId?: unknown;
+          kind?: unknown;
+          seconds?: unknown;
+          at?: unknown;
+          displayName?: unknown;
+          reason?: unknown;
+        } | null;
+        if (rec && rec.kind === "permanent") {
+          const ts = Date.parse(String(rec.at || "")) || Date.now();
+          const permRec: PermanentBanRecord = {
+            channelId: cid,
+            displayName: typeof rec.displayName === "string" ? rec.displayName : "",
+            banId: typeof rec.banId === "string" ? rec.banId : undefined,
+            at: String(rec.at || new Date(ts).toISOString()),
+            timestamp: ts,
+            kstTime: kstFullNow(ts),
+            reason: typeof rec.reason === "string" && rec.reason ? rec.reason : "기존 영구 숨김 기록",
+            source: "legacy_migration",
+          };
+          return { key, cid, permRec };
+        }
+        return null;
+      })
+    );
+
+    for (const item of legacyResults) {
+      if (item) {
+        map.set(item.cid, item.permRec);
+        await blob.setJSON(YT_PERM_BAN_PREFIX + item.cid, item.permRec).catch(() => {});
+        await blob.delete(item.key).catch(() => {});
+      }
     }
   }
 
