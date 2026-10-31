@@ -87,7 +87,8 @@
 // 알림은 절대로 원래 작업을 막지 않는다. 보내지 못해도 조용히 넘어가고 로그만 남긴다.
 // 버튼을 준비하지 못하면(웹훅 등록 실패 등) 버튼 없이 보낸다.
 // 토큰이 없으면 저장소도 읽지 않고 바로 끝난다.
-import { label, PRIMARY_CHANNEL } from "./shared.ts";
+import { escapeHtml, label, PRIMARY_CHANNEL } from "./shared.ts";
+export { escapeHtml };
 import {
   type BlobStore,
   forbiddenResponse,
@@ -293,15 +294,6 @@ function clean(value: unknown): string {
 function cut(text: string, max: number): string {
   const chars = [...text];
   return chars.length > max ? chars.slice(0, max - 1).join("") + "…" : text;
-}
-
-export function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
 }
 
 function formatSpans(html: string): string {

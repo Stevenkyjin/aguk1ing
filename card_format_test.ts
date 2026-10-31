@@ -1,7 +1,8 @@
 // 2026.10.23 Ver. 2.0.0
 // card_format_test.ts — 텔레그램 카드 렌더링 규약 및 직접 HTML 태그 사용 금지 가드.
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { renderCard } from "./notify.ts";
+import { escapeHtml as notifyEscapeHtml, renderCard } from "./notify.ts";
+import { escapeHtml, scriptJson } from "./shared.ts";
 
 // renderCard 는 lines/facts/hint 를 escapeHtml 로 이스케이프하고, 마크다운 표기만 서식으로 바꾼다.
 //   `코드` → <code>코드</code>,  **굵게** → <b>굵게</b>
@@ -52,4 +53,18 @@ Deno.test("가드: 텔레그램 카드 파일에 직접 HTML 태그(<b>/<code> �
     [],
     "텔레그램 카드 줄에 직접 HTML 태그가 있습니다. 백틱/** 로 바꾸세요:\n" + offenders.join("\n"),
   );
+});
+
+Deno.test("escapeHtml & scriptJson: shared.ts 표준 5-엔티티 이스케이프 및 스크립트 탈출 방어", () => {
+  const dangerous = `<script alert="xss"> & 'test'</script>`;
+  const escaped = escapeHtml(dangerous);
+  assertEquals(escaped, "&lt;script alert=&quot;xss&quot;&gt; &amp; &#39;test&#39;&lt;/script&gt;");
+
+  // notify.ts 에서 재내보낸 escapeHtml 과 동일 동작 보장
+  assertEquals(notifyEscapeHtml(dangerous), escaped);
+
+  // scriptJson 은 < 문자를 \u003c 로 치환하여 </script> 태그 탈출 원천 차단
+  const jsonWithScript = scriptJson({ html: "</script><script>alert(1)</script>" });
+  assert(!jsonWithScript.includes("<"), "scriptJson 결과에 날것의 < 가 포함됨");
+  assert(jsonWithScript.includes("\\u003c/script>"), "scriptJson 이 < 를 \\u003c 로 치환하지 않음");
 });

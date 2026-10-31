@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.4.9] - 2026-10-31
+
+### Refactored & Enhanced
+- **전수 소스코드 리뷰 최종 개선 반영 완료 (HTML/스크립트 이스케이프 단일 소스 일원화, 백업 스키마 안내 명확화, 분산 락 동시성 설계 문서화, 엑셀 모듈 전용 단위 테스트 스위트 확충)**:
+  - **`shared.ts` HTML 5-엔티티 이스케이프 및 scriptJson 표준화 (`shared.ts`, `notify.ts`, `excel_ui.ts`, `ui.ts`, `card_format_test.ts`)**:
+    - 모든 모듈에서 사용하는 5종 특수문자(`&`, `<`, `>`, `"`, `'`) 이스케이프 `escapeHtml`과 `<`를 `\u003c`로 치환하는 `scriptJson`을 `shared.ts`에 단일 정의 및 표준 수출.
+    - `notify.ts`, `excel_ui.ts`, `ui.ts`의 중복 구현을 제거하고 일관된 표준 함수로 통합.
+  - **백업 복원 시 스키마 불일치 에러 안내 개선 (`ops.ts`)**:
+    - 복원 대상 엑셀 테이블 스키마가 현재 버전과 불일치할 때 사용자 가이드 문구 추가: `"백업 파일의 ${table} 표 구조가 현재 DB와 다릅니다. 먼저 시스템을 같은 버전으로 업데이트한 뒤 복원해 주세요."`
+    - 대용량 데이터 복원 대비 Blob 메모리 스냅샷 상한 및 향후 스트리밍 롤백 아키텍처 주석 문서화.
+  - **후원 분산 잠금 동시성 한계 및 이중 안전망 명시 (`donation.ts`)**:
+    - Val Town 분산 Blob의 동시 쓰기 한계를 인메모리 락(`withChannelLock`) + 분산 Blob 락(`withBlobMark`) + 최종 고유 ID(`donation_ids_${channel}`) 3중 안전망으로 완벽 방어하는 아키텍처 상세 문서화.
+  - **미검증 엑셀 모듈 단위 테스트 스위트 추가 (`excel_test.ts`)**:
+    - `parseAmount`(숫자 파싱, 10억 상한, 소수점/비정상 입력 차단), `parseCommand`(추가/차감/삭제/초기화, 예약어/0원 차단), `timerQuery`(타이머 정규화), `csvCell`(CSV 수식 인젝션 방어, 음수 보존), `resolveExcelChannel`(기본 채널 정규화) 단위 테스트 7건 추가.
+  - **전체 테스트 스위트 통과 현황**: 23개 테스트 파일, **총 167개 테스트 전원 통과**.
+
 ## [2.4.8] - 2026-10-31
 
 ### Refactored & Enhanced

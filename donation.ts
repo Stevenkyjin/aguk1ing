@@ -1741,8 +1741,13 @@ export async function handleDonationApi(
               donorMessage,
               roulette,
             ),
-          // 같은 채널의 후원 선점/중복 판정은 프로세스 간 blob 잠금 안에서 실행한다.
-          // 잠금을 얻지 못하면 적립을 강행하지 않고 중계기가 재시도하도록 한다.
+          // [동시성 보장 한계 및 2계층 안전망 설계]
+          // Val Town의 분산 Blob 저장소는 원자적(atomic) 동시 쓰기를 완전히 보장하지 않으므로,
+          // 인메모리 락(withChannelLock)과 분산 Blob 락(withBlobMark)의 이중 잠금(2-Layer Lock)을 적용합니다.
+          // 만에 하나 극히 드문 race condition(두 분산 인스턴스가 동시에 mark를 작성하는 경우)이 발생하더라도,
+          // processDonation 내부의 donation_ids_${channel} Set 기반 최종 고유 ID 검증 단계에서
+          // 중복 후원 건을 원천 차단하여 스택의 이중 적립을 방지합니다.
+          // 잠금을 얻지 못하면 적립을 강행하지 않고 중계기가 재시도하도록 503 retry-after를 반환합니다.
           { staleMs: 30_000, attempts: 40, settleMs: 200, strict: true },
         ),
     );
