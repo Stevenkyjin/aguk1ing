@@ -15405,41 +15405,175 @@ async function readAttendanceState(blob) {
       total: 0
     };
   }
-  return st;
+  const sanitized = sanitizeAttendanceState(st);
+  if (sanitized.changed && "setJSON" in blob && typeof blob.setJSON === "function") {
+    await blob.setJSON(ATTENDANCE_KEY, sanitized.state);
+  }
+  return sanitized.state;
+}
+function matchUserIdentity(existing, query) {
+  const eId = (existing.authorId || "").trim().toLowerCase();
+  const qId = (query.authorId || "").trim().toLowerCase();
+  if (eId && qId && eId !== "guest" && eId !== "anonymous" && eId !== "\uC2DC\uCCAD\uC790" && eId === qId) {
+    return true;
+  }
+  const eAuthorNorm = normalizeReporterName(existing.author);
+  const qAuthorNorm = normalizeReporterName(query.author || "");
+  if (eAuthorNorm && qAuthorNorm && eAuthorNorm !== "\uC2DC\uCCAD\uC790" && eAuthorNorm !== "anonymous" && eAuthorNorm !== "guest" && eAuthorNorm === qAuthorNorm) {
+    return true;
+  }
+  const eIdNorm = normalizeReporterName(existing.authorId || "");
+  const qIdNorm = normalizeReporterName(query.authorId || "");
+  if (eIdNorm && qAuthorNorm && eIdNorm !== "\uC2DC\uCCAD\uC790" && eIdNorm !== "anonymous" && eIdNorm !== "guest" && eIdNorm === qAuthorNorm) {
+    return true;
+  }
+  if (eAuthorNorm && qIdNorm && eAuthorNorm !== "\uC2DC\uCCAD\uC790" && eAuthorNorm !== "anonymous" && eAuthorNorm !== "guest" && eAuthorNorm === qIdNorm) {
+    return true;
+  }
+  return false;
+}
+function sanitizeAttendanceState(st) {
+  if (!st || !st.entries || typeof st.entries !== "object") {
+    return {
+      state: {
+        dayKey: st?.dayKey || broadcastDay(),
+        entries: {},
+        total: 0
+      },
+      changed: false
+    };
+  }
+  const rawList = Object.values(st.entries).filter((e) => !!e && typeof e === "object" && typeof e.author === "string" && typeof e.seq === "number");
+  if (rawList.length === 0) {
+    const emptyChanged = st.total !== 0 || Object.keys(st.entries).length !== 0;
+    return {
+      state: {
+        dayKey: st.dayKey || broadcastDay(),
+        entries: {},
+        total: 0
+      },
+      changed: emptyChanged
+    };
+  }
+  const sorted = [
+    ...rawList
+  ].sort((a, b) => {
+    if (a.seq !== b.seq) return a.seq - b.seq;
+    return Date.parse(a.at || "") - Date.parse(b.at || "");
+  });
+  const uniqueList = [];
+  let hasDuplicate = false;
+  for (const item of sorted) {
+    const existingIndex = uniqueList.findIndex((u) => matchUserIdentity(u, item));
+    if (existingIndex >= 0) {
+      hasDuplicate = true;
+      const prev = uniqueList[existingIndex];
+      const itemIsChannelId = (item.authorId || "").toLowerCase().startsWith("uc");
+      const prevIsChannelId = (prev.authorId || "").toLowerCase().startsWith("uc");
+      const bestId = itemIsChannelId && !prevIsChannelId ? item.authorId : prev.authorId;
+      const itemHasAt = (item.author || "").startsWith("@");
+      const prevHasAt = (prev.author || "").startsWith("@");
+      const bestAuthor = itemHasAt && !prevHasAt ? item.author : prev.author;
+      const earliestAt = Date.parse(item.at || "") < Date.parse(prev.at || "") ? item.at : prev.at;
+      uniqueList[existingIndex] = {
+        ...prev,
+        author: bestAuthor,
+        authorId: bestId,
+        at: earliestAt
+      };
+    } else {
+      uniqueList.push({
+        ...item
+      });
+    }
+  }
+  uniqueList.sort((a, b) => {
+    const diffAt = Date.parse(a.at || "") - Date.parse(b.at || "");
+    if (!isNaN(diffAt) && diffAt !== 0) return diffAt;
+    return a.seq - b.seq;
+  });
+  const nextEntries = {};
+  uniqueList.forEach((entry, index) => {
+    const newSeq = index + 1;
+    if (entry.seq !== newSeq) {
+      hasDuplicate = true;
+    }
+    const cleanEntry = {
+      ...entry,
+      seq: newSeq
+    };
+    const key = (cleanEntry.authorId || cleanEntry.author).trim().toLowerCase() || `u_${newSeq}`;
+    nextEntries[key] = cleanEntry;
+  });
+  const changed = hasDuplicate || st.total !== uniqueList.length || Object.keys(st.entries).length !== uniqueList.length;
+  return {
+    state: {
+      dayKey: st.dayKey || broadcastDay(),
+      entries: nextEntries,
+      total: uniqueList.length
+    },
+    changed
+  };
 }
 async function recordAttendance(blob, author, authorId, dayKey) {
   const curDay = dayKey || broadcastDay();
-  let st = await getJSONOr(blob, ATTENDANCE_KEY, null);
-  if (!st || st.dayKey !== curDay) {
-    st = {
-      dayKey: curDay,
-      entries: {},
-      total: 0
-    };
-  }
   const safeAuthor = (author || "").trim() || "\uC2DC\uCCAD\uC790";
-  const safeId = (authorId || safeAuthor).trim().toLowerCase() || "guest";
-  if (st.entries[safeId]) {
+  const rawId = (authorId || safeAuthor).trim();
+  const safeId = rawId.toLowerCase() || "guest";
+  const run = async () => {
+    let st = await getJSONOr(blob, ATTENDANCE_KEY, null);
+    if (!st || st.dayKey !== curDay) {
+      st = {
+        dayKey: curDay,
+        entries: {},
+        total: 0
+      };
+    }
+    const { state: cleanSt, changed: sanitizedChanged } = sanitizeAttendanceState(st);
+    st = cleanSt;
+    const existingKey = Object.keys(st.entries).find((k) => matchUserIdentity(st.entries[k], {
+      author: safeAuthor,
+      authorId: safeId
+    }));
+    if (existingKey) {
+      const existing = st.entries[existingKey];
+      let updated = false;
+      if (safeId.startsWith("uc") && !existing.authorId.toLowerCase().startsWith("uc")) {
+        existing.authorId = safeId;
+        updated = true;
+      }
+      if (safeAuthor.startsWith("@") && !existing.author.startsWith("@")) {
+        existing.author = safeAuthor;
+        updated = true;
+      }
+      if (sanitizedChanged || updated) {
+        await blob.setJSON(ATTENDANCE_KEY, st);
+      }
+      return {
+        isFirst: false,
+        entry: existing,
+        total: st.total
+      };
+    }
+    st.total++;
+    const entry = {
+      seq: st.total,
+      author: safeAuthor,
+      authorId: safeId,
+      at: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    st.entries[safeId] = entry;
+    await blob.setJSON(ATTENDANCE_KEY, st);
     return {
-      isFirst: false,
-      entry: st.entries[safeId],
+      isFirst: true,
+      entry,
       total: st.total
     };
+  };
+  if ("delete" in blob && typeof blob.delete === "function") {
+    return await withBlobGuard(blob, "lock_attendance", run);
   }
-  st.total++;
-  const entry = {
-    seq: st.total,
-    author: safeAuthor,
-    authorId: safeId,
-    at: (/* @__PURE__ */ new Date()).toISOString()
-  };
-  st.entries[safeId] = entry;
-  await blob.setJSON(ATTENDANCE_KEY, st);
-  return {
-    isFirst: true,
-    entry,
-    total: st.total
-  };
+  return await run();
 }
 var CHAT_ACTIVITY_KEY = "engagement_chat_activity";
 async function readChatActivityState(blob) {
@@ -15540,13 +15674,22 @@ async function addDrawEntry(blob, author, authorId, text) {
     };
   }
   const safeAuthor = (author || "").trim() || "\uC2DC\uCCAD\uC790";
-  const safeId = (authorId || safeAuthor).trim().toLowerCase() || "guest";
-  const isNew = !state.entries[safeId];
-  state.entries[safeId] = {
+  const rawId = (authorId || safeAuthor).trim();
+  const safeId = rawId.toLowerCase() || "guest";
+  const existingKey = Object.keys(state.entries).find((k) => matchUserIdentity(state.entries[k], {
     author: safeAuthor,
-    authorId: safeId,
+    authorId: safeId
+  }));
+  const key = existingKey || safeId;
+  const isNew = !existingKey;
+  const existingEntry = existingKey ? state.entries[existingKey] : null;
+  const bestAuthor = safeAuthor.startsWith("@") || !existingEntry ? safeAuthor : existingEntry.author;
+  const bestId = safeId.startsWith("uc") || !existingEntry ? safeId : existingEntry.authorId;
+  state.entries[key] = {
+    author: bestAuthor,
+    authorId: bestId,
     text: (text || "").trim(),
-    at: (/* @__PURE__ */ new Date()).toISOString()
+    at: existingEntry?.at || (/* @__PURE__ */ new Date()).toISOString()
   };
   await blob.setJSON(DRAW_STATE_KEY, state);
   return {
@@ -22821,7 +22964,7 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.2",
+        version: "2.4.3",
         latencyMs: Date.now() - start,
         timestamp: kstIso
       });
