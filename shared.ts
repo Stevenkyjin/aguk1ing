@@ -187,3 +187,23 @@ export function deduplicateReporters(
   const changed = hasDuplicate || Object.keys(cleaned).length !== Object.keys(reporters).length;
   return { reporters: cleaned, changed };
 }
+
+/**
+ * HTML 특수문자 5종(&, <, >, ", ')을 안전하게 이스케이프한다.
+ */
+export function escapeHtml(value: string): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/**
+ * <script> 태그 내부에 안전하게 인라인 삽입하기 위해 < 문자를 \u003c 로 치환한 JSON 문자열을 생성한다.
+ */
+export function scriptJson(value: unknown): string {
+  return JSON.stringify(value).replace(/</g, "\\u003c");
+}
+

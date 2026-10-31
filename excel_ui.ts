@@ -15,24 +15,11 @@
 //   PC : 왼쪽 메뉴 (위 네 개 + 스택 관리 · 방송 화면 바로가기)
 // 화면은 비어 있는 틀만 서버에서 그리고, 데이터는 /admin/api/stats 등에서 받아 브라우저가 채운다.
 // 확인·입력은 브라우저 기본 창 대신 아래에서 올라오는 시트(uiSheet)로 받는다.
+import { escapeHtml, scriptJson } from "./shared.ts";
 import { icon, THEME_CSS, THEME_JS, themeHead } from "./theme.ts";
 
 // 스택 관리 화면 주소. 엑셀은 다른 주소(aguking-excel)에서 돌아서 절대 주소로 링크한다.
 const STACK_ORIGIN = "https://aguking-stack.val.run";
-
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
-
-// <script> 안에 넣을 JSON. </script> 로 끊기지 않게 < 를 이스케이프한다.
-function scriptJson(value: unknown): string {
-  return JSON.stringify(value).replaceAll("<", "\\u003c");
-}
 
 const EXCEL_CSS = `
 .topbar { display:flex; align-items:center; gap:6px; min-height:60px; }

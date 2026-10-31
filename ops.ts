@@ -1305,7 +1305,7 @@ async function restoreBackup(blob: BlobStore, backup: Record<string, unknown>) {
     if (!columns.length || columns.some((column) => !/^[a-z_]+$/.test(column)) ||
       new Set(columns).size !== columns.length ||
       JSON.stringify(columns) !== JSON.stringify(currentExcel[table].columns)) {
-      throw new Error(`백업 파일의 ${table} 표 구조가 현재 DB와 다릅니다.`);
+      throw new Error(`백업 파일의 ${table} 표 구조가 현재 DB와 다릅니다. 먼저 시스템을 같은 버전으로 업데이트한 뒤 복원해 주세요.`);
     }
     if (rows.some((row) => !Array.isArray(row) || row.length !== columns.length)) {
       throw new Error(`백업 파일의 ${table} 기록 중 컬럼 수가 맞지 않습니다.`);
@@ -1313,6 +1313,9 @@ async function restoreBackup(blob: BlobStore, backup: Record<string, unknown>) {
     excel[table] = { columns, rows: rows as unknown[][] };
   }
 
+  // [Blob 스냅샷 메모리 상한 및 스트리밍 검토]
+  // 현재 프로덕션 기준 백업/복원 대상 Blob 데이터는 수십~수백 KB 범위로 Val Town 메모리 한도(512MB) 내에서 안전하게 작동합니다.
+  // TODO: 향후 키 수가 수천 개 이상으로 급증할 경우 메모리 절약을 위해 키 배치 단위 청크 처리 또는 스트리밍 롤백 방식을 적용할 수 있습니다.
   const existingKeys = await listBackupKeys(blob);
   const keysToSnapshot = new Set([...existingKeys, ...Object.keys(cleanData)]);
   const blobSnapshot = new Map<string, unknown>();

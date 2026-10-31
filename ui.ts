@@ -14,14 +14,16 @@
 import { FONT_STACK, icon, THEME_CSS, THEME_JS, themeHead } from "./theme.ts";
 
 // 공통 상수·입력 검사는 ./shared.ts 로 옮겼다. 예전 import 가 깨지지 않게 여기서 다시 내보낸다.
-import { EMOJI_MAP, label, PRIMARY_CHANNEL } from "./shared.ts";
+import { EMOJI_MAP, escapeHtml, label, PRIMARY_CHANNEL, scriptJson } from "./shared.ts";
 export {
   EMOJI_MAP,
+  escapeHtml,
   isSafeChannelName,
   isSafeItemName,
   label,
   normalizeChannel,
   PRIMARY_CHANNEL,
+  scriptJson,
   toNfc,
 } from "./shared.ts";
 export const AUTO_REFRESH_INTERVAL_MS = 15000;
@@ -198,11 +200,6 @@ export function sanitizeMonitorLook(raw: unknown): MonitorLook {
     fit: r.fit === "wrap" ? "wrap" : "",
     empty: r.empty === "show" ? "show" : "",
   };
-}
-
-// <script type="application/json"> 안에 넣어도 안전한 JSON
-function scriptJson(value: unknown): string {
-  return JSON.stringify(value).replace(/</g, "\\u003c");
 }
 
 const MONITOR_CSS = `
