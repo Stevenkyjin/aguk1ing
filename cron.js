@@ -262,7 +262,25 @@ async function withBlobMark(blob, key, task, options = {}) {
     console.warn(`\uC7A0\uAE08\uC744 \uC5BB\uC9C0 \uBABB\uD558\uACE0 \uC9C4\uD589\uD569\uB2C8\uB2E4: ${key}`);
   }
   try {
-    return await runHolding(id, task);
+    let renewal = Promise.resolve();
+    const timer = acquired && options.renewMs ? setInterval(() => {
+      renewal = renewal.then(async () => {
+        const mark = await getJSONOr(blob, key, null);
+        if (mark?.token !== token) throw new LockBusyError(key);
+        await blob.setJSON(key, {
+          token,
+          at: (/* @__PURE__ */ new Date()).toISOString()
+        });
+      }).catch((err) => {
+        console.error("\uC7A0\uAE08 \uAC31\uC2E0 \uC2E4\uD328:", String(err));
+      });
+    }, options.renewMs) : null;
+    try {
+      return await runHolding(id, task);
+    } finally {
+      if (timer !== null) clearInterval(timer);
+      await renewal;
+    }
   } finally {
     if (acquired) {
       try {

@@ -181,7 +181,9 @@ function loginBlocked(client, now) {
   const distUnblock = distributedBlockedClients.get(client);
   if (distUnblock && now < distUnblock) return true;
   const c = loginFailures.get(client);
-  if (c && now - c.since < LOGIN_WINDOW_MS && c.count >= LOGIN_MAX_PER_CLIENT) return true;
+  if (c && now - c.since < LOGIN_WINDOW_MS && c.count >= LOGIN_MAX_PER_CLIENT) {
+    return true;
+  }
   return now - loginGlobal.since < LOGIN_GLOBAL_WINDOW_MS && loginGlobal.count >= LOGIN_MAX_GLOBAL;
 }
 function noteLoginFailure(client, now) {
@@ -193,7 +195,9 @@ function noteLoginFailure(client, now) {
     }
   } else {
     if (loginFailures.size >= LOGIN_CLIENTS_MAX) {
-      for (const [k, v] of loginFailures) if (now - v.since >= LOGIN_WINDOW_MS) loginFailures.delete(k);
+      for (const [k, v] of loginFailures) {
+        if (now - v.since >= LOGIN_WINDOW_MS) loginFailures.delete(k);
+      }
       if (loginFailures.size >= LOGIN_CLIENTS_MAX) loginFailures.clear();
     }
     loginFailures.set(client, {
@@ -538,7 +542,25 @@ async function withBlobMark(blob, key, task, options = {}) {
     console.warn(`\uC7A0\uAE08\uC744 \uC5BB\uC9C0 \uBABB\uD558\uACE0 \uC9C4\uD589\uD569\uB2C8\uB2E4: ${key}`);
   }
   try {
-    return await runHolding(id, task);
+    let renewal = Promise.resolve();
+    const timer = acquired && options.renewMs ? setInterval(() => {
+      renewal = renewal.then(async () => {
+        const mark = await getJSONOr(blob, key, null);
+        if (mark?.token !== token) throw new LockBusyError(key);
+        await blob.setJSON(key, {
+          token,
+          at: (/* @__PURE__ */ new Date()).toISOString()
+        });
+      }).catch((err) => {
+        console.error("\uC7A0\uAE08 \uAC31\uC2E0 \uC2E4\uD328:", String(err));
+      });
+    }, options.renewMs) : null;
+    try {
+      return await runHolding(id, task);
+    } finally {
+      if (timer !== null) clearInterval(timer);
+      await renewal;
+    }
   } finally {
     if (acquired) {
       try {
@@ -551,6 +573,15 @@ async function withBlobMark(blob, key, task, options = {}) {
 }
 function withBlobGuard(blob, key, task, options = {}) {
   return withLocalLock(key, () => withBlobMark(blob, key, task, options));
+}
+function withLedgerGuard(blob, task) {
+  return withBlobGuard(blob, "lock_ledger_restore", task, {
+    strict: true,
+    settleMs: 25,
+    attempts: 40,
+    staleMs: 3e5,
+    renewMs: 3e4
+  });
 }
 function channelList(raw) {
   return Array.isArray(raw) ? [
@@ -3647,8 +3678,10 @@ init_notify();
 init_shared();
 init_core();
 var sqlite = valSqlite;
-function useExcelDbForTest(db) {
+var testBlob = null;
+function useExcelDbForTest(db, blob) {
   sqlite = db;
+  testBlob = blob;
   tablesReady = null;
   aliasChannels.clear();
   dailyChecked.clear();
@@ -3900,10 +3933,12 @@ async function settlementRange(channel, today = broadcastDay()) {
   });
   const r = readRows(result)[0] || {};
   const id = Number(r.id) || 0;
-  if (!id) return {
-    ...periodRange("\uC804\uCCB4", today),
-    label: "\uC815\uC0B0 \uC774\uD6C4(\uC815\uC0B0 \uAE30\uB85D \uC5C6\uC74C \xB7 \uC804\uCCB4)"
-  };
+  if (!id) {
+    return {
+      ...periodRange("\uC804\uCCB4", today),
+      label: "\uC815\uC0B0 \uC774\uD6C4(\uC815\uC0B0 \uAE30\uB85D \uC5C6\uC74C \xB7 \uC804\uCCB4)"
+    };
+  }
   const day = String(r.day);
   return {
     from: day,
@@ -4042,7 +4077,7 @@ async function qtyMap(channel, names) {
   ]);
 }
 async function runWrite(stmts) {
-  return await sqlite.batch(stmts, "write");
+  return await withLedgerGuard(await excelBlob(), () => sqlite.batch(stmts, "write"));
 }
 function stamp(now = Date.now()) {
   return {
@@ -4566,6 +4601,7 @@ function timerQuery(req, q) {
 }
 var EXCEL_MAINTENANCE_MESSAGE = "\u{1F6A7} \uC5D1\uC140\uBD07 \uC810\uAC80\uC911\uC785\uB2C8\uB2E4.";
 async function excelBlob() {
+  if (testBlob) return testBlob;
   return (await import("https://esm.town/v/std/blob")).blob;
 }
 async function toggleExcelBot(channel, on, who) {
@@ -4591,6 +4627,9 @@ async function toggleExcelBot(channel, on, who) {
   return on ? "\u2705 \uC5D1\uC140\uBD07 \uC810\uAC80\uBAA8\uB4DC OFF" : "\u{1F6A7} \uC5D1\uC140\uBD07 \uC810\uAC80\uBAA8\uB4DC ON (!\uC5D1\uC140 \uC628 \uC73C\uB85C \uD574\uC81C)";
 }
 async function excelChatText(channel, which) {
+  return withLedgerGuard(await excelBlob(), () => excelChatTextInner(channel, which));
+}
+async function excelChatTextInner(channel, which) {
   await ensureTable();
   await ensureMigrated(channel);
   await dailyResetExcel(channel).catch((err) => console.error("\uC5D1\uC140 06\uC2DC \uBE44\uC6B0\uAE30 \uC2E4\uD328:", String(err)));
@@ -4727,7 +4766,9 @@ async function undoLog(channel, id) {
   const clearedAfter = await lastClearIds(channel, targets.map((t) => String(t.name)));
   const clearedIdx = /* @__PURE__ */ new Set();
   targets.forEach((t, i) => {
-    if ((clearedAfter.get(String(t.name)) ?? 0) > Number(t.id)) clearedIdx.add(i);
+    if ((clearedAfter.get(String(t.name)) ?? 0) > Number(t.id)) {
+      clearedIdx.add(i);
+    }
   });
   const stmts = [];
   const markIndexes = [];
@@ -4875,10 +4916,12 @@ async function listLogs(channel, f, before, limit) {
 async function renameGuest(channel, rawFrom, rawTo, actor) {
   const from = toNfc(String(rawFrom ?? "").trim());
   const to = toNfc(String(rawTo ?? "").trim());
-  if (!from || !to) return {
-    ok: false,
-    message: "\uBC14\uAFC0 \uC774\uB984\uACFC \uC0C8 \uC774\uB984\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694."
-  };
+  if (!from || !to) {
+    return {
+      ok: false,
+      message: "\uBC14\uAFC0 \uC774\uB984\uACFC \uC0C8 \uC774\uB984\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694."
+    };
+  }
   if (/\s/.test(to) || !isSafeItemName(to)) {
     return {
       ok: false,
@@ -5175,6 +5218,20 @@ async function handleCsv(url, channel) {
   ]);
 }
 async function excel_default(req) {
+  try {
+    return await withLedgerGuard(await excelBlob(), () => handleExcelRequest(req));
+  } catch (err) {
+    if (!(err instanceof LockBusyError)) throw err;
+    return jsonResponse({
+      ok: false,
+      retry: true,
+      error: "\uBCF5\uC6D0\xB7\uC7A5\uBD80 \uBCC0\uACBD \uCC98\uB9AC \uC911\uC785\uB2C8\uB2E4. \uC7A0\uC2DC \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694."
+    }, 503, {
+      "retry-after": "5"
+    });
+  }
+}
+async function handleExcelRequest(req) {
   countRun().catch(() => {
   });
   const url = new URL(req.url);
@@ -5268,7 +5325,9 @@ async function excel_default(req) {
         return textResponse("\uAD00\uB9AC\uC790 \uD654\uBA74\uC5D0\uC11C\uB9CC \uB418\uB3CC\uB9B4 \uC218 \uC788\uC2B5\uB2C8\uB2E4.", 403);
       }
       const id = Number(url.searchParams.get("id"));
-      if (!Number.isInteger(id) || id <= 0) return textResponse("id \uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.", 400);
+      if (!Number.isInteger(id) || id <= 0) {
+        return textResponse("id \uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.", 400);
+      }
       const undone = await undoLog(channel, id);
       if (undone.includes("\uB418\uB3CC\uB9BC")) {
         await excelNotice("\uC5D1\uC140 \uB418\uB3CC\uB9AC\uAE30", {

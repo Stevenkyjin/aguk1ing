@@ -734,7 +734,9 @@ function loginBlocked(client, now) {
   const distUnblock = distributedBlockedClients.get(client);
   if (distUnblock && now < distUnblock) return true;
   const c = loginFailures.get(client);
-  if (c && now - c.since < LOGIN_WINDOW_MS && c.count >= LOGIN_MAX_PER_CLIENT) return true;
+  if (c && now - c.since < LOGIN_WINDOW_MS && c.count >= LOGIN_MAX_PER_CLIENT) {
+    return true;
+  }
   return now - loginGlobal.since < LOGIN_GLOBAL_WINDOW_MS && loginGlobal.count >= LOGIN_MAX_GLOBAL;
 }
 function noteLoginFailure(client, now) {
@@ -746,7 +748,9 @@ function noteLoginFailure(client, now) {
     }
   } else {
     if (loginFailures.size >= LOGIN_CLIENTS_MAX) {
-      for (const [k, v] of loginFailures) if (now - v.since >= LOGIN_WINDOW_MS) loginFailures.delete(k);
+      for (const [k, v] of loginFailures) {
+        if (now - v.since >= LOGIN_WINDOW_MS) loginFailures.delete(k);
+      }
       if (loginFailures.size >= LOGIN_CLIENTS_MAX) loginFailures.clear();
     }
     loginFailures.set(client, {
@@ -769,10 +773,12 @@ function markRateBlock(id, until) {
 function rateLimitHit(id, now, windowMs, maxReq, blockMs) {
   const distUntil = distributedRateBlocks.get(id);
   if (distUntil) {
-    if (now < distUntil) return {
-      limited: true,
-      retryAfter: Math.ceil((distUntil - now) / 1e3)
-    };
+    if (now < distUntil) {
+      return {
+        limited: true,
+        retryAfter: Math.ceil((distUntil - now) / 1e3)
+      };
+    }
     distributedRateBlocks.delete(id);
   }
   const entry = rateLimitMap.get(id);
@@ -1282,7 +1288,25 @@ async function withBlobMark(blob, key, task, options = {}) {
     console.warn(`\uC7A0\uAE08\uC744 \uC5BB\uC9C0 \uBABB\uD558\uACE0 \uC9C4\uD589\uD569\uB2C8\uB2E4: ${key}`);
   }
   try {
-    return await runHolding(id, task);
+    let renewal = Promise.resolve();
+    const timer = acquired && options.renewMs ? setInterval(() => {
+      renewal = renewal.then(async () => {
+        const mark = await getJSONOr(blob, key, null);
+        if (mark?.token !== token) throw new LockBusyError(key);
+        await blob.setJSON(key, {
+          token,
+          at: (/* @__PURE__ */ new Date()).toISOString()
+        });
+      }).catch((err) => {
+        console.error("\uC7A0\uAE08 \uAC31\uC2E0 \uC2E4\uD328:", String(err));
+      });
+    }, options.renewMs) : null;
+    try {
+      return await runHolding(id, task);
+    } finally {
+      if (timer !== null) clearInterval(timer);
+      await renewal;
+    }
   } finally {
     if (acquired) {
       try {
@@ -1295,6 +1319,15 @@ async function withBlobMark(blob, key, task, options = {}) {
 }
 function withBlobGuard(blob, key, task, options = {}) {
   return withLocalLock(key, () => withBlobMark(blob, key, task, options));
+}
+function withLedgerGuard(blob, task) {
+  return withBlobGuard(blob, "lock_ledger_restore", task, {
+    strict: true,
+    settleMs: 25,
+    attempts: 40,
+    staleMs: 3e5,
+    renewMs: 3e4
+  });
 }
 async function withBlobLease(blob, key, ttlMs, task) {
   const id = `lease:${key}`;
@@ -4160,8 +4193,9 @@ __export(excel_exports, {
   useExcelDbForTest: () => useExcelDbForTest
 });
 import { sqlite as valSqlite } from "https://esm.town/v/std/sqlite/main.ts";
-function useExcelDbForTest(db) {
+function useExcelDbForTest(db, blob) {
   sqlite = db;
+  testBlob = blob;
   tablesReady = null;
   aliasChannels.clear();
   dailyChecked.clear();
@@ -4356,10 +4390,12 @@ async function settlementRange(channel, today = broadcastDay()) {
   });
   const r = readRows(result)[0] || {};
   const id = Number(r.id) || 0;
-  if (!id) return {
-    ...periodRange("\uC804\uCCB4", today),
-    label: "\uC815\uC0B0 \uC774\uD6C4(\uC815\uC0B0 \uAE30\uB85D \uC5C6\uC74C \xB7 \uC804\uCCB4)"
-  };
+  if (!id) {
+    return {
+      ...periodRange("\uC804\uCCB4", today),
+      label: "\uC815\uC0B0 \uC774\uD6C4(\uC815\uC0B0 \uAE30\uB85D \uC5C6\uC74C \xB7 \uC804\uCCB4)"
+    };
+  }
   const day = String(r.day);
   return {
     from: day,
@@ -4497,7 +4533,7 @@ async function qtyMap(channel, names) {
   ]);
 }
 async function runWrite(stmts) {
-  return await sqlite.batch(stmts, "write");
+  return await withLedgerGuard(await excelBlob(), () => sqlite.batch(stmts, "write"));
 }
 function stamp(now = Date.now()) {
   return {
@@ -5018,6 +5054,7 @@ function timerQuery(req, q) {
   return isNightbotTimer(req) && q.replace(/\s+/g, "") === "\uC624\uB298" ? "" : q;
 }
 async function excelBlob() {
+  if (testBlob) return testBlob;
   return (await import("https://esm.town/v/std/blob")).blob;
 }
 async function toggleExcelBot(channel, on, who) {
@@ -5043,6 +5080,9 @@ async function toggleExcelBot(channel, on, who) {
   return on ? "\u2705 \uC5D1\uC140\uBD07 \uC810\uAC80\uBAA8\uB4DC OFF" : "\u{1F6A7} \uC5D1\uC140\uBD07 \uC810\uAC80\uBAA8\uB4DC ON (!\uC5D1\uC140 \uC628 \uC73C\uB85C \uD574\uC81C)";
 }
 async function excelChatText(channel, which) {
+  return withLedgerGuard(await excelBlob(), () => excelChatTextInner(channel, which));
+}
+async function excelChatTextInner(channel, which) {
   await ensureTable();
   await ensureMigrated(channel);
   await dailyResetExcel(channel).catch((err) => console.error("\uC5D1\uC140 06\uC2DC \uBE44\uC6B0\uAE30 \uC2E4\uD328:", String(err)));
@@ -5178,7 +5218,9 @@ async function undoLog(channel, id) {
   const clearedAfter = await lastClearIds(channel, targets.map((t) => String(t.name)));
   const clearedIdx = /* @__PURE__ */ new Set();
   targets.forEach((t, i) => {
-    if ((clearedAfter.get(String(t.name)) ?? 0) > Number(t.id)) clearedIdx.add(i);
+    if ((clearedAfter.get(String(t.name)) ?? 0) > Number(t.id)) {
+      clearedIdx.add(i);
+    }
   });
   const stmts = [];
   const markIndexes = [];
@@ -5326,10 +5368,12 @@ async function listLogs(channel, f, before, limit) {
 async function renameGuest(channel, rawFrom, rawTo, actor) {
   const from = toNfc(String(rawFrom ?? "").trim());
   const to = toNfc(String(rawTo ?? "").trim());
-  if (!from || !to) return {
-    ok: false,
-    message: "\uBC14\uAFC0 \uC774\uB984\uACFC \uC0C8 \uC774\uB984\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694."
-  };
+  if (!from || !to) {
+    return {
+      ok: false,
+      message: "\uBC14\uAFC0 \uC774\uB984\uACFC \uC0C8 \uC774\uB984\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694."
+    };
+  }
   if (/\s/.test(to) || !isSafeItemName(to)) {
     return {
       ok: false,
@@ -5619,6 +5663,20 @@ async function handleCsv(url, channel) {
   ]);
 }
 async function excel_default(req) {
+  try {
+    return await withLedgerGuard(await excelBlob(), () => handleExcelRequest(req));
+  } catch (err) {
+    if (!(err instanceof LockBusyError)) throw err;
+    return jsonResponse({
+      ok: false,
+      retry: true,
+      error: "\uBCF5\uC6D0\xB7\uC7A5\uBD80 \uBCC0\uACBD \uCC98\uB9AC \uC911\uC785\uB2C8\uB2E4. \uC7A0\uC2DC \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694."
+    }, 503, {
+      "retry-after": "5"
+    });
+  }
+}
+async function handleExcelRequest(req) {
   countRun().catch(() => {
   });
   const url = new URL(req.url);
@@ -5712,7 +5770,9 @@ async function excel_default(req) {
         return textResponse("\uAD00\uB9AC\uC790 \uD654\uBA74\uC5D0\uC11C\uB9CC \uB418\uB3CC\uB9B4 \uC218 \uC788\uC2B5\uB2C8\uB2E4.", 403);
       }
       const id = Number(url.searchParams.get("id"));
-      if (!Number.isInteger(id) || id <= 0) return textResponse("id \uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.", 400);
+      if (!Number.isInteger(id) || id <= 0) {
+        return textResponse("id \uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.", 400);
+      }
       const undone = await undoLog(channel, id);
       if (undone.includes("\uB418\uB3CC\uB9BC")) {
         await excelNotice("\uC5D1\uC140 \uB418\uB3CC\uB9AC\uAE30", {
@@ -5784,7 +5844,7 @@ async function excel_default(req) {
     return textResponse("\uC77C\uC2DC\uC801\uC778 \uC624\uB958\uAC00 \uBC1C\uC0DD\uD588\uC2B5\uB2C8\uB2E4. \uC7A0\uC2DC \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.", 500);
   }
 }
-var sqlite, TABLE, LOG_TABLE, EMOJI_TABLE, SETTINGS_TABLE, DEFAULT_CHANNEL, DECIMAL_PLACES, SCALE, KST_OFFSET_HOURS, NIGHTBOT_MAX, EMOJIS, MAX_AMOUNT, num, PERIOD_NAMES, tablesReady, dailyChecked, migratedChannels, EXCEL_MAINTENANCE_MESSAGE, HELP_TEXT, EXCEL_EDIT_COMMANDS, aliasChannels, excelTestApi;
+var sqlite, testBlob, TABLE, LOG_TABLE, EMOJI_TABLE, SETTINGS_TABLE, DEFAULT_CHANNEL, DECIMAL_PLACES, SCALE, KST_OFFSET_HOURS, NIGHTBOT_MAX, EMOJIS, MAX_AMOUNT, num, PERIOD_NAMES, tablesReady, dailyChecked, migratedChannels, EXCEL_MAINTENANCE_MESSAGE, HELP_TEXT, EXCEL_EDIT_COMMANDS, aliasChannels, excelTestApi;
 var init_excel = __esm({
   "excel.ts"() {
     init_excel_ui();
@@ -5793,6 +5853,7 @@ var init_excel = __esm({
     init_shared();
     init_core();
     sqlite = valSqlite;
+    testBlob = null;
     TABLE = "excel_items";
     LOG_TABLE = "excel_logs";
     EMOJI_TABLE = "excel_emojis";
@@ -12543,7 +12604,7 @@ var STACK_GUARD_OPTS = {
   strict: true
 };
 function withStackGuard(blob, channel, task) {
-  return withChannelLock(channel, () => withBlobMark(blob, STACK_GUARD_KEY_PREFIX + channel, task, STACK_GUARD_OPTS));
+  return withLedgerGuard(blob, () => withChannelLock(channel, () => withBlobMark(blob, STACK_GUARD_KEY_PREFIX + channel, task, STACK_GUARD_OPTS)));
 }
 function applyStackAction(blob, channel, action, rawItem, rawAmount, historyMeta = {}) {
   return withStackGuard(blob, channel, () => applyStackActionInner(blob, channel, action, rawItem, rawAmount, historyMeta));
@@ -13874,7 +13935,7 @@ async function handleDonationApi(req, url, blob) {
   const roulette = rouletteRaw.map((v) => toNfc(String(v ?? "")).replace(/\s+/g, " ").trim().slice(0, 50)).filter(Boolean).slice(0, 20);
   let outcome;
   try {
-    outcome = await withChannelLock(channel, () => withBlobMark(
+    outcome = await withLedgerGuard(blob, () => withChannelLock(channel, () => withBlobMark(
       blob,
       `donation_guard_${channel}`,
       () => processDonation(blob, channel, amount, donationId, donor, donorMessage, roulette),
@@ -13890,7 +13951,7 @@ async function handleDonationApi(req, url, blob) {
         settleMs: 200,
         strict: true
       }
-    ));
+    )));
   } catch (err) {
     if (!(err instanceof LockBusyError)) throw err;
     return jsonResponse({
@@ -14753,10 +14814,12 @@ var ALREADY = {
 async function resolveTelegramButton(blob, action, verb, who) {
   if (action.kind !== "choice" && action.kind !== "held") return null;
   const channel = getValidatedChannel(action.channel);
-  if (!channel) return {
-    toast: "\uCC44\uB110\uC744 \uD655\uC778\uD560 \uC218 \uC5C6\uC5B4\uC694.",
-    line: "\u2014 \uCC44\uB110\uC744 \uD655\uC778\uD560 \uC218 \uC5C6\uC74C"
-  };
+  if (!channel) {
+    return {
+      toast: "\uCC44\uB110\uC744 \uD655\uC778\uD560 \uC218 \uC5C6\uC5B4\uC694.",
+      line: "\u2014 \uCC44\uB110\uC744 \uD655\uC778\uD560 \uC218 \uC5C6\uC74C"
+    };
+  }
   if (action.kind === "choice") {
     if (verb === "hold") {
       const exists = (await listPendingDonations(blob, channel)).some((p) => p.id === action.id);
@@ -15233,6 +15296,9 @@ async function listBackupKeys(blob) {
   ].filter(isBackupKey);
 }
 async function buildBackup(blob) {
+  return withLedgerGuard(blob, () => buildBackupInner(blob));
+}
+async function buildBackupInner(blob) {
   const data = {};
   for (const key of await listBackupKeys(blob)) {
     const value = await blob.getJSON(key);
@@ -15285,10 +15351,12 @@ var KEEP_CURRENT_KEYS = /* @__PURE__ */ new Set([
 ]);
 async function restoreKeepCurrent(blob, key, value) {
   if (key === MONITOR_TOKENS_KEY2) {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return {
-      written: false,
-      kept: 0
-    };
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      return {
+        written: false,
+        kept: 0
+      };
+    }
     const raw = await blob.getJSON(key);
     const current2 = /* @__PURE__ */ Object.create(null);
     if (raw && typeof raw === "object" && !Array.isArray(raw)) {
@@ -15315,10 +15383,12 @@ async function restoreKeepCurrent(blob, key, value) {
     };
   }
   if (key === CHANNEL_KEYS_KEY) {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return {
-      written: false,
-      kept: 0
-    };
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      return {
+        written: false,
+        kept: 0
+      };
+    }
     const current2 = await readChannelKeys(blob);
     const next = /* @__PURE__ */ Object.create(null);
     for (const [ch, k] of Object.entries(value)) {
@@ -15378,7 +15448,10 @@ async function readExcelSnapshot(sqlite2) {
   }
   return snapshot;
 }
-async function restoreBackup(blob, backup) {
+function restoreBackup(blob, backup, sqliteOverride) {
+  return withLedgerGuard(blob, () => restoreBackupInner(blob, backup, sqliteOverride));
+}
+async function restoreBackupInner(blob, backup, sqliteOverride) {
   if (!validateBackupRecord(backup) || backup.type !== "aguking-stack-backup" || backup.version !== BACKUP_VERSION) {
     throw new Error("\uC774 \uC11C\uBC84\uC5D0\uC11C \uB9CC\uB4E0 \uBC31\uC5C5 \uD30C\uC77C\uC774 \uC544\uB2D9\uB2C8\uB2E4.");
   }
@@ -15401,7 +15474,7 @@ async function restoreBackup(blob, backup) {
     }
     cleanData[key] = value;
   }
-  const sqlite2 = await getSqlite();
+  const sqlite2 = sqliteOverride ?? await getSqlite();
   await assertExcelTablesExist(sqlite2, EXCEL_TABLES);
   const currentExcel = await readExcelSnapshot(sqlite2);
   const excel = {};
@@ -15429,7 +15502,9 @@ async function restoreBackup(blob, backup) {
     ...Object.keys(cleanData)
   ]);
   const blobSnapshot = /* @__PURE__ */ new Map();
-  for (const key of keysToSnapshot) blobSnapshot.set(key, await blob.getJSON(key));
+  for (const key of keysToSnapshot) {
+    blobSnapshot.set(key, await blob.getJSON(key));
+  }
   let keys = 0, ignored = 0, keptCurrent = 0, removed = 0;
   const counts = {};
   await runRestoreTransaction(async () => {
@@ -15534,7 +15609,9 @@ async function handleOps(req, url, blob) {
       });
     }
     if (path === "/admin/restore") {
-      if (req.method !== "POST" || !sameOrigin(req, url)) return forbiddenResponse();
+      if (req.method !== "POST" || !sameOrigin(req, url)) {
+        return forbiddenResponse();
+      }
       const size = Number(req.headers.get("content-length") || 0);
       if (size > MAX_RESTORE_BYTES) {
         return jsonResponse({
@@ -15635,10 +15712,12 @@ async function handleOps(req, url, blob) {
       }, r.ok ? 200 : 400);
     }
     const channel = getValidatedChannel(url.searchParams.get("ch"));
-    if (!channel) return jsonResponse({
-      ok: false,
-      error: "\uCC44\uB110\uBA85\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4."
-    }, 400);
+    if (!channel) {
+      return jsonResponse({
+        ok: false,
+        error: "\uCC44\uB110\uBA85\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4."
+      }, 400);
+    }
     const [pending2, held] = await Promise.all([
       listPendingDonations(blob, channel),
       listHeldDonations(blob, channel)
@@ -15996,82 +16075,90 @@ async function readDrawState(blob) {
   };
 }
 async function startDraw(blob, title) {
-  const state = {
-    active: true,
-    title: title?.trim() || void 0,
-    entries: {},
-    history: []
-  };
-  await blob.setJSON(DRAW_STATE_KEY, state);
-  return state;
+  return withLedgerGuard(blob, async () => {
+    const state = {
+      active: true,
+      title: title?.trim() || void 0,
+      entries: {},
+      history: []
+    };
+    await blob.setJSON(DRAW_STATE_KEY, state);
+    return state;
+  });
 }
 async function addDrawEntry(blob, author, authorId, text) {
-  const state = await readDrawState(blob);
-  if (!state.active) {
-    return {
-      success: false,
-      isNew: false,
-      total: 0
+  return withLedgerGuard(blob, async () => {
+    const state = await readDrawState(blob);
+    if (!state.active) {
+      return {
+        success: false,
+        isNew: false,
+        total: 0
+      };
+    }
+    const safeAuthor = (author || "").trim() || "\uC2DC\uCCAD\uC790";
+    const rawId = (authorId || safeAuthor).trim();
+    const safeId = rawId.toLowerCase() || "guest";
+    const existingKey = Object.keys(state.entries).find((k) => matchUserIdentity(state.entries[k], {
+      author: safeAuthor,
+      authorId: safeId
+    }));
+    const key = existingKey || safeId;
+    const isNew = !existingKey;
+    const existingEntry = existingKey ? state.entries[existingKey] : null;
+    const bestAuthor = safeAuthor.startsWith("@") || !existingEntry ? safeAuthor : existingEntry.author;
+    const bestId = safeId.startsWith("uc") || !existingEntry ? safeId : existingEntry.authorId;
+    state.entries[key] = {
+      author: bestAuthor,
+      authorId: bestId,
+      text: (text || "").trim(),
+      at: existingEntry?.at || (/* @__PURE__ */ new Date()).toISOString()
     };
-  }
-  const safeAuthor = (author || "").trim() || "\uC2DC\uCCAD\uC790";
-  const rawId = (authorId || safeAuthor).trim();
-  const safeId = rawId.toLowerCase() || "guest";
-  const existingKey = Object.keys(state.entries).find((k) => matchUserIdentity(state.entries[k], {
-    author: safeAuthor,
-    authorId: safeId
-  }));
-  const key = existingKey || safeId;
-  const isNew = !existingKey;
-  const existingEntry = existingKey ? state.entries[existingKey] : null;
-  const bestAuthor = safeAuthor.startsWith("@") || !existingEntry ? safeAuthor : existingEntry.author;
-  const bestId = safeId.startsWith("uc") || !existingEntry ? safeId : existingEntry.authorId;
-  state.entries[key] = {
-    author: bestAuthor,
-    authorId: bestId,
-    text: (text || "").trim(),
-    at: existingEntry?.at || (/* @__PURE__ */ new Date()).toISOString()
-  };
-  await blob.setJSON(DRAW_STATE_KEY, state);
-  return {
-    success: true,
-    isNew,
-    total: Object.keys(state.entries).length,
-    title: state.title
-  };
+    await blob.setJSON(DRAW_STATE_KEY, state);
+    return {
+      success: true,
+      isNew,
+      total: Object.keys(state.entries).length,
+      title: state.title
+    };
+  });
 }
 async function pickDrawWinner(blob) {
-  const state = await readDrawState(blob);
-  const items = Object.values(state.entries);
-  if (!items.length) {
-    return {
-      winner: null,
-      total: 0
+  return withLedgerGuard(blob, async () => {
+    const state = await readDrawState(blob);
+    const items = Object.values(state.entries);
+    if (!items.length) {
+      return {
+        winner: null,
+        total: 0
+      };
+    }
+    const idx = Math.floor(Math.random() * items.length);
+    const picked = items[idx];
+    const winner = {
+      entry: picked,
+      drawnAt: (/* @__PURE__ */ new Date()).toISOString(),
+      animationKey: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
     };
-  }
-  const idx = Math.floor(Math.random() * items.length);
-  const picked = items[idx];
-  const winner = {
-    entry: picked,
-    drawnAt: (/* @__PURE__ */ new Date()).toISOString(),
-    animationKey: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
-  };
-  state.winner = winner;
-  state.history = [
-    winner,
-    ...state.history || []
-  ].slice(0, 20);
-  await blob.setJSON(DRAW_STATE_KEY, state);
-  return {
-    winner,
-    total: items.length
-  };
+    state.winner = winner;
+    state.history = [
+      winner,
+      ...state.history || []
+    ].slice(0, 20);
+    await blob.setJSON(DRAW_STATE_KEY, state);
+    return {
+      winner,
+      total: items.length
+    };
+  });
 }
 async function resetDraw(blob) {
-  await blob.setJSON(DRAW_STATE_KEY, {
-    active: false,
-    entries: {},
-    history: []
+  return withLedgerGuard(blob, async () => {
+    await blob.setJSON(DRAW_STATE_KEY, {
+      active: false,
+      entries: {},
+      history: []
+    });
   });
 }
 function renderDrawOverlay() {
@@ -21364,9 +21451,8 @@ function buildFactSummary(elapsedLabel, highlights, topChatters, stackText) {
   }
   return parts.join(" \xB7 ");
 }
-async function generateStreamSummary(blob, url) {
+async function generateStreamSummary(blob, force = false) {
   const now = Date.now();
-  const force = url.searchParams.get("force") === "1";
   const cooldown = await getJSONOr(blob, SUMMARY_COOLDOWN_KEY, {});
   if (!force && cooldown.lastAt && now - cooldown.lastAt < COOLDOWN_MS && cooldown.cachedText) {
     const remainSec = Math.ceil((COOLDOWN_MS - (now - cooldown.lastAt)) / 1e3);
@@ -21932,7 +22018,7 @@ function telegramCommands(blob, url) {
       }
       case "summary":
       case "\uC694\uC57D": {
-        const text = await generateStreamSummary(blob, url);
+        const text = await generateStreamSummary(blob);
         return {
           level: "log",
           title: "\u{1F4A1} \uBC29\uC1A1 \uC694\uC57D \uBE0C\uB9AC\uD551",
@@ -23339,14 +23425,14 @@ async function handleNightbotRequest(req, url, blob) {
     if ((await getMaintenanceState(blob)).full) {
       return textResponse(MAINTENANCE_MESSAGE);
     }
-    return textResponse(await handleCall(blob, channel, nightbotUserName(req), requestedQuery.replace(/^호출\s*/, "")));
+    return textResponse(await handleCall(blob, channel, nightbotUserName(req) ?? "", requestedQuery.replace(/^호출\s*/, "")));
   }
   if (/^신고(\s|$)/.test(requestedQuery)) {
     if (isNightbotTimer(req)) return textResponse("");
     if ((await getMaintenanceState(blob)).full) {
       return textResponse(MAINTENANCE_MESSAGE);
     }
-    return textResponse(await handleReport(blob, channel, nightbotUserName(req), requestedQuery.replace(/^신고\s*/, "")));
+    return textResponse(await handleReport(blob, channel, nightbotUserName(req) ?? "", requestedQuery.replace(/^신고\s*/, "")));
   }
   if (/^(출석명단|출석\s+명단)(\s|$)/.test(requestedQuery)) {
     if (isNightbotTimer(req)) return textResponse("");
@@ -23411,7 +23497,7 @@ async function handleNightbotRequest(req, url, blob) {
   if (/^요약(\s|$)/.test(requestedQuery)) {
     if (isNightbotTimer(req)) return textResponse("");
     try {
-      const result = await generateStreamSummary(blob, url);
+      const result = await generateStreamSummary(blob);
       return textResponse(result);
     } catch (err) {
       console.error("!\uC694\uC57D \uC624\uB958:", String(err));
@@ -23497,6 +23583,9 @@ async function main_default(req) {
   const { blob } = await import("https://esm.town/v/std/blob");
   countRun().catch(() => {
   });
+  return handleRequest(req, blob);
+}
+async function handleRequest(req, blob) {
   const url = new URL(req.url);
   const authCheck = verifyDeploymentAuthorization(url, req);
   if (!authCheck.authorized) {
@@ -23593,7 +23682,9 @@ async function route(req, url, blob) {
   }
   if (url.pathname === "/goal") {
     const channel = getValidatedChannel(url.searchParams.get("ch"));
-    if (!channel) return htmlResponse("<!doctype html><title>\uD6C4\uC6D0 \uBAA9\uD45C</title>", 200);
+    if (!channel) {
+      return htmlResponse("<!doctype html><title>\uD6C4\uC6D0 \uBAA9\uD45C</title>", 200);
+    }
     return htmlResponse(renderGoalOverlay(channel));
   }
   if (url.pathname === "/api/goal") {
@@ -23606,10 +23697,12 @@ async function route(req, url, blob) {
       });
     }
     const channel = getValidatedChannel(url.searchParams.get("ch"));
-    if (!channel) return jsonResponse({
-      ok: false,
-      error: "\uC720\uD6A8\uD558\uC9C0 \uC54A\uC740 \uCC44\uB110\uBA85\uC785\uB2C8\uB2E4."
-    }, 400);
+    if (!channel) {
+      return jsonResponse({
+        ok: false,
+        error: "\uC720\uD6A8\uD558\uC9C0 \uC54A\uC740 \uCC44\uB110\uBA85\uC785\uB2C8\uB2E4."
+      }, 400);
+    }
     return jsonResponse({
       ok: true,
       channel,
@@ -23634,10 +23727,12 @@ async function route(req, url, blob) {
     if (!sameOrigin(req, url)) return forbiddenResponse();
     const body = await readJsonBody(req);
     const channel = getValidatedChannel(body?.channel);
-    if (!channel) return jsonResponse({
-      ok: false,
-      error: "\uC720\uD6A8\uD558\uC9C0 \uC54A\uC740 \uCC44\uB110\uBA85\uC785\uB2C8\uB2E4."
-    }, 400);
+    if (!channel) {
+      return jsonResponse({
+        ok: false,
+        error: "\uC720\uD6A8\uD558\uC9C0 \uC54A\uC740 \uCC44\uB110\uBA85\uC785\uB2C8\uB2E4."
+      }, 400);
+    }
     const target = sanitizeTarget(body?.target);
     await writeGoalTarget(blob, channel, target);
     return jsonResponse({
@@ -23657,6 +23752,7 @@ async function route(req, url, blob) {
   }
   if (url.pathname === "/api/chat-activity") {
     const chatAct = await readChatActivityState(blob).catch(() => ({
+      videoId: void 0,
       authors: {}
     }));
     const topChatters = getTopChatters(chatAct, 20);
@@ -23676,11 +23772,11 @@ async function route(req, url, blob) {
       const adminUser = await getAuthenticatedAdminUser(req);
       const cronKey = checkAnnouncementCronKey(req);
       const stackKey = checkStackApiKey(req);
-      if (!adminUser && !cronKey && !stackKey && !canEditFromNightbot(req)) {
+      if (!adminUser && !cronKey && !stackKey) {
         return forbiddenResponse();
       }
     }
-    const text = await generateStreamSummary(blob, url);
+    const text = await generateStreamSummary(blob, force);
     return jsonResponse({
       ok: true,
       summary: text,
@@ -23718,6 +23814,10 @@ async function route(req, url, blob) {
       }
       const top10 = list.slice(0, 10).map((e) => `${e.seq}\uB4F1.${e.author}`).join(" ");
       return textResponse(`\u{1F4CB} \uC624\uB298 \uCD9C\uC11D \uBA85\uB2E8 (\uCD1D ${st.total}\uBA85): ${top10}${st.total > 10 ? ` \uC678 ${st.total - 10}\uBA85` : ""}`);
+    }
+    const channel = getValidatedChannel(url.searchParams.get("ch")) || PRIMARY_CHANNEL;
+    if (!checkNightbotApiKey(req) && !await checkChannelKey(req, channel, blob)) {
+      return forbiddenResponse();
     }
     const res = await recordAttendance(blob, rawUser, rawUser);
     if (res.isFirst) {
@@ -24162,10 +24262,12 @@ async function route(req, url, blob) {
     }
     if (action === "block") {
       const caller = String(body.caller || "").trim();
-      if (!caller) return jsonResponse({
-        ok: false,
-        error: "\uCC28\uB2E8\uD560 \uB2C9\uB124\uC784\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694."
-      }, 400);
+      if (!caller) {
+        return jsonResponse({
+          ok: false,
+          error: "\uCC28\uB2E8\uD560 \uB2C9\uB124\uC784\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694."
+        }, 400);
+      }
       const res = await blockReporter(blob, ch, caller);
       return jsonResponse({
         ok: true,
@@ -24175,10 +24277,12 @@ async function route(req, url, blob) {
     }
     if (action === "unblock") {
       const caller = String(body.caller || "").trim();
-      if (!caller) return jsonResponse({
-        ok: false,
-        error: "\uD574\uC81C\uD560 \uB2C9\uB124\uC784\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694."
-      }, 400);
+      if (!caller) {
+        return jsonResponse({
+          ok: false,
+          error: "\uD574\uC81C\uD560 \uB2C9\uB124\uC784\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694."
+        }, 400);
+      }
       const res = await unblockReporter(blob, ch, caller);
       return jsonResponse({
         ok: true,
@@ -24188,10 +24292,12 @@ async function route(req, url, blob) {
     }
     if (action === "protect") {
       const target = String(body.target || "").trim();
-      if (!target) return jsonResponse({
-        ok: false,
-        error: "\uBCF4\uD638\uD560 \uB2C9\uB124\uC784\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694."
-      }, 400);
+      if (!target) {
+        return jsonResponse({
+          ok: false,
+          error: "\uBCF4\uD638\uD560 \uB2C9\uB124\uC784\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694."
+        }, 400);
+      }
       const res = await protectTarget(blob, ch, target);
       return jsonResponse({
         ok: true,
@@ -24201,10 +24307,12 @@ async function route(req, url, blob) {
     }
     if (action === "unprotect") {
       const target = String(body.target || "").trim();
-      if (!target) return jsonResponse({
-        ok: false,
-        error: "\uD574\uC81C\uD560 \uB2C9\uB124\uC784\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694."
-      }, 400);
+      if (!target) {
+        return jsonResponse({
+          ok: false,
+          error: "\uD574\uC81C\uD560 \uB2C9\uB124\uC784\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694."
+        }, 400);
+      }
       const res = await unprotectTarget(blob, ch, target);
       return jsonResponse({
         ok: true,
@@ -24222,10 +24330,12 @@ async function route(req, url, blob) {
     }
     if (action === "resetTarget") {
       const target = String(body.target || "").trim();
-      if (!target) return jsonResponse({
-        ok: false,
-        error: "\uCD08\uAE30\uD654\uD560 \uB300\uC0C1\uC744 \uC9C0\uC815\uD574\uC8FC\uC138\uC694."
-      }, 400);
+      if (!target) {
+        return jsonResponse({
+          ok: false,
+          error: "\uCD08\uAE30\uD654\uD560 \uB300\uC0C1\uC744 \uC9C0\uC815\uD574\uC8FC\uC138\uC694."
+        }, 400);
+      }
       await clearReports(blob, target);
       await clearReportLogs(blob, ch, target);
       return jsonResponse({
@@ -24235,10 +24345,12 @@ async function route(req, url, blob) {
     }
     if (action === "deleteLog") {
       const logId = String(body.logId || "").trim();
-      if (!logId) return jsonResponse({
-        ok: false,
-        error: "\uC0AD\uC81C\uD560 \uB85C\uADF8 ID\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4."
-      }, 400);
+      if (!logId) {
+        return jsonResponse({
+          ok: false,
+          error: "\uC0AD\uC81C\uD560 \uB85C\uADF8 ID\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4."
+        }, 400);
+      }
       await deleteReportLog(blob, ch, logId);
       return jsonResponse({
         ok: true,
@@ -24264,5 +24376,6 @@ async function route(req, url, blob) {
   return handleNightbotRequest(req, url, blob);
 }
 export {
-  main_default as default
+  main_default as default,
+  handleRequest
 };
