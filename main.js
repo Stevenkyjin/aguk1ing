@@ -15955,7 +15955,6 @@ function formatSumamComment(state, limit = 10) {
     return `${medal} ${formatMention(c.author).replace(/^@/, "")}: ${c.count}\uD68C (${pct}%)`;
   });
   return [
-    "",
     "\u{1F3C6} \uC624\uB298\uC758 \uC218\uB9D8 TOP 10",
     "",
     ...lines,
@@ -21025,6 +21024,14 @@ async function notifyStreamSettlement(blob, s, endIso) {
     console.error("\uBC29\uC1A1 \uACB0\uC0B0 \uC804\uC1A1 \uC2E4\uD328:", String(err));
   }
 }
+function prepareVodComments(highlights, chatAct) {
+  const hl = highlights && highlights.length ? formatHighlightComment(highlights).trim() : null;
+  const sm = chatAct ? formatSumamComment(chatAct, 10).trim() : null;
+  return {
+    highlightComment: hl || null,
+    sumamComment: sm || null
+  };
+}
 async function maybePostVodHighlightComment(blob, url) {
   const state = await getJSONOr(blob, STREAM_REMINDER_STATE_KEY, null);
   if (!state || state.live !== false) return;
@@ -21037,28 +21044,47 @@ async function maybePostVodHighlightComment(blob, url) {
   const chatAct = await readChatActivityState(blob).catch(() => ({
     authors: {}
   }));
-  const sumamSection = formatSumamComment(chatAct, 10);
+  const { highlightComment, sumamComment } = prepareVodComments(highlights, chatAct);
   chat.commentedVideoId = videoId;
   await blob.setJSON(YT_CHAT_STATE_KEY, chat);
-  if (!highlights.length && !sumamSection) return;
-  const parts = [];
-  if (highlights.length) parts.push(formatHighlightComment(highlights));
-  if (sumamSection) parts.push(sumamSection);
-  const text = parts.join("\n");
-  try {
-    const r = await postVodComment(blob, url, videoId, text);
-    await notifyAlert(blob, "info", "\u{1F4FA} VOD \uD558\uC774\uB77C\uC774\uD2B8\xB7\uC218\uB9D8 \uB313\uAE00 \uC791\uC131", {
+  if (!highlightComment && !sumamComment) return;
+  const posted = [];
+  const errors = [];
+  if (highlightComment) {
+    try {
+      await postVodComment(blob, url, videoId, highlightComment);
+      posted.push(`\uBC29\uC1A1 \uD558\uC774\uB77C\uC774\uD2B8 ${highlights.length}\uAC1C`);
+    } catch (err) {
+      console.error("VOD \uD558\uC774\uB77C\uC774\uD2B8 \uB313\uAE00 \uC2E4\uD328:", String(err));
+      errors.push(`\uD558\uC774\uB77C\uC774\uD2B8 \uB313\uAE00: ${String(err).slice(0, 150)}`);
+    }
+  }
+  if (sumamComment) {
+    if (highlightComment) {
+      await new Promise((resolve) => setTimeout(resolve, 1e3));
+    }
+    try {
+      await postVodComment(blob, url, videoId, sumamComment);
+      posted.push("\uC218\uB9D8 TOP 10");
+    } catch (err) {
+      console.error("VOD \uC218\uB9D8 \uB313\uAE00 \uC2E4\uD328:", String(err));
+      errors.push(`\uC218\uB9D8 TOP 10 \uB313\uAE00: ${String(err).slice(0, 150)}`);
+    }
+  }
+  if (posted.length > 0) {
+    await notifyAlert(blob, "info", "\u{1F4FA} VOD \uB313\uAE00 \uC791\uC131 \uC644\uB8CC (\uAC1C\uBCC4 \uBD84\uB9AC)", {
       lines: [
-        highlights.length ? `\uBC29\uC1A1 \uD558\uC774\uB77C\uC774\uD2B8 ${highlights.length}\uAC1C\uB97C \uB2E4\uC2DC\uBCF4\uAE30 \uB313\uAE00\uB85C \uC62C\uB838\uC5B4\uC694.` : "\uD558\uC774\uB77C\uC774\uD2B8 \uC5C6\uC774 \uC218\uB9D8 TOP 10\uB9CC \uB2E4\uC2DC\uBCF4\uAE30 \uB313\uAE00\uB85C \uC62C\uB838\uC5B4\uC694.",
+        `${posted.join(" \uBC0F ")} \uB313\uAE00\uC744 \uAC01\uAC01 \uBCC4\uB3C4 \uB313\uAE00\uB85C \uB2E4\uC2DC\uBCF4\uAE30\uC5D0 \uC62C\uB838\uC5B4\uC694.`,
         `https://youtu.be/${videoId}`,
-        r.commentId ? "\uB313\uAE00 \uC18D \uC2DC\uAC01\uC744 \uB204\uB974\uBA74 \uADF8 \uC7A5\uBA74\uC73C\uB85C \uC774\uB3D9\uD569\uB2C8\uB2E4." : ""
+        highlightComment ? "\uB313\uAE00 \uC18D \uC2DC\uAC01\uC744 \uB204\uB974\uBA74 \uADF8 \uC7A5\uBA74\uC73C\uB85C \uC774\uB3D9\uD569\uB2C8\uB2E4." : ""
       ].filter(Boolean)
     });
-  } catch (err) {
-    await notifyAlert(blob, "warning", "VOD \uD558\uC774\uB77C\uC774\uD2B8 \uB313\uAE00 \uC2E4\uD328", {
+  }
+  if (errors.length > 0) {
+    await notifyAlert(blob, "warning", "VOD \uB313\uAE00 \uC791\uC131 \uC2E4\uD328", {
       lines: [
         `\uBC29\uC1A1: https://youtu.be/${videoId}`,
-        `\uC0AC\uC720: ${String(err).slice(0, 160)}`,
+        ...errors.map((e) => `\uC0AC\uC720: ${e}`),
         "\uC601\uC0C1\uC5D0 \uB313\uAE00\uC774 \uD5C8\uC6A9\uB3FC \uC788\uB294\uC9C0, \uC2A4\uD328\uB108 \uACC4\uC815 \uD1A0\uD070\uC774 \uC720\uD6A8\uD55C\uC9C0 \uD655\uC778\uD574\uC8FC\uC138\uC694."
       ]
     });
@@ -23756,7 +23782,7 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.11",
+        version: "2.4.12",
         latencyMs: Date.now() - start,
         timestamp: kstIso
       });
