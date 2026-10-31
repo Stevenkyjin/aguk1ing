@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.4.12] - 2026-10-31
+
+### Enhanced
+- **VOD 하이라이트 타임라인과 수맘 TOP 10을 각각 독립 댓글로 분리 작성 (`announce.ts`, `engagement.ts`, `stream_test.ts`)**:
+  - `prepareVodComments`: 방송 종료 시 등록하는 하이라이트 타임라인 댓글과 수맘 TOP 10 댓글을 개별 분리 생성하는 모듈 추가.
+  - VOD 댓글 개별 게시: 하이라이트 타임라인 댓글 등록 후 1초 대기를 거쳐 수맘 TOP 10을 별도의 독립된 유튜브 최상위 댓글(`commentThreads.insert`)로 분리 등록.
+  - `formatSumamComment`: 독립 댓글 게시에 맞춰 선행 빈 줄을 제거하고 깨끗한 단독 헤더(`🏆 오늘의 수맘 TOP 10`)로 시작하도록 정제.
+  - 알림 및 오류 처리: 하이라이트와 수맘 각각의 등록 성공/실패 여부를 텔레그램 알림으로 상세 안내.
+  - 단위 테스트 추가: `prepareVodComments` 독립 분리 생성 검증 (총 171개 전원 통과).
+
 ## [2.4.11] - 2026-10-31
 
 ### Fixed

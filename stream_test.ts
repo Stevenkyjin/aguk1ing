@@ -1,7 +1,12 @@
-// 2026.10.31 Ver. 2.4.11
+// 2026.10.31 Ver. 2.4.12
 // 2026.10.19 stream_test.ts — 방송 시작/종료 감지 최적화 단위 테스트
 import { assertEquals, assertNotEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { buildStreamSettlement, markStreamOff, STREAM_CHECK_INTERVAL_MS } from "./announce.ts";
+import {
+  buildStreamSettlement,
+  markStreamOff,
+  prepareVodComments,
+  STREAM_CHECK_INTERVAL_MS,
+} from "./announce.ts";
 
 Deno.test("STREAM_CHECK_INTERVAL_MS: 1분 크론마다 매번 실행될 수 있도록 50초 이하로 설정", () => {
   assertEquals(STREAM_CHECK_INTERVAL_MS, 50_000);
@@ -98,4 +103,45 @@ Deno.test("buildStreamSettlement: 후원이 없어도 안전하게 결산한다"
   const text = card.body.lines.join("\n");
   if (!text.includes("후원 0건")) throw new Error("0건 표기 안 됨");
   if (!text.includes("적립한 것 없음")) throw new Error("빈 적립 안내 없음");
+});
+
+Deno.test("prepareVodComments: 하이라이트 타임라인과 수맘 TOP 10을 각각 독립 댓글로 분리", () => {
+  const highlights = [
+    { atMs: 120_000, msgs: 35, laughPct: 70, kind: "super" as const, score: 90 },
+  ];
+  const chatAct = {
+    authors: {
+      u1: { author: "시청자A", count: 10 },
+      u2: { author: "시청자B", count: 5 },
+    },
+  };
+
+  // 1. 둘 다 있을 때: 각각 분리된 2개의 독립 댓글 생성
+  const both = prepareVodComments(highlights, chatAct);
+  assertNotEquals(both.highlightComment, null);
+  assertNotEquals(both.sumamComment, null);
+
+  // 하이라이트 댓글에는 수맘 내용이 포함되지 않음
+  assertEquals(both.highlightComment?.includes("오늘 방송 하이라이트 타임라인"), true);
+  assertEquals(both.highlightComment?.includes("수맘 TOP 10"), false);
+
+  // 수맘 댓글에는 하이라이트 내용이 포함되지 않음
+  assertEquals(both.sumamComment?.includes("오늘의 수맘 TOP 10"), true);
+  assertEquals(both.sumamComment?.includes("시청자A: 10회"), true);
+  assertEquals(both.sumamComment?.includes("하이라이트 타임라인"), false);
+
+  // 2. 하이라이트만 있을 때: 수맘 댓글은 null
+  const onlyHl = prepareVodComments(highlights, null);
+  assertNotEquals(onlyHl.highlightComment, null);
+  assertEquals(onlyHl.sumamComment, null);
+
+  // 3. 수맘만 있을 때: 하이라이트 댓글은 null
+  const onlySm = prepareVodComments([], chatAct);
+  assertEquals(onlySm.highlightComment, null);
+  assertNotEquals(onlySm.sumamComment, null);
+
+  // 4. 둘 다 없을 때: 둘 다 null
+  const neither = prepareVodComments([], { authors: {} });
+  assertEquals(neither.highlightComment, null);
+  assertEquals(neither.sumamComment, null);
 });

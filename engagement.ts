@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.11
+// 2026.10.31 Ver. 2.4.12
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -466,7 +466,6 @@ export function formatSumamComment(
     return `${medal} ${formatMention(c.author).replace(/^@/, "")}: ${c.count}회 (${pct}%)`;
   });
   return [
-    "",
     "🏆 오늘의 수맘 TOP 10",
     "",
     ...lines,
