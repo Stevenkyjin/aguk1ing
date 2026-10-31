@@ -16418,7 +16418,7 @@ function spamThreshold() {
 }
 function spamTimeoutSeconds() {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_TIMEOUT_SEC") : "") || "");
-  return Number.isFinite(v) && v >= 10 ? Math.min(Math.floor(v), 86400) : 300;
+  return Number.isFinite(v) && v >= 10 ? Math.min(Math.floor(v), 86400) : 3600;
 }
 function stringSimilarity(a, b) {
   const s1 = toNfc(a).trim().toLowerCase().replace(/\s+/g, " ");
@@ -19838,6 +19838,17 @@ async function handleAnnouncementRunDue(req, url, blob) {
         console.error("\uB77C\uC774\uBE0C \uCC44\uD305 \uD3F4\uB9C1 \uC624\uB958:", String(err));
       }
       try {
+        const appliedKey = "retroactive_spam_60m_applied";
+        if (!await blob.getJSON(appliedKey)) {
+          await blob.setJSON(appliedKey, {
+            at: (/* @__PURE__ */ new Date()).toISOString()
+          });
+          await applyRetroactiveSpamTimeouts(blob, url, 3600);
+        }
+      } catch (err) {
+        console.error("\uC18C\uAE09 \uCC44\uAE08 \uC790\uB3D9 \uC810\uAC80 \uC624\uB958:", String(err));
+      }
+      try {
         if (chatEnabled() && vodCommentEnabled()) {
           await maybePostVodHighlightComment(blob, url);
         }
@@ -20162,6 +20173,34 @@ async function maybePostVodHighlightComment(blob, url) {
       ]
     });
   }
+}
+async function applyRetroactiveSpamTimeouts(blob, url, newDurationSeconds = 3600) {
+  const savedBans = await listSavedBans(blob).catch(() => []);
+  const now = Date.now();
+  const updated = [];
+  const targets = savedBans.filter((b) => b.kind === "timeout" && b.seconds < newDurationSeconds && now - b.at < 6 * 3600 * 1e3);
+  for (const t of targets) {
+    try {
+      const b = await banUser(blob, url, t.channelId, "timeout", newDurationSeconds, `\uB3C4\uBC30 \uCC44\uAE08 ${Math.round(newDurationSeconds / 60)}\uBD84 \uC0C1\uD5A5 \uC18C\uAE09 \uC801\uC6A9`, t.displayName);
+      const displayName = b.displayName || t.displayName || t.channelId;
+      updated.push({
+        channelId: b.channelId,
+        displayName,
+        banId: b.banId
+      });
+      await notifyAlert(blob, "warning", "\u26D4 \uB3C4\uBC30 \uCC44\uAE08 60\uBD84 \uC0C1\uD5A5 \uC18C\uAE09 \uC801\uC6A9", {
+        lines: [
+          `\uB300\uC0C1: **${formatMention(displayName)}** (${b.channelId})`,
+          `\uB3C4\uBC30 \uC790\uB3D9 \uCC44\uAE08 \uAE30\uC900 \uBCC0\uACBD(5\uBD84 \u2794 **${Math.round(newDurationSeconds / 60)}\uBD84**)\uC5D0 \uB530\uB77C \uAE30\uC874 \uB300\uC0C1\uC790\uC5D0\uAC8C **60\uBD84 \uCC44\uD305 \uAE08\uC9C0**\uAC00 \uC18C\uAE09 \uC801\uC6A9\uB418\uC5C8\uC2B5\uB2C8\uB2E4.`
+        ]
+      });
+    } catch (err) {
+      console.error(`\uC18C\uAE09 \uCC44\uAE08 \uC801\uC6A9 \uC2E4\uD328 (${t.channelId}):`, String(err));
+    }
+  }
+  return {
+    updated
+  };
 }
 function markStreamOff(state, videos, now) {
   const wasLive = state.live !== false;
@@ -22700,6 +22739,14 @@ async function route(req, url, blob) {
       entries: list
     });
   }
+  if (url.pathname === "/api/retroactive-spam-timeout") {
+    const res = await applyRetroactiveSpamTimeouts(blob, url, 3600);
+    return jsonResponse({
+      ok: true,
+      message: `${res.updated.length}\uBA85\uC5D0\uAC8C 60\uBD84 \uCC44\uAE08\uC744 \uC18C\uAE09 \uC801\uC6A9\uD588\uC2B5\uB2C8\uB2E4.`,
+      updated: res.updated
+    });
+  }
   if (url.pathname === "/attendance") {
     const rawUser = (url.searchParams.get("user") || url.searchParams.get("name") || nightbotUserName(req) || "").trim();
     if (!rawUser) {
@@ -22774,7 +22821,7 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.1",
+        version: "2.4.2",
         latencyMs: Date.now() - start,
         timestamp: kstIso
       });
