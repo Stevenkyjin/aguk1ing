@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.4.1] - 2026-10-31
 
+### Added
+- **출석체크 실시간 명단 조회 기능 추가 (`main.ts`)**:
+  - `GET /api/attendance`: 오늘 출석체크 명단 전체 및 순번을 반환하는 API 엔드포인트 신설.
+  - `GET /attendance`: `user` 파라미터가 없으면 오늘 출석한 전체 명단 요약을 즉시 반환.
+  - `!출석명단`: 채팅창에서 오늘 출석한 시청자 명단 및 총 출석 인원을 확인할 수 있는 나이트봇 명령어 추가.
+
 ### Changed
 - **시청자 전용 `!수맘` & `!요약` 명령어 공개 인증 완화 (`main.ts`, `admin_parts.ts`)**:
   - `!수맘` 및 `!요약`은 시청자 조회용 읽기 전용 기능이므로, `key` 파라미터가 없거나 채널 전용 키가 발급되지 않은 상태에서도 403 권한 오류 없이 즉시 응답하도록 허용.

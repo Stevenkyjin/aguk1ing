@@ -204,6 +204,7 @@ import {
   addDrawEntry,
   checkAndClaimQuiz,
   getTopChatters,
+  readAttendanceState,
   readChatActivityState,
   readDrawState,
   recordAttendance,
@@ -823,8 +824,8 @@ async function handleNightbotRequest(
   const channel = getValidatedChannel(url.searchParams.get("ch"));
 
   if (!channel) return textResponse("채널명을 입력해주세요.", 200);
-  // 시청자 조회용 읽기 전용 쿼리(!수맘, !요약)는 API Key 없이도 안전하게 허용
-  const isReadOnlyViewerQuery = /^(수맘|요약)(\s|$)/.test(requestedQuery);
+  // 시청자 조회용 읽기 전용 쿼리(!수맘, !요약, !출석명단)는 API Key 없이도 안전하게 허용
+  const isReadOnlyViewerQuery = /^(수맘|요약|출석명단|출석\s+명단)(\s|$)/.test(requestedQuery);
   if (
     requestedQuery && !isReadOnlyViewerQuery && !checkNightbotApiKey(req) &&
     !(await checkChannelKey(req, channel, blob))
@@ -863,6 +864,18 @@ async function handleNightbotRequest(
         requestedQuery.replace(/^신고\s*/, ""),
       ),
     );
+  }
+
+  // !출석명단 : 오늘 출석 명단 조회
+  if (/^(출석명단|출석\s+명단)(\s|$)/.test(requestedQuery)) {
+    if (isNightbotTimer(req)) return textResponse("");
+    const st = await readAttendanceState(blob);
+    const list = Object.values(st.entries).sort((a, b) => a.seq - b.seq);
+    if (!list.length) {
+      return textResponse("📌 오늘 아직 출석한 시청자가 없어요. (!출석 으로 1등을 노려보세요!)");
+    }
+    const top = list.slice(0, 10).map((e) => `${e.seq}등.${e.author}`).join(" ");
+    return textResponse(`📋 오늘 출석 명단 (총 ${st.total}명): ${top}${st.total > 10 ? ` 외 ${st.total - 10}명` : ""}`);
   }
 
   // !출석 / !출첵 : 오늘 출석체크 (engagement.ts)
@@ -1322,10 +1335,31 @@ async function route(
     });
   }
 
+  // ── 시청자 참여: 출석체크 현황 API (GET /api/attendance) ──────────────
+  if (url.pathname === "/api/attendance") {
+    const st = await readAttendanceState(blob);
+    const list = Object.values(st.entries).sort((a, b) => a.seq - b.seq);
+    return jsonResponse({
+      ok: true,
+      dayKey: st.dayKey,
+      total: st.total,
+      entries: list,
+    });
+  }
+
   // ── 시청자 참여: 출석체크 직통 경로 (GET /attendance?ch=...&user=...) ──
   if (url.pathname === "/attendance") {
-    const user = nightbotUserName(req) || url.searchParams.get("user") || url.searchParams.get("name") || "시청자";
-    const res = await recordAttendance(blob, user, user);
+    const rawUser = (url.searchParams.get("user") || url.searchParams.get("name") || nightbotUserName(req) || "").trim();
+    if (!rawUser) {
+      const st = await readAttendanceState(blob);
+      const list = Object.values(st.entries).sort((a, b) => a.seq - b.seq);
+      if (!list.length) {
+        return textResponse("📌 오늘 아직 출석한 시청자가 없어요. (!출석 으로 1등을 노려보세요!)");
+      }
+      const top10 = list.slice(0, 10).map((e) => `${e.seq}등.${e.author}`).join(" ");
+      return textResponse(`📋 오늘 출석 명단 (총 ${st.total}명): ${top10}${st.total > 10 ? ` 외 ${st.total - 10}명` : ""}`);
+    }
+    const res = await recordAttendance(blob, rawUser, rawUser);
     if (res.isFirst) {
       return textResponse(`🎉 ${res.entry.author}님, 오늘 ${res.entry.seq}번째 출석 완료! (총 ${res.total}명)`);
     }
