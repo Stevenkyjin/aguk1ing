@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.4.1] - 2026-10-31
+
+### Changed
+- **시청자 전용 `!수맘` & `!요약` 명령어 공개 인증 완화 (`main.ts`, `admin_parts.ts`)**:
+  - `!수맘` 및 `!요약`은 시청자 조회용 읽기 전용 기능이므로, `key` 파라미터가 없거나 채널 전용 키가 발급되지 않은 상태에서도 403 권한 오류 없이 즉시 응답하도록 허용.
+  - 관리자 화면(`/admin`) 채널 설정에서 `needsKey: false`로 전환하여, 채널 전용 키가 없어도 "Nightbot에 적용" 및 "복사"를 원클릭으로 바로 사용할 수 있도록 개선.
+
 ## [2.4.0] - 2026-10-30
 
 ### Added
