@@ -183,6 +183,7 @@ import {
 } from "./donation.ts";
 import {
   appendAnnouncementLog,
+  applyRetroactiveSpamTimeouts,
   handleAdminAnnouncement,
   handleAnnouncementAdminData,
   handleAnnouncementPreset,
@@ -1347,6 +1348,16 @@ async function route(
     });
   }
 
+  // ── 도배 채금 60분 상향 소급 적용 API (GET /api/retroactive-spam-timeout) ──
+  if (url.pathname === "/api/retroactive-spam-timeout") {
+    const res = await applyRetroactiveSpamTimeouts(blob, url, 3600);
+    return jsonResponse({
+      ok: true,
+      message: `${res.updated.length}명에게 60분 채금을 소급 적용했습니다.`,
+      updated: res.updated,
+    });
+  }
+
   // ── 시청자 참여: 출석체크 직통 경로 (GET /attendance?ch=...&user=...) ──
   if (url.pathname === "/attendance") {
     const rawUser = (url.searchParams.get("user") || url.searchParams.get("name") || nightbotUserName(req) || "").trim();
@@ -1445,7 +1456,7 @@ async function route(
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.1",
+        version: "2.4.2",
         latencyMs: Date.now() - start,
         timestamp: kstIso,
       });

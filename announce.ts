@@ -55,7 +55,7 @@ import {
 } from "./notify.ts";
 import { type DonationToday, readDonationToday } from "./donation.ts";
 import { countYouTube } from "./usage.ts";
-import { banUser, pollLiveChat, postVodComment } from "./youtube_mod.ts";
+import { banUser, listSavedBans, pollLiveChat, postVodComment } from "./youtube_mod.ts";
 import {
   formatMention,
   formatSumamComment,
@@ -950,6 +950,16 @@ export async function handleAnnouncementRunDue(
         } catch (err) {
           console.error("라이브 채팅 폴링 오류:", String(err));
         }
+        // 도배 채금 60분 상향 소급 적용 1회 자동 실행
+        try {
+          const appliedKey = "retroactive_spam_60m_applied";
+          if (!(await blob.getJSON(appliedKey))) {
+            await blob.setJSON(appliedKey, { at: new Date().toISOString() });
+            await applyRetroactiveSpamTimeouts(blob, url, 3600);
+          }
+        } catch (err) {
+          console.error("소급 채금 자동 점검 오류:", String(err));
+        }
         // 방송이 끝난 뒤 하이라이트를 VOD 댓글로 1회 작성 (YT_VOD_COMMENT=1 일 때만). 실패해도 계속.
         try {
           if (chatEnabled() && vodCommentEnabled()) {
@@ -1381,6 +1391,53 @@ async function maybePostVodHighlightComment(blob: BlobStore, url: URL): Promise<
       ],
     });
   }
+}
+
+// 도배 채금 60분 상향 소급 적용 (최근 6시간 이내 대상자)
+export async function applyRetroactiveSpamTimeouts(
+  blob: BlobStore,
+  url: URL,
+  newDurationSeconds = 3600,
+): Promise<{ updated: { channelId: string; displayName: string; banId: string }[] }> {
+  const savedBans = await listSavedBans(blob).catch(() => []);
+  const now = Date.now();
+  const updated: { channelId: string; displayName: string; banId: string }[] = [];
+
+  const targets = savedBans.filter((b) =>
+    b.kind === "timeout" &&
+    b.seconds < newDurationSeconds &&
+    (now - b.at) < 6 * 3600 * 1000
+  );
+
+  for (const t of targets) {
+    try {
+      const b = await banUser(
+        blob,
+        url,
+        t.channelId,
+        "timeout",
+        newDurationSeconds,
+        `도배 채금 ${Math.round(newDurationSeconds / 60)}분 상향 소급 적용`,
+        t.displayName,
+      );
+      const displayName = b.displayName || t.displayName || t.channelId;
+      updated.push({
+        channelId: b.channelId,
+        displayName,
+        banId: b.banId,
+      });
+      await notifyAlert(blob, "warning", "⛔ 도배 채금 60분 상향 소급 적용", {
+        lines: [
+          `대상: **${formatMention(displayName)}** (${b.channelId})`,
+          `도배 자동 채금 기준 변경(5분 ➔ **${Math.round(newDurationSeconds / 60)}분**)에 따라 기존 대상자에게 **60분 채팅 금지**가 소급 적용되었습니다.`,
+        ],
+      });
+    } catch (err) {
+      console.error(`소급 채금 적용 실패 (${t.channelId}):`, String(err));
+    }
+  }
+
+  return { updated };
 }
 
 // 방송이 안 잡혔을 때: 종료 상태를 판별하여 종료 알림을 반환한다.

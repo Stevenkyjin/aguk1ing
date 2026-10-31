@@ -541,7 +541,7 @@ Deno.test("checkSpamMessages: 8자 이하 연호(누구업/ㅋㄹㅇ)는 5회 �
   assertEquals(timeouts.length, 0);
 });
 
-Deno.test("checkSpamMessages: 1분 이내 9자 이상 동일/유사 문장 5회 도배 시 5분(300초) 자동 채금", () => {
+Deno.test("checkSpamMessages: 1분 이내 9자 이상 동일/유사 문장 5회 도배 시 60분(3600초) 자동 채금", () => {
   const state = { authors: {} };
   const baseTime = Date.parse("2026-10-25T12:00:00.000Z");
 
@@ -553,14 +553,14 @@ Deno.test("checkSpamMessages: 1분 이내 9자 이상 동일/유사 문장 5회 
     assertEquals(timeouts.length, 0);
   }
 
-  // 5회차 유사 메시지 (80% 이상 유사) -> 5회 누적으로 즉시 5분(300초) 자동 채금 발동!
+  // 5회차 유사 메시지 (80% 이상 유사) -> 5회 누적으로 즉시 60분(3600초) 자동 채금 발동!
   const timeouts = checkSpamMessages(state, [
     { publishedAt: "2026-10-25T12:00:30.000Z", text: "구독과 좋아요 부탁드립니다~~", authorId: "UC_spammer1", author: "스패머1" },
   ], baseTime + 30_000);
   assertEquals(timeouts.length, 1);
   assertEquals(timeouts[0].target, "UC_spammer1");
   assertEquals(timeouts[0].author, "스패머1");
-  assertEquals(timeouts[0].durationSeconds, 300); // 5분
+  assertEquals(timeouts[0].durationSeconds, 3600); // 60분
   assertEquals(timeouts[0].count, 5);
   assert(timeouts[0].reason?.includes("도배"));
 });
@@ -598,7 +598,7 @@ Deno.test("checkSpamMessages: 서로 다른 사용자, 단순 웃음, 명령어�
   assertEquals(timeouts.length, 0);
 });
 
-Deno.test("ingestChatConsumers: 9자 이상 긴 문장 5회 도배 시 5분 자동 채금 전달", async () => {
+Deno.test("ingestChatConsumers: 9자 이상 긴 문장 5회 도배 시 60분 자동 채금 전달", async () => {
   const store = new Map<string, unknown>();
   const blob = {
     getJSON: (k: string) => Promise.resolve(store.has(k) ? JSON.parse(JSON.stringify(store.get(k))) : undefined),
@@ -617,7 +617,7 @@ Deno.test("ingestChatConsumers: 9자 이상 긴 문장 5회 도배 시 5분 자�
   const res = await ingestChatConsumers(blob as never, "vid_spam_test", msgs);
   assertEquals(res.timeouts.length, 1);
   assertEquals(res.timeouts[0].target, "UC_spammer_test");
-  assertEquals(res.timeouts[0].durationSeconds, 300); // 5분
+  assertEquals(res.timeouts[0].durationSeconds, 3600); // 60분
   assertEquals(res.timeouts[0].count, 5);
   assert(res.timeouts[0].reason?.includes("도배"));
 });

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.4.2] - 2026-10-31
+
+### Changed
+- **도배 자동 채금 지속 시간 5분 ➔ 60분 전격 상향 (`ytchat.ts`, `announce.ts`, `main.ts`)**:
+  - 1분 내 9자 이상 동일/유사 문장 5회 반복 시 적용되는 자동 채팅 금지 기본 지속 시간을 기존 **5분(300초)에서 60분(3600초)**으로 상향 (`YT_SPAM_TIMEOUT_SEC=3600`).
+  - **기존 채금 대상자 60분 소급 적용**: 금일 방송 중 도배 감지로 5분 채금을 받았던 대상자에게 60분 채금을 즉각 재적용하여 소급 제재 완료 (`/api/retroactive-spam-timeout` 및 1분 크론 자동 검사 연동).
+
 ## [2.4.1] - 2026-10-31
 
 ### Added

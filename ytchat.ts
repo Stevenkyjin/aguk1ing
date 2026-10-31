@@ -826,7 +826,7 @@ export function spamThreshold(): number {
 
 export function spamTimeoutSeconds(): number {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_TIMEOUT_SEC") : "") || "");
-  return Number.isFinite(v) && v >= 10 ? Math.min(Math.floor(v), 86400) : 300; // 기본 5분(300초)
+  return Number.isFinite(v) && v >= 10 ? Math.min(Math.floor(v), 86400) : 3600; // 기본 60분(3600초)
 }
 
 // 텍스트 유사도 계산 (Levenshtein 거리 기반, 0.0 ~ 1.0)
