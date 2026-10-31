@@ -804,6 +804,9 @@ export type SpamTracker = {
       author: string;
       messages: { text: string; at: number }[];
       lastTimeoutAt?: number;
+      step?: number;
+      timeoutUntil?: number;
+      banApplied?: boolean;
     }
   >;
 };
@@ -920,7 +923,7 @@ export function checkSpamMessages(
   const ignore = reportIgnore();
   const windowMs = spamWindowMs();
   const threshold = spamThreshold();
-  const durSec = spamTimeoutSeconds();
+  const baseDurSec = spamTimeoutSeconds();
 
   for (const m of messages) {
     if (!m.text || !m.authorId) continue;
@@ -938,11 +941,22 @@ export function checkSpamMessages(
     const entry = state.authors[authorId] = state.authors[authorId] ?? {
       author: authorName,
       messages: [],
+      step: 0,
     };
     if (authorName) entry.author = authorName;
 
+    // 이미 3차 영구 숨김 처리된 사용자는 무시
+    if (entry.banApplied) {
+      continue;
+    }
+
     let at = m.publishedAt ? Date.parse(m.publishedAt) : now;
     if (!Number.isFinite(at)) at = now;
+
+    // 현재 채금 진행 중이면 추가 메시지 수집 및 중복 채금 방어
+    if (entry.timeoutUntil && at < entry.timeoutUntil) {
+      continue;
+    }
 
     // 이미 최근 타임아웃을 받았다면 해당 윈도우 내 중복 채금 방어
     if (entry.lastTimeoutAt && (at - entry.lastTimeoutAt < windowMs)) {
@@ -959,27 +973,67 @@ export function checkSpamMessages(
     const matching = entry.messages.filter((prev) => isDuplicateOrSimilar(prev.text, m.text));
 
     if (matching.length >= threshold) {
+      const nextStep = (entry.step ?? 0) + 1;
+      entry.step = nextStep;
       entry.lastTimeoutAt = at;
       entry.messages = entry.messages.filter((prev) => !matching.includes(prev));
 
-      const mins = Math.round(durSec / 60);
-      timeouts.push({
-        target: authorId,
-        author: authorName,
-        count: matching.length,
-        durationSeconds: durSec,
-        step: 1,
-        reason: `단시간 동일/유사 문장 도배 (${matching.length}회 반복): "${m.text.slice(0, 30)}"`,
-        alertTitle: "⛔ 자동 채금 (도배 감지)",
-        alertDetail: `1분 내 동일/유사 문장 ${matching.length}회 반복 도배 → **${mins}분 채팅 금지** 적용\n• 도배 내용: \`${m.text.slice(0, 60)}\``,
-      });
+      if (nextStep >= 3) {
+        // 3차 도배: 영구 숨김 (/ban)
+        entry.banApplied = true;
+        delete entry.timeoutUntil;
+        timeouts.push({
+          target: authorId,
+          author: authorName,
+          count: matching.length,
+          durationSeconds: 0,
+          step: nextStep,
+          kind: "permanent",
+          reason: `단시간 동일/유사 문장 도배 3차 누적 (${matching.length}회 반복으로 영구 숨김): "${m.text.slice(0, 30)}"`,
+          alertTitle: "🚨 자동 영구 숨김 (도배 3차 누적)",
+          alertDetail: `1분 내 동일/유사 문장 ${matching.length}회 반복 도배 (3차) → **채널에서 사용자 영구 숨김(/ban)** 적용\n• 도배 내용: \`${m.text.slice(0, 60)}\``,
+        });
+      } else if (nextStep === 2) {
+        // 2차 도배: 3시간 (10,800초 / 180분)
+        const durSec = 10800;
+        entry.timeoutUntil = at + durSec * 1000;
+        timeouts.push({
+          target: authorId,
+          author: authorName,
+          count: matching.length,
+          durationSeconds: durSec,
+          step: nextStep,
+          kind: "timeout",
+          reason: `단시간 동일/유사 문장 도배 2차 누적 (${matching.length}회 반복, 3시간 채금): "${m.text.slice(0, 30)}"`,
+          alertTitle: "⛔ 자동 채금 (도배 감지 2차)",
+          alertDetail: `1분 내 동일/유사 문장 ${matching.length}회 반복 도배 (2차) → **3시간(180분) 채팅 금지** 적용\n• 도배 내용: \`${m.text.slice(0, 60)}\``,
+        });
+      } else {
+        // 1차 도배: 60분 (3,600초)
+        const durSec = baseDurSec;
+        const mins = Math.round(durSec / 60);
+        entry.timeoutUntil = at + durSec * 1000;
+        timeouts.push({
+          target: authorId,
+          author: authorName,
+          count: matching.length,
+          durationSeconds: durSec,
+          step: nextStep,
+          kind: "timeout",
+          reason: `단시간 동일/유사 문장 도배 1차 (${matching.length}회 반복): "${m.text.slice(0, 30)}"`,
+          alertTitle: "⛔ 자동 채금 (도배 감지 1차)",
+          alertDetail: `1분 내 동일/유사 문장 ${matching.length}회 반복 도배 (1차) → **${mins}분(1시간) 채팅 금지** 적용\n• 도배 내용: \`${m.text.slice(0, 60)}\``,
+        });
+      }
     }
   }
 
-  // 메모리 정리: 10분 이상 지난 비활성 유저 정리
+  // 메모리 정리: 12시간 이상 지난 비활성 유저 정리 (영구 숨김 대상 및 채금 진행 중 대상은 보존)
   for (const [k, v] of Object.entries(state.authors)) {
+    if (v.banApplied) continue;
+    if (v.timeoutUntil && now < v.timeoutUntil) continue;
     v.messages = v.messages.filter((m) => now - m.at <= windowMs);
-    if (v.messages.length === 0 && (!v.lastTimeoutAt || now - v.lastTimeoutAt > 600_000)) {
+    if (v.messages.length === 0 && (!v.lastTimeoutAt || now - v.lastTimeoutAt > 43_200_000)) {
       delete state.authors[k];
     }
   }

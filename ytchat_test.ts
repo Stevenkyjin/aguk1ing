@@ -565,6 +565,67 @@ Deno.test("checkSpamMessages: 1분 이내 9자 이상 동일/유사 문장 5회 
   assert(timeouts[0].reason?.includes("도배"));
 });
 
+Deno.test("checkSpamMessages: 도배 1차 60분 -> 2차 3시간 -> 3차 영구 숨김 3단계 차등 제재 검증", () => {
+  const state = { authors: {} };
+  const baseTime = Date.parse("2026-10-25T12:00:00.000Z");
+
+  // 1차 도배 (5회): 60분(3600초) 채금
+  const msgs1 = [
+    { publishedAt: "2026-10-25T12:00:05.000Z", text: "불법 도박 사이트 링크 홍보합니다", authorId: "UC_spammer", author: "스패머" },
+    { publishedAt: "2026-10-25T12:00:10.000Z", text: "불법 도박 사이트 링크 홍보합니다!", authorId: "UC_spammer", author: "스패머" },
+    { publishedAt: "2026-10-25T12:00:15.000Z", text: "불법 도박 사이트 링크 홍보합니다~", authorId: "UC_spammer", author: "스패머" },
+    { publishedAt: "2026-10-25T12:00:20.000Z", text: "불법 도박 사이트 링크 홍보합니다..", authorId: "UC_spammer", author: "스패머" },
+    { publishedAt: "2026-10-25T12:00:25.000Z", text: "불법 도박 사이트 링크 홍보합니다^^", authorId: "UC_spammer", author: "스패머" },
+  ];
+  const t1 = checkSpamMessages(state, msgs1, baseTime + 25_000);
+  assertEquals(t1.length, 1);
+  assertEquals(t1[0].step, 1);
+  assertEquals(t1[0].durationSeconds, 3600); // 60분
+  assertEquals(t1[0].kind, "timeout");
+
+  // 60분 채금 진행 중 (예: 30분 경과 시점) 추가 도배 시도 -> 채금 중이므로 추가 제재 없음
+  const duringT1 = checkSpamMessages(state, [
+    { publishedAt: "2026-10-25T12:30:00.000Z", text: "불법 도박 사이트 링크 홍보합니다", authorId: "UC_spammer", author: "스패머" },
+  ], baseTime + 1800_000);
+  assertEquals(duringT1.length, 0);
+
+  // 60분 채금 만료 후 (61분 시점), 다시 5회 도배 -> 2차: 3시간(10800초) 채금 발동!
+  const t2Base = baseTime + 3660_000;
+  const msgs2 = [
+    { publishedAt: new Date(t2Base + 5000).toISOString(), text: "불법 도박 사이트 링크 홍보합니다 1", authorId: "UC_spammer", author: "스패머" },
+    { publishedAt: new Date(t2Base + 10000).toISOString(), text: "불법 도박 사이트 링크 홍보합니다 2", authorId: "UC_spammer", author: "스패머" },
+    { publishedAt: new Date(t2Base + 15000).toISOString(), text: "불법 도박 사이트 링크 홍보합니다 3", authorId: "UC_spammer", author: "스패머" },
+    { publishedAt: new Date(t2Base + 20000).toISOString(), text: "불법 도박 사이트 링크 홍보합니다 4", authorId: "UC_spammer", author: "스패머" },
+    { publishedAt: new Date(t2Base + 25000).toISOString(), text: "불법 도박 사이트 링크 홍보합니다 5", authorId: "UC_spammer", author: "스패머" },
+  ];
+  const t2 = checkSpamMessages(state, msgs2, t2Base + 25_000);
+  assertEquals(t2.length, 1);
+  assertEquals(t2[0].step, 2);
+  assertEquals(t2[0].durationSeconds, 10800); // 3시간
+  assertEquals(t2[0].kind, "timeout");
+
+  // 3시간(10800초) 채금 만료 후 (3시간 1분 시점), 또다시 5회 도배 -> 3차: 영구 숨김(/ban) 발동!
+  const t3Base = t2Base + 25_000 + 10860_000;
+  const msgs3 = [
+    { publishedAt: new Date(t3Base + 5000).toISOString(), text: "불법 도박 사이트 링크 홍보합니다 a", authorId: "UC_spammer", author: "스패머" },
+    { publishedAt: new Date(t3Base + 10000).toISOString(), text: "불법 도박 사이트 링크 홍보합니다 b", authorId: "UC_spammer", author: "스패머" },
+    { publishedAt: new Date(t3Base + 15000).toISOString(), text: "불법 도박 사이트 링크 홍보합니다 c", authorId: "UC_spammer", author: "스패머" },
+    { publishedAt: new Date(t3Base + 20000).toISOString(), text: "불법 도박 사이트 링크 홍보합니다 d", authorId: "UC_spammer", author: "스패머" },
+    { publishedAt: new Date(t3Base + 25000).toISOString(), text: "불법 도박 사이트 링크 홍보합니다 e", authorId: "UC_spammer", author: "스패머" },
+  ];
+  const t3 = checkSpamMessages(state, msgs3, t3Base + 25_000);
+  assertEquals(t3.length, 1);
+  assertEquals(t3[0].step, 3);
+  assertEquals(t3[0].durationSeconds, 0);
+  assertEquals(t3[0].kind, "permanent"); // 3차 영구 숨김!
+
+  // 영구 숨김 이후에는 추가 도배 메시지가 와도 영구 차단 유지 (무시)
+  const afterBanned = checkSpamMessages(state, [
+    { publishedAt: new Date(t3Base + 30000).toISOString(), text: "불법 도박 사이트 링크 홍보합니다", authorId: "UC_spammer", author: "스패머" },
+  ], t3Base + 30_000);
+  assertEquals(afterBanned.length, 0);
+});
+
 Deno.test("checkSpamMessages: 서로 다른 사용자, 단순 웃음, 명령어는 도배 채금되지 않음", () => {
   const state = { authors: {} };
   const baseTime = Date.parse("2026-10-25T12:00:00.000Z");
