@@ -42,6 +42,9 @@ function originOf(raw, fallback) {
     return fallback;
   }
 }
+function escapeHtml(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
 var EMOJI_MAP, PRIMARY_CHANNEL, STACK_ORIGIN, RESERVED_NAMES, MAX_CHANNEL_LENGTH;
 var init_shared = __esm({
   "shared.ts"() {
@@ -343,9 +346,6 @@ function cut(text, max) {
     ...text
   ];
   return chars.length > max ? chars.slice(0, max - 1).join("") + "\u2026" : text;
-}
-function escapeHtml(text) {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 function formatSpans(html) {
   return html.replace(/`([^`\n]{1,100})`/g, "<code>$1</code>").replace(/\*\*([^*\n]{1,100})\*\*/g, "<b>$1</b>");

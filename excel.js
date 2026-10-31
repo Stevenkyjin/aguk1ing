@@ -51,7 +51,13 @@ function originOf(raw, fallback) {
     return fallback;
   }
 }
-var EMOJI_MAP, PRIMARY_CHANNEL, STACK_ORIGIN2, RESERVED_NAMES, MAX_CHANNEL_LENGTH, MAX_ITEM_LENGTH;
+function escapeHtml(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function scriptJson(value) {
+  return JSON.stringify(value).replace(/</g, "\\u003c");
+}
+var EMOJI_MAP, PRIMARY_CHANNEL, STACK_ORIGIN, RESERVED_NAMES, MAX_CHANNEL_LENGTH, MAX_ITEM_LENGTH;
 var init_shared = __esm({
   "shared.ts"() {
     EMOJI_MAP = {
@@ -67,7 +73,7 @@ var init_shared = __esm({
       "\uC18C\uB77C": "\u{1F41A}"
     };
     PRIMARY_CHANNEL = (Deno.env.get("PRIMARY_CHANNEL") || "").trim() || "\uC554\uBCF8\uC774\uC218\uD601aguking";
-    STACK_ORIGIN2 = originOf(Deno.env.get("STACK_URL"), "https://aguking-stack.val.run");
+    STACK_ORIGIN = originOf(Deno.env.get("STACK_URL"), "https://aguking-stack.val.run");
     RESERVED_NAMES = /* @__PURE__ */ new Set([
       ...Object.getOwnPropertyNames(Object.prototype),
       "prototype"
@@ -680,7 +686,7 @@ __export(notify_exports, {
   clearProblem: () => clearProblem,
   durationText: () => durationText,
   ensureWebhook: () => ensureWebhook,
-  escapeHtml: () => escapeHtml2,
+  escapeHtml: () => escapeHtml,
   extractClientIp: () => extractClientIp,
   handleTelegram: () => handleTelegram,
   handleTelegramWebhook: () => handleTelegramWebhook,
@@ -755,9 +761,6 @@ function cut(text, max) {
   ];
   return chars.length > max ? chars.slice(0, max - 1).join("") + "\u2026" : text;
 }
-function escapeHtml2(text) {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-}
 function formatSpans(html) {
   return html.replace(/`([^`\n]{1,100})`/g, "<code>$1</code>").replace(/\*\*([^*\n]{1,100})\*\*/g, "<b>$1</b>");
 }
@@ -780,21 +783,21 @@ function renderCard(level, title, detail, opts = {}) {
   } : detail;
   const cleanTitle = cut(clean(title), 120);
   const badgeText = opts.badge !== false && LEVEL_BADGE[level] && !cleanTitle.startsWith("[") ? `[${LEVEL_BADGE[level]}] ` : "";
-  const suffixText = clean(opts.suffix) ? ` \xB7 ${escapeHtml2(cut(clean(opts.suffix), 160))}` : "";
+  const suffixText = clean(opts.suffix) ? ` \xB7 ${escapeHtml(cut(clean(opts.suffix), 160))}` : "";
   const out = [
-    `${DOT[level]} <b>${badgeText}${escapeHtml2(cleanTitle)}</b>${suffixText}`
+    `${DOT[level]} <b>${badgeText}${escapeHtml(cleanTitle)}</b>${suffixText}`
   ];
   const facts = (b.facts ?? []).map(clean).filter(Boolean);
-  if (facts.length) out.push(escapeHtml2(cut(facts.join(" \u2502 "), 300)));
+  if (facts.length) out.push(escapeHtml(cut(facts.join(" \u2502 "), 300)));
   for (const line of (b.lines ?? []).slice(0, 50)) {
     const t = clean(line);
-    if (t) out.push(formatSpans(escapeHtml2(cut(t, 450))));
+    if (t) out.push(formatSpans(escapeHtml(cut(t, 450))));
   }
   const quote = clean(b.quote);
-  if (quote) out.push(`<blockquote>${escapeHtml2(cut(quote, 700))}</blockquote>`);
+  if (quote) out.push(`<blockquote>${escapeHtml(cut(quote, 700))}</blockquote>`);
   const hint = opts.hint === false ? "" : clean(b.hint);
   if (hint) {
-    const hintText = formatSpans(escapeHtml2(cut(hint, 350)));
+    const hintText = formatSpans(escapeHtml(cut(hint, 350)));
     const prefix = /^(👉|💡|ℹ️|⚠️|•|⚖️)/.test(hint) ? "" : "\u{1F449} <b>\uC870\uCE58 \uC548\uB0B4:</b> ";
     out.push("", `${prefix}${hintText}`);
   }
@@ -2419,6 +2422,9 @@ var init_notify = __esm({
 // excel.ts
 import { sqlite as valSqlite } from "https://esm.town/v/std/sqlite/main.ts";
 
+// excel_ui.ts
+init_shared();
+
 // theme.ts
 var ICON_PATHS = {
   "list-numbers": '<path d="M11 6h9"/> <path d="M11 12h9"/> <path d="M12 18h8"/> <path d="M4 16a2 2 0 1 1 4 0c0 .591 -.5 1 -1 1.5l-3 2.5h4"/> <path d="M6 10v-6l-2 2"/>',
@@ -2866,13 +2872,7 @@ async function uiConfirm(title, text, okLabel, danger) {
 `;
 
 // excel_ui.ts
-var STACK_ORIGIN = "https://aguking-stack.val.run";
-function escapeHtml(value) {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
-}
-function scriptJson(value) {
-  return JSON.stringify(value).replaceAll("<", "\\u003c");
-}
+var STACK_ORIGIN2 = "https://aguking-stack.val.run";
 var EXCEL_CSS = `
 .topbar { display:flex; align-items:center; gap:6px; min-height:60px; }
 .ch-form { flex:1; min-width:0; display:flex; }
@@ -3514,8 +3514,8 @@ ${themeHead()}
   ${tab("days", "chart-bar", "\uC77C\uC790\uBCC4")}
   ${tab("logs", "history", "\uAE30\uB85D")}
   <div class="rail-sep"></div>
-  <a class="tab" href="${STACK_ORIGIN}/admin?ch=${q}">${icon("list-numbers")}<span>\uC2A4\uD0DD</span></a>
-  <a class="tab rail-only" href="${STACK_ORIGIN}/monitor?from=${q}">${icon("device-tv")}<span>\uBC29\uC1A1 \uD654\uBA74</span></a>
+  <a class="tab" href="${STACK_ORIGIN2}/admin?ch=${q}">${icon("list-numbers")}<span>\uC2A4\uD0DD</span></a>
+  <a class="tab rail-only" href="${STACK_ORIGIN2}/monitor?from=${q}">${icon("device-tv")}<span>\uBC29\uC1A1 \uD654\uBA74</span></a>
 </nav>
 <main class="app">
   <header class="topbar">

@@ -137,6 +137,12 @@ function deduplicateReporters(reporters) {
     changed
   };
 }
+function escapeHtml(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function scriptJson(value) {
+  return JSON.stringify(value).replace(/</g, "\\u003c");
+}
 var EMOJI_MAP, PRIMARY_CHANNEL, STACK_ORIGIN, EXCEL_ORIGIN, RESERVED_NAMES, MAX_CHANNEL_LENGTH, MAX_ITEM_LENGTH;
 var init_shared = __esm({
   "shared.ts"() {
@@ -1582,9 +1588,6 @@ function cut(text, max) {
     ...text
   ];
   return chars.length > max ? chars.slice(0, max - 1).join("") + "\u2026" : text;
-}
-function escapeHtml(text) {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 function formatSpans(html) {
   return html.replace(/`([^`\n]{1,100})`/g, "<code>$1</code>").replace(/\*\*([^*\n]{1,100})\*\*/g, "<b>$1</b>");
@@ -3427,16 +3430,10 @@ var init_usage = __esm({
 });
 
 // excel_ui.ts
-function escapeHtml2(value) {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
-}
-function scriptJson2(value) {
-  return JSON.stringify(value).replaceAll("<", "\\u003c");
-}
 function renderExcelPage(channel, emojis) {
-  const ch = escapeHtml2(channel);
+  const ch = escapeHtml(channel);
   const q = encodeURIComponent(channel);
-  const cfg = scriptJson2({
+  const cfg = scriptJson({
     channel,
     emojis
   });
@@ -3525,6 +3522,7 @@ ${themeHead()}
 var STACK_ORIGIN2, EXCEL_CSS, SCRIPT;
 var init_excel_ui = __esm({
   "excel_ui.ts"() {
+    init_shared();
     init_theme();
     STACK_ORIGIN2 = "https://aguking-stack.val.run";
     EXCEL_CSS = `
@@ -6093,9 +6091,6 @@ function sanitizeMonitorLook(raw) {
     fit: r.fit === "wrap" ? "wrap" : "",
     empty: r.empty === "show" ? "show" : ""
   };
-}
-function scriptJson(value) {
-  return JSON.stringify(value).replace(/</g, "\\u003c");
 }
 var MONITOR_CSS = `
 .strip {
@@ -13883,7 +13878,12 @@ async function handleDonationApi(req, url, blob) {
       blob,
       `donation_guard_${channel}`,
       () => processDonation(blob, channel, amount, donationId, donor, donorMessage, roulette),
-      // 잠금을 얻지 못하면 적립을 강행하지 않고 중계기가 재시도하도록 한다.
+      // Val Town의 분산 Blob 저장소는 원자적(atomic) 동시 쓰기를 완전히 보장하지 않으므로,
+      // 인메모리 락(withChannelLock)과 분산 Blob 락(withBlobMark)의 이중 잠금(2-Layer Lock)을 적용합니다.
+      // 만에 하나 극히 드문 race condition(두 분산 인스턴스가 동시에 mark를 작성하는 경우)이 발생하더라도,
+      // processDonation 내부의 donation_ids_${channel} Set 기반 최종 고유 ID 검증 단계에서
+      // 중복 후원 건을 원천 차단하여 스택의 이중 적립을 방지합니다.
+      // 잠금을 얻지 못하면 적립을 강행하지 않고 중계기가 재시도하도록 503 retry-after를 반환합니다.
       {
         staleMs: 3e4,
         attempts: 40,
@@ -15413,7 +15413,7 @@ async function restoreBackup(blob, backup) {
     const columns = raw.columns.map((column) => typeof column === "string" ? column : "");
     const rows = raw.rows;
     if (!columns.length || columns.some((column) => !/^[a-z_]+$/.test(column)) || new Set(columns).size !== columns.length || JSON.stringify(columns) !== JSON.stringify(currentExcel[table].columns)) {
-      throw new Error(`\uBC31\uC5C5 \uD30C\uC77C\uC758 ${table} \uD45C \uAD6C\uC870\uAC00 \uD604\uC7AC DB\uC640 \uB2E4\uB985\uB2C8\uB2E4.`);
+      throw new Error(`\uBC31\uC5C5 \uD30C\uC77C\uC758 ${table} \uD45C \uAD6C\uC870\uAC00 \uD604\uC7AC DB\uC640 \uB2E4\uB985\uB2C8\uB2E4. \uBA3C\uC800 \uC2DC\uC2A4\uD15C\uC744 \uAC19\uC740 \uBC84\uC804\uC73C\uB85C \uC5C5\uB370\uC774\uD2B8\uD55C \uB4A4 \uBCF5\uC6D0\uD574 \uC8FC\uC138\uC694.`);
     }
     if (rows.some((row) => !Array.isArray(row) || row.length !== columns.length)) {
       throw new Error(`\uBC31\uC5C5 \uD30C\uC77C\uC758 ${table} \uAE30\uB85D \uC911 \uCEEC\uB7FC \uC218\uAC00 \uB9DE\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`);
@@ -23744,7 +23744,7 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.8",
+        version: "2.4.9",
         latencyMs: Date.now() - start,
         timestamp: kstIso
       });
