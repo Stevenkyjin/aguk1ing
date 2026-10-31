@@ -69,7 +69,7 @@ export async function goalSnapshot(
 
 // ── OBS 오버레이 페이지 (투명 배경, 공개) ──────────────────────
 export function renderGoalOverlay(channel: string): string {
-  const chJson = JSON.stringify(channel);
+  const chJson = JSON.stringify(channel).replace(/</g, "\\u003c");
   return `<!doctype html>
 <html lang="ko">
 <head>
@@ -155,7 +155,7 @@ export function renderGoalAdmin(channel: string, target: number): string {
   <p class="url" id="overlayUrl"></p>
   <p class="hint">목표를 0 또는 비워 저장하면 방송 화면에서 목표 바가 숨겨집니다. 진행도는 오늘(06시 기준) 후원 합계입니다.</p>
 <script>
-  var CH = ${JSON.stringify(channel)};
+  var CH = ${JSON.stringify(channel).replace(/</g, "\\u003c")};
   document.getElementById("overlayUrl").textContent = location.origin + "/goal?ch=" + encodeURIComponent(CH);
   document.getElementById("save").addEventListener("click", async function(){
     var msg = document.getElementById("msg");

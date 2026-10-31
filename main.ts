@@ -1299,6 +1299,7 @@ async function route(
     if (req.method !== "POST") {
       return jsonResponse({ ok: false, error: "Method Not Allowed" }, 405, { Allow: "GET, POST" });
     }
+    if (!sameOrigin(req, url)) return forbiddenResponse();
     const body = await readJsonBody(req);
     const channel = getValidatedChannel((body as { channel?: unknown })?.channel);
     if (!channel) return jsonResponse({ ok: false, error: "유효하지 않은 채널명입니다." }, 400);
@@ -1331,6 +1332,15 @@ async function route(
 
   // ── 방송 실시간 요약 API (GET /api/summary) ────────────────────────
   if (url.pathname === "/api/summary") {
+    const force = url.searchParams.get("force") === "1";
+    if (force) {
+      const adminUser = await getAuthenticatedAdminUser(req);
+      const cronKey = checkAnnouncementCronKey(req);
+      const stackKey = checkStackApiKey(req);
+      if (!adminUser && !cronKey && !stackKey && !canEditFromNightbot(req)) {
+        return forbiddenResponse();
+      }
+    }
     const text = await generateStreamSummary(blob, url);
     return jsonResponse({
       ok: true,
@@ -1354,6 +1364,8 @@ async function route(
 
   // ── 도배 채금 60분 상향 소급 적용 API (GET /api/retroactive-spam-timeout) ──
   if (url.pathname === "/api/retroactive-spam-timeout") {
+    const adminUser = await getAuthenticatedAdminUser(req);
+    if (!adminUser) return unauthorizedResponse();
     const res = await applyRetroactiveSpamTimeouts(blob, url, 3600);
     return jsonResponse({
       ok: true,
@@ -1460,7 +1472,7 @@ async function route(
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.6",
+        version: "2.4.7",
         latencyMs: Date.now() - start,
         timestamp: kstIso,
       });
@@ -1623,8 +1635,12 @@ async function route(
     return res;
   }
 
-  // GET /api/diag → 종합 점검 실행 및 보안 감사 결과 반환
+  // GET /api/diag → 종합 점검 실행 및 보안 감사 결과 반환 (인증 필요)
   if (url.pathname === "/api/diag" || url.pathname === "/admin/diag") {
+    const adminUser = await getAuthenticatedAdminUser(req);
+    const cronKey = checkAnnouncementCronKey(req);
+    const stackKey = checkStackApiKey(req);
+    if (!adminUser && !cronKey && !stackKey) return unauthorizedResponse();
     await clearLegacySecurityAlerts(blob).catch(() => {});
     const diag = await runFullDiagnostics(blob);
     // 보안 감사: 저장소 내 활성 채널 및 설정 점검

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.4.7] - 2026-10-31
+
+### Fixed
+- **전수 코드리뷰 기반 핵심 보안 및 데이터 영속성 핫픽스 (`main.ts`, `ops.ts`, `goal.ts`, `ops_backup_test.ts`, `security_logging_test.ts`)**:
+  - **인증 누락 엔드포인트 보안 강화 (`main.ts`)**:
+    - `GET /api/retroactive-spam-timeout`: 비인가 원격 타임아웃 트리거 방지를 위해 관리자 인증(`getAuthenticatedAdminUser`) 필수 적용.
+    - `GET /api/diag` 및 `/admin/diag`: 비인가자에게 활성 채널, 최근 침해 로그, 차단 목록 등 보안 민감 정보가 노출되지 않도록 관리자/크론 키/스택 키 인증 필수 적용.
+    - `GET /api/summary?force=1`: 비인가자가 Gemini API 쿨다운을 우회하여 쿼터를 고갈시키는 행위를 방지하도록 `force=1` 파라미터 시 권한 검증 추가.
+  - **CSRF 방어 보완 (`main.ts`)**:
+    - `POST /admin/goal`: 후원 목표 금액 설정 시 출처 검증(`sameOrigin(req, url)`)을 강제하여 교차 사이트 요청 위조 방어.
+  - **백업 및 복원 범위 확장 (`ops.ts`)**:
+    - v2.4.6 분리 영구 숨김 DB(`yt_perm_ban_`), 활성 채금 기록(`yt_ban_`), 출석체크 현황(`attendance_`, `engagement_attendance`), 후원 목표(`goal_`), 시청자 참여 상태(`engagement_quiz_state`, `engagement_draw_state`, `engagement_chat_activity`)를 `BACKUP_PREFIXES` 및 `BACKUP_KEYS`에 전수 등록하여 백업 복원 시 데이터 유실 방지.
+  - **인라인 `<script>` 태그 스크립트 탈출 방어 (`goal.ts`)**:
+    - `renderGoalOverlay` 및 `renderGoalAdmin`에서 채널 문자열 삽입 시 `<`를 `\u003c`로 치환하여 `</script>`를 통한 잠재적 XSS/인라인 탈출 취약점 차단.
+
 ## [2.4.6] - 2026-10-31
 
 ### Added

@@ -29,6 +29,11 @@ function assertEq(actual: unknown, expected: unknown, msg: string) {
 Deno.test("백업: 방송 화면 배지 자리(monitor_pos_)가 백업 범위에 들어간다", () => {
   if (!isBackupKey("monitor_pos_aguking")) throw new Error("monitor_pos_ 키가 백업에서 빠졌습니다.");
   if (!isBackupKey("monitor_look_aguking")) throw new Error("monitor_look_ 키가 백업에서 빠졌습니다.");
+  if (!isBackupKey("yt_perm_ban_UC1234567890123456789012")) throw new Error("yt_perm_ban_ 키가 백업에서 빠졌습니다.");
+  if (!isBackupKey("yt_ban_video1_UC1234567890123456789012")) throw new Error("yt_ban_ 키가 백업에서 빠졌습니다.");
+  if (!isBackupKey("attendance_aguking")) throw new Error("attendance_ 키가 백업에서 빠졌습니다.");
+  if (!isBackupKey("goal_aguking")) throw new Error("goal_ 키가 백업에서 빠졌습니다.");
+  if (!isBackupKey("engagement_attendance")) throw new Error("engagement_attendance 키가 백업에서 빠졌습니다.");
   if (isBackupKey("lock_stack_aguking")) throw new Error("잠금 키가 백업에 들어갔습니다.");
 });
 

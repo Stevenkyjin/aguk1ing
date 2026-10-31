@@ -129,3 +129,16 @@ Deno.test("tg_commands: /security 및 /audit 명령어 응답 검증", async () 
   const auditReply = await cmdHandler("audit", "", "admin_user");
   assertEquals(auditReply?.title, "최근 보안 차단 기록");
 });
+
+Deno.test("goal.ts: renderGoalOverlay 및 renderGoalAdmin 인라인 스크립트 탈출 방어 (< 이스케이프)", async () => {
+  const { renderGoalOverlay, renderGoalAdmin } = await import("./goal.ts");
+  const maliciousChannel = "</script><script>alert('xss')</script>";
+
+  const overlayHtml = renderGoalOverlay(maliciousChannel);
+  assertEquals(overlayHtml.includes("</script><script>"), false);
+  assertEquals(overlayHtml.includes("\\u003c/script>"), true);
+
+  const adminHtml = renderGoalAdmin(maliciousChannel, 100000);
+  assertEquals(adminHtml.includes("</script><script>"), false);
+  assertEquals(adminHtml.includes("\\u003c/script>"), true);
+});

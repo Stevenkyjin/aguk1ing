@@ -1062,6 +1062,10 @@ const BACKUP_KEYS = new Set([
   "telegram_settings", // 텔레그램 알림 받는 사람
   "telegram_events", // 텔레그램 알려 주는 알림 종류 (방송·관리 변경) 켜짐/꺼짐
   "ytchat_reports", // 시청자 신고 누적 집계 (/reports)
+  "engagement_attendance", // 출석체크 현황
+  "engagement_quiz_state", // 퀴즈 상태
+  "engagement_draw_state", // 즉석 추첨기 상태
+  "engagement_chat_activity", // 채팅 활력왕 집계
 ]);
 // 참고: ops_runs(하루 실행 수)·telegram_alerts(알린 문제)는 그날그날의 상태라 백업하지 않는다.
 // 이 프로젝트가 쓰는 blob 키 (앞부분이 같은 것). 채널 이름이 뒤에 붙는다.
@@ -1073,6 +1077,11 @@ const BACKUP_PREFIXES = [
   "monitor_look_", // 방송 화면 모양
   "monitor_pos_", // 방송 화면 배지 자리 (1.8.2)
   "feature_", // 기능 On/Off 설정 (!호출/!신고)
+  "yt_perm_ban_", // 영구 숨김 DB (v2.4.6)
+  "yt_ban_", // 실시간 채금/숨김 기록
+  "attendance_", // 출석체크 현황
+  "goal_", // 후원 목표치 설정
+  "engagement_", // 시청자 참여 기능 접두어
 ];
 // 빠지는 것: Nightbot 로그인 토큰(다시 연결하면 됨), 잠금·중복 방지용 임시값, 상태 기록(ops_)
 // 스택 잠금 키는 lock_stack_<채널> 이라 위 앞부분과 겹치지 않는다.
