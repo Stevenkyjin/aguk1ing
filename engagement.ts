@@ -388,6 +388,30 @@ export type ChatActivityState = {
   authors: Record<string, { author: string; count: number }>;
 };
 
+/**
+ * 채팅 작성자가 나이트봇(Nightbot)인지 판별한다.
+ * 대소문자 무관, @ 접두어 유무 무관, 한국어/영어 표기 지원.
+ */
+export function isNightbotUser(author?: string | null, authorId?: string | null): boolean {
+  const normName = String(author ?? "")
+    .trim()
+    .replace(/^[@＠]+/, "")
+    .toLowerCase();
+  const normId = String(authorId ?? "")
+    .trim()
+    .replace(/^[@＠]+/, "")
+    .toLowerCase();
+
+  return (
+    normName === "nightbot" ||
+    normName === "나이트봇" ||
+    normId === "nightbot" ||
+    normId === "나이트봇" ||
+    normName.startsWith("nightbot ") ||
+    normName.startsWith("나이트봇 ")
+  );
+}
+
 export async function readChatActivityState(
   blob: Pick<BlobStore, "getJSON">,
 ): Promise<ChatActivityState> {
@@ -403,6 +427,7 @@ export function tallyChatActivity(
   messages: { author?: string; authorId: string }[],
 ): void {
   for (const m of messages) {
+    if (isNightbotUser(m.author, m.authorId)) continue;
     const id = (m.authorId || m.author || "").trim();
     if (!id) continue;
     const name = (m.author || "시청자").trim();
@@ -417,8 +442,9 @@ export function getTopChatters(
   state: ChatActivityState,
   limit = 3,
 ): { author: string; count: number }[] {
-  return Object.values(state.authors)
-    .filter((a) => a.count > 0)
+  return Object.entries(state.authors)
+    .filter(([id, a]) => a.count > 0 && !isNightbotUser(a.author, id))
+    .map(([_, a]) => a)
     .sort((a, b) => b.count - a.count)
     .slice(0, limit);
 }
@@ -430,8 +456,11 @@ export function formatSumamComment(
 ): string {
   const top = getTopChatters(state, limit);
   if (!top.length) return "";
-  const total = Object.values(state.authors).reduce((s, a) => s + a.count, 0);
-  const totalChatters = Object.keys(state.authors).length;
+  const validAuthors = Object.entries(state.authors)
+    .filter(([id, a]) => !isNightbotUser(a.author, id))
+    .map(([_, a]) => a);
+  const total = validAuthors.reduce((s, a) => s + a.count, 0);
+  const totalChatters = validAuthors.length;
   const medals = ["🥇", "🥈", "🥉"];
   const lines = top.map((c, i) => {
     const pct = total > 0 ? ((c.count / total) * 100).toFixed(1) : "0.0";
@@ -455,8 +484,11 @@ export function formatSumamTelegram(
 ): string[] {
   const top = getTopChatters(state, limit);
   if (!top.length) return ["현재 집계된 실시간 채팅 내역이 없습니다."];
-  const total = Object.values(state.authors).reduce((s, a) => s + a.count, 0);
-  const totalChatters = Object.keys(state.authors).length;
+  const validAuthors = Object.entries(state.authors)
+    .filter(([id, a]) => !isNightbotUser(a.author, id))
+    .map(([_, a]) => a);
+  const total = validAuthors.reduce((s, a) => s + a.count, 0);
+  const totalChatters = validAuthors.length;
   const medals = ["🥇", "🥈", "🥉"];
   return [
     `현재 방송 실시간 수맘 순위 (Top ${top.length})`,

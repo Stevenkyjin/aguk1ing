@@ -7,6 +7,7 @@ import {
   formatSumamComment,
   formatSumamTelegram,
   getTopChatters,
+  isNightbotUser,
   matchUserIdentity,
   normalizeQuizAnswer,
   pickDrawWinner,
@@ -246,6 +247,92 @@ Deno.test("채팅 활력왕: 작성자별 메시지 수 집계 및 Top 3 추출"
   assertEquals(top[1].count, 2);
   assertEquals(top[2].author, "민수");
   assertEquals(top[2].count, 1);
+});
+
+Deno.test("isNightbotUser: 대소문자, 골뱅이 유무, 한국어/영어 나이트봇 표기 판정", () => {
+  assertEquals(isNightbotUser("Nightbot"), true);
+  assertEquals(isNightbotUser("@Nightbot"), true);
+  assertEquals(isNightbotUser("nightbot"), true);
+  assertEquals(isNightbotUser("@nightbot"), true);
+  assertEquals(isNightbotUser("나이트봇"), true);
+  assertEquals(isNightbotUser("@나이트봇"), true);
+  assertEquals(isNightbotUser("시청자", "nightbot"), true);
+  assertEquals(isNightbotUser("시청자", "나이트봇"), true);
+
+  // 일반 시청자
+  assertEquals(isNightbotUser("철수"), false);
+  assertEquals(isNightbotUser("수혁"), false);
+  assertEquals(isNightbotUser("nightbot_fan"), false);
+  assertEquals(isNightbotUser("나이트봇팬"), false);
+  assertEquals(isNightbotUser(""), false);
+  assertEquals(isNightbotUser(undefined, undefined), false);
+});
+
+Deno.test("수맘 집계 및 Top 10 순위에서 나이트봇(Nightbot) 완전 제외 검증", () => {
+  const state = {
+    authors: {
+      legacy_nb: { author: "Nightbot", count: 100 }, // 기존 레거시 데이터
+    },
+  };
+  const msgs = [
+    { author: "철수", authorId: "u1" },
+    { author: "Nightbot", authorId: "uc_nb" },
+    { author: "@nightbot", authorId: "uc_nb2" },
+    { author: "나이트봇", authorId: "uc_nb3" },
+    { author: "철수", authorId: "u1" },
+    { author: "영희", authorId: "u2" },
+  ];
+  tallyChatActivity(state, msgs);
+
+  // 신규 Nightbot 메시지는 state.authors에 등록되지 않음
+  assertEquals(Object.keys(state.authors).includes("uc_nb"), false);
+  assertEquals(Object.keys(state.authors).includes("uc_nb2"), false);
+
+  // getTopChatters 호출 시 레거시 Nightbot(100회)도 1위가 아니라 완전히 걸러짐
+  const top = getTopChatters(state, 5);
+  assertEquals(top.length, 2);
+  assertEquals(top[0].author, "철수");
+  assertEquals(top[0].count, 2);
+  assertEquals(top[1].author, "영희");
+  assertEquals(top[1].count, 1);
+  assertEquals(top.some((c) => c.author.toLowerCase().includes("nightbot")), false);
+
+  // VOD 댓글 포맷에서도 Nightbot 제외 및 참여자/채팅 수에서 제외
+  const comment = formatSumamComment(state, 10);
+  assertEquals(comment.includes("Nightbot"), false);
+  assertEquals(comment.includes("총 참여 시청자: 2명"), true);
+  assertEquals(comment.includes("총 채팅: 3개"), true);
+
+  // 텔레그램 카드 포맷에서도 Nightbot 제외
+  const tgLines = formatSumamTelegram(state, 10).join("\n");
+  assertEquals(tgLines.includes("Nightbot"), false);
+  assertEquals(tgLines.includes("총 참여 시청자: 2명"), true);
+  assertEquals(tgLines.includes("총 채팅: 3개"), true);
+});
+
+Deno.test("!수맘: 나이트봇 제외 시 점유율(%) 및 TOP 5 정상 산정 검증", () => {
+  const chatAct = {
+    authors: {
+      nb: { author: "Nightbot", count: 100 },
+      u1: { author: "철수", count: 10 },
+      u2: { author: "영희", count: 10 },
+    },
+  };
+  const top = getTopChatters(chatAct, 10);
+  const validAuthors = Object.entries(chatAct.authors)
+    .filter(([id, a]) => !isNightbotUser(a.author, id))
+    .map(([_, a]) => a);
+  const total = validAuthors.reduce((s, a) => s + a.count, 0);
+  assertEquals(total, 20); // 나이트봇 100건이 빠진 20이어야 함
+  const medals = ["🥇", "🥈", "🥉"];
+  const lines = top.slice(0, 5).map((c, i) => {
+    const pct = total > 0 ? ((c.count / total) * 100).toFixed(1) : "0.0";
+    const medal = medals[i] ?? `${i + 1}위`;
+    return `${medal}${c.author}(${c.count}회,${pct}%)`;
+  });
+  const text = `🏆 수맘 TOP 5: ${lines.join(" ")}`;
+  assertEquals(text.includes("Nightbot"), false);
+  assertEquals(text.includes("50.0%"), true); // 나이트봇 제외로 점유율 50.0% 정확히 산출
 });
 
 Deno.test("오늘의 수맘 TOP 10: 텔레그램 /chatters 및 /수맘 명령어 응답 검증", async () => {

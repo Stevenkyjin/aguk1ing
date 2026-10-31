@@ -19,7 +19,7 @@
 //   - Gemini API 키(GEMINI_API_KEY)가 없으면 팩트 기반 간단 요약으로 폴백
 
 import { type BlobStore, getJSONOr } from "./core.ts";
-import { readChatActivityState, getTopChatters } from "./engagement.ts";
+import { getTopChatters, isNightbotUser, readChatActivityState } from "./engagement.ts";
 import { readChatState, type Highlight, clockFromMs, highlightTag } from "./ytchat.ts";
 import { readStack, formatStackForChat } from "./stack.ts";
 import { PRIMARY_CHANNEL } from "./shared.ts";
@@ -154,7 +154,10 @@ export async function generateStreamSummary(
   const highlights = chatState.highlights ?? [];
   const startedAt = chatState.startedAt || streamState?.startedAt;
   const topChatters = getTopChatters(chatAct, 5);
-  const totalMessages = Object.values(chatAct.authors).reduce((s, a) => s + a.count, 0);
+  const validAuthors = Object.entries(chatAct.authors)
+    .filter(([id, a]) => !isNightbotUser(a.author, id))
+    .map(([_, a]) => a);
+  const totalMessages = validAuthors.reduce((s, a) => s + a.count, 0);
 
   // 방송 시작 시각이 없으면 요약 불가
   if (!startedAt) {

@@ -209,6 +209,7 @@ import {
   addDrawEntry,
   checkAndClaimQuiz,
   getTopChatters,
+  isNightbotUser,
   readAttendanceState,
   readChatActivityState,
   readDrawState,
@@ -918,13 +919,16 @@ async function handleNightbotRequest(
     return textResponse("");
   }
 
-  // !수맘 : 오늘의 수맘 TOP 10 — 실시간 채팅 순위 (engagement.ts)
+  // !수맘 : 오늘의 수맘 TOP 10 — 실시간 채팅 순위 (engagement.ts, 나이트봇 제외)
   if (/^수맘(\s|$)/.test(requestedQuery)) {
     if (isNightbotTimer(req)) return textResponse("");
     const chatAct = await readChatActivityState(blob).catch(() => ({ authors: {} }));
     const top = getTopChatters(chatAct, 10);
     if (!top.length) return textResponse("🏆 아직 집계된 채팅 내역이 없어요.");
-    const total = Object.values(chatAct.authors).reduce((s, a) => s + a.count, 0);
+    const validAuthors = Object.entries(chatAct.authors)
+      .filter(([id, a]) => !isNightbotUser(a.author, id))
+      .map(([_, a]) => a);
+    const total = validAuthors.reduce((s, a) => s + a.count, 0);
     const medals = ["🥇", "🥈", "🥉"];
     const lines = top.slice(0, 5).map((c, i) => {
       const pct = total > 0 ? ((c.count / total) * 100).toFixed(1) : "0.0";
@@ -1334,11 +1338,14 @@ async function route(
   if (url.pathname === "/api/chat-activity") {
     const chatAct = await readChatActivityState(blob).catch(() => ({ authors: {} }));
     const topChatters = getTopChatters(chatAct, 20);
-    const totalCount = Object.values(chatAct.authors).reduce((sum, a) => sum + a.count, 0);
+    const validAuthors = Object.entries(chatAct.authors)
+      .filter(([id, a]) => !isNightbotUser(a.author, id))
+      .map(([_, a]) => a);
+    const totalCount = validAuthors.reduce((sum, a) => sum + a.count, 0);
     return jsonResponse({
       ok: true,
       videoId: chatAct.videoId,
-      totalChatters: Object.keys(chatAct.authors).length,
+      totalChatters: validAuthors.length,
       totalMessages: totalCount,
       topChatters,
     });
@@ -1486,7 +1493,7 @@ async function route(
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.9",
+        version: "2.4.10",
         latencyMs: Date.now() - start,
         timestamp: kstIso,
       });
