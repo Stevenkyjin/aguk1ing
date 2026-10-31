@@ -1584,13 +1584,13 @@ function cut(text, max) {
   return chars.length > max ? chars.slice(0, max - 1).join("") + "\u2026" : text;
 }
 function escapeHtml(text) {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 function formatSpans(html) {
   return html.replace(/`([^`\n]{1,100})`/g, "<code>$1</code>").replace(/\*\*([^*\n]{1,100})\*\*/g, "<b>$1</b>");
 }
 function htmlToPlain(html) {
-  return html.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+  return html.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
 }
 function channelTag(channel) {
   const ch = String(channel ?? "");
@@ -8835,7 +8835,8 @@ function escapePoliceHtml(s) {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 async function loadPoliceData(ch) {
@@ -17815,13 +17816,14 @@ async function deletePermanentBan(blob, channelId) {
 }
 async function listPermanentBans(blob) {
   const map = /* @__PURE__ */ new Map();
-  for (const { key } of await listBlobKeys(blob, YT_PERM_BAN_PREFIX)) {
+  const permKeyEntries = await listBlobKeys(blob, YT_PERM_BAN_PREFIX);
+  const permResults = await Promise.all(permKeyEntries.map(async ({ key }) => {
     const cid = key.slice(YT_PERM_BAN_PREFIX.length);
-    if (!cid) continue;
+    if (!cid) return null;
     const rec = await blob.getJSON(key).catch(() => null);
-    if (!rec) continue;
+    if (!rec) return null;
     const ts = rec.timestamp || (rec.at ? Date.parse(rec.at) : 0);
-    map.set(cid, {
+    const record = {
       channelId: cid,
       displayName: String(rec.displayName || ""),
       banId: typeof rec.banId === "string" ? rec.banId : void 0,
@@ -17831,29 +17833,54 @@ async function listPermanentBans(blob) {
       kstTime: rec.kstTime || kstFullNow(ts || Date.now()),
       reason: String(rec.reason || "\uC601\uAD6C \uC228\uAE40 (/ban)"),
       source: rec.source || "bot"
-    });
+    };
+    return {
+      cid,
+      record
+    };
+  }));
+  for (const item of permResults) {
+    if (item) map.set(item.cid, item.record);
   }
-  for (const { key } of await listBlobKeys(blob, YT_BAN_PREFIX)) {
+  const banKeyEntries = await listBlobKeys(blob, YT_BAN_PREFIX);
+  const unmigratedKeys = banKeyEntries.filter(({ key }) => {
     const m = key.match(/_(UC[A-Za-z0-9_-]{20,})$/);
-    if (!m) continue;
-    const cid = m[1];
-    if (map.has(cid)) continue;
-    const rec = await blob.getJSON(key).catch(() => null);
-    if (rec && rec.kind === "permanent") {
-      const ts = Date.parse(String(rec.at || "")) || Date.now();
-      const permRec = {
-        channelId: cid,
-        displayName: typeof rec.displayName === "string" ? rec.displayName : "",
-        banId: typeof rec.banId === "string" ? rec.banId : void 0,
-        at: String(rec.at || new Date(ts).toISOString()),
-        timestamp: ts,
-        kstTime: kstFullNow(ts),
-        reason: typeof rec.reason === "string" && rec.reason ? rec.reason : "\uAE30\uC874 \uC601\uAD6C \uC228\uAE40 \uAE30\uB85D",
-        source: "legacy_migration"
-      };
-      map.set(cid, permRec);
-      await blob.setJSON(YT_PERM_BAN_PREFIX + cid, permRec).catch(() => {
-      });
+    return m && !map.has(m[1]);
+  });
+  if (unmigratedKeys.length > 0) {
+    const legacyResults = await Promise.all(unmigratedKeys.map(async ({ key }) => {
+      const m = key.match(/_(UC[A-Za-z0-9_-]{20,})$/);
+      if (!m) return null;
+      const cid = m[1];
+      const rec = await blob.getJSON(key).catch(() => null);
+      if (rec && rec.kind === "permanent") {
+        const ts = Date.parse(String(rec.at || "")) || Date.now();
+        const permRec = {
+          channelId: cid,
+          displayName: typeof rec.displayName === "string" ? rec.displayName : "",
+          banId: typeof rec.banId === "string" ? rec.banId : void 0,
+          at: String(rec.at || new Date(ts).toISOString()),
+          timestamp: ts,
+          kstTime: kstFullNow(ts),
+          reason: typeof rec.reason === "string" && rec.reason ? rec.reason : "\uAE30\uC874 \uC601\uAD6C \uC228\uAE40 \uAE30\uB85D",
+          source: "legacy_migration"
+        };
+        return {
+          key,
+          cid,
+          permRec
+        };
+      }
+      return null;
+    }));
+    for (const item of legacyResults) {
+      if (item) {
+        map.set(item.cid, item.permRec);
+        await blob.setJSON(YT_PERM_BAN_PREFIX + item.cid, item.permRec).catch(() => {
+        });
+        await blob.delete(item.key).catch(() => {
+        });
+      }
     }
   }
   return Array.from(map.values()).sort((a, b) => b.timestamp - a.timestamp);
@@ -23465,8 +23492,8 @@ async function main_default(req) {
     return applyGlobalSecurityHeaders(res, url);
   } catch (err) {
     if (err instanceof LockBusyError) {
-      const isNightbot = (url.pathname === "/" || !url.pathname.startsWith("/admin")) && url.searchParams.has("ch") && !url.pathname.startsWith("/api/");
-      if (isNightbot) {
+      const isNightbot2 = (url.pathname === "/" || !url.pathname.startsWith("/admin")) && url.searchParams.has("ch") && !url.pathname.startsWith("/api/");
+      if (isNightbot2) {
         return applyGlobalSecurityHeaders(textResponse(isNightbotTimer(req) ? "" : "\u23F3 \uB2E4\uB978 \uCC98\uB9AC\uC640 \uACB9\uCCE4\uC5B4\uC694. \uC7A0\uC2DC \uB4A4 \uB2E4\uC2DC \uD574 \uC8FC\uC138\uC694."), url);
       }
       return applyGlobalSecurityHeaders(jsonResponse({
@@ -23478,7 +23505,14 @@ async function main_default(req) {
       }), url);
     }
     console.error("\uC11C\uBC84 \uB0B4\uBD80 \uC624\uB958:", maskSensitive(String(err)));
-    throw err;
+    const isNightbot = (url.pathname === "/" || !url.pathname.startsWith("/admin")) && url.searchParams.has("ch") && !url.pathname.startsWith("/api/");
+    if (isNightbot) {
+      return applyGlobalSecurityHeaders(textResponse(isNightbotTimer(req) ? "" : "\u26A0\uFE0F \uC77C\uC2DC\uC801\uC778 \uC11C\uBC84 \uC624\uB958\uAC00 \uBC1C\uC0DD\uD588\uC5B4\uC694. \uC7A0\uC2DC \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694."), url);
+    }
+    return applyGlobalSecurityHeaders(jsonResponse({
+      ok: false,
+      error: "\uC11C\uBC84 \uB0B4\uBD80 \uC624\uB958\uAC00 \uBC1C\uC0DD\uD588\uC2B5\uB2C8\uB2E4."
+    }, 500), url);
   }
 }
 async function route(req, url, blob) {
@@ -23710,7 +23744,7 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.7",
+        version: "2.4.8",
         latencyMs: Date.now() - start,
         timestamp: kstIso
       });

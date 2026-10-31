@@ -345,13 +345,13 @@ function cut(text, max) {
   return chars.length > max ? chars.slice(0, max - 1).join("") + "\u2026" : text;
 }
 function escapeHtml(text) {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 function formatSpans(html) {
   return html.replace(/`([^`\n]{1,100})`/g, "<code>$1</code>").replace(/\*\*([^*\n]{1,100})\*\*/g, "<b>$1</b>");
 }
 function htmlToPlain(html) {
-  return html.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+  return html.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
 }
 function channelTag(channel) {
   const ch = String(channel ?? "");
