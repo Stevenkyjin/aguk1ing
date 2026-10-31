@@ -53,6 +53,7 @@ import {
 import {
   actorFact,
   clearProblem,
+  kstFullNow,
   notifyEvent,
   reportProblem,
   reportResolved,
@@ -72,7 +73,7 @@ const YT_STATE_TTL_MS = 10 * 60 * 1000;
 const YT_REFRESH_GUARD_KEY = "youtube_oauth_refresh_guard";
 const YT_STATE_CLEANUP_MAX = 20;
 const YT_FETCH_TIMEOUT_MS = 10_000;
-const YT_BAN_PREFIX = "youtube_ban_"; // banId 저장: youtube_ban_<videoId>_<targetChannelId> → { banId, ... } (해제용, 백업 제외)
+export const YT_BAN_PREFIX = "youtube_ban_"; // banId 저장: youtube_ban_<videoId>_<targetChannelId> → { banId, ... } (해제용, 백업 제외)
 const YT_BAN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const YT_PROBLEM_KEY = "youtube_oauth"; // notify.ts 상태형 문제 키
 const timeout = () => AbortSignal.timeout(YT_FETCH_TIMEOUT_MS);
@@ -779,13 +780,27 @@ export async function banUser(
     banId = (JSON.parse(text) as { id?: unknown }).id as string || "";
   } catch { /* 무시 */ }
   if (banId) {
+    const banReason = reason || (kind === "permanent" ? "채널에서 사용자 영구 숨김 (/ban)" : "채팅 금지");
     await blob.setJSON(YT_BAN_PREFIX + videoId + "_" + channelId, {
       banId,
       kind,
       seconds,
       at: new Date().toISOString(),
       displayName: displayName || "",
+      reason: banReason,
     }).catch(() => {});
+    if (kind === "permanent") {
+      await savePermanentBan(blob, {
+        channelId,
+        displayName: displayName || "",
+        banId,
+        videoId,
+        at: new Date().toISOString(),
+        timestamp: Date.now(),
+        reason: banReason,
+        source: reason.includes("telegram") ? "telegram" : reason.includes("도배") ? "spam" : "admin",
+      }).catch(() => {});
+    }
   }
   return { ok: true, channelId, displayName, banId, videoId };
 }
@@ -796,6 +811,7 @@ export type SavedBan = {
   kind: string;
   seconds: number;
   at: number;
+  reason?: string;
   expired: boolean;
 };
 
@@ -804,7 +820,7 @@ export async function listSavedBans(blob: BlobStore): Promise<SavedBan[]> {
   const out: SavedBan[] = [];
   const now = Date.now();
   for (const { key } of await listBlobKeys(blob, YT_BAN_PREFIX)) {
-    const m = key.match(/_(UC[A-Za-z0-9_-]{22})$/);
+    const m = key.match(/_(UC[A-Za-z0-9_-]{20,})$/);
     if (!m) continue;
     const rec = await blob.getJSON(key).catch(() => null) as {
       banId?: unknown;
@@ -812,6 +828,7 @@ export async function listSavedBans(blob: BlobStore): Promise<SavedBan[]> {
       seconds?: unknown;
       at?: unknown;
       displayName?: unknown;
+      reason?: unknown;
     } | null;
     const at = Date.parse(String(rec?.at || ""));
     if (
@@ -820,16 +837,346 @@ export async function listSavedBans(blob: BlobStore): Promise<SavedBan[]> {
     ) continue;
     const kind = String(rec.kind || "");
     const seconds = Number(rec.seconds) || 0;
+    const reason = typeof rec?.reason === "string" ? rec.reason : "";
     out.push({
       channelId: m[1],
       displayName: typeof rec.displayName === "string" ? rec.displayName : "",
       kind,
       seconds,
       at,
+      reason,
       expired: kind === "timeout" && seconds > 0 && at + seconds * 1000 < now,
     });
   }
   return out.sort((a, b) => b.at - a.at);
+}
+
+// ── C. 영구 숨김(Permanent Ban) 영구 보존 DB 및 대조 매칭 모델 ──────────────────
+export const YT_PERM_BAN_PREFIX = "yt_perm_ban_";
+
+export type PermanentBanRecord = {
+  channelId: string;
+  displayName: string;
+  banId?: string;
+  videoId?: string;
+  at: string;
+  timestamp: number;
+  kstTime: string;
+  reason: string;
+  source?: string;
+};
+
+export type BanMatchStatus = "matched" | "studio_only" | "bot_only";
+
+export type BanMatchItem = {
+  status: BanMatchStatus;
+  statusLabel: string;
+  displayName: string;
+  channelId: string;
+  handle?: string;
+  reason: string;
+  bannedAt: string;
+  timestamp: number;
+  kind: "permanent" | "timeout" | "unknown";
+  source?: string;
+};
+
+export type BanMatchResult = {
+  ok: true;
+  summary: {
+    totalStudio: number;
+    totalBot: number;
+    matchedCount: number;
+    studioOnlyCount: number;
+    botOnlyCount: number;
+    analyzedAt: string;
+  };
+  items: BanMatchItem[];
+};
+
+// 영구 숨김 사용자 저장 (7일 TTL과 무관하게 영구 보존)
+export async function savePermanentBan(
+  blob: BlobStore,
+  rec: {
+    channelId: string;
+    displayName?: string;
+    banId?: string;
+    videoId?: string;
+    at?: string;
+    timestamp?: number;
+    reason?: string;
+    source?: string;
+  },
+): Promise<PermanentBanRecord> {
+  const ts = rec.timestamp || (rec.at ? Date.parse(rec.at) : Date.now()) || Date.now();
+  const atIso = rec.at || new Date(ts).toISOString();
+  const kstTime = kstFullNow(ts);
+  const data: PermanentBanRecord = {
+    channelId: rec.channelId,
+    displayName: (rec.displayName || "").trim(),
+    banId: rec.banId,
+    videoId: rec.videoId,
+    at: atIso,
+    timestamp: ts,
+    kstTime,
+    reason: (rec.reason || "채널에서 사용자 영구 숨김 (/ban)").trim(),
+    source: rec.source || "system",
+  };
+  await blob.setJSON(YT_PERM_BAN_PREFIX + rec.channelId, data).catch(() => {});
+  return data;
+}
+
+// 영구 숨김 사용자 삭제 (차단 해제 시)
+export async function deletePermanentBan(
+  blob: BlobStore,
+  channelId: string,
+): Promise<boolean> {
+  try {
+    await blob.delete(YT_PERM_BAN_PREFIX + channelId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// 영구 숨김 사용자 목록 조회 (영구 보존 DB + 과거 yt_ban_* 소급 병합)
+export async function listPermanentBans(blob: BlobStore): Promise<PermanentBanRecord[]> {
+  const map = new Map<string, PermanentBanRecord>();
+
+  // 1. 전용 영구 보존 DB 조회 (yt_perm_ban_*)
+  for (const { key } of await listBlobKeys(blob, YT_PERM_BAN_PREFIX)) {
+    const cid = key.slice(YT_PERM_BAN_PREFIX.length);
+    if (!cid) continue;
+    const rec = await blob.getJSON(key).catch(() => null) as Partial<PermanentBanRecord> | null;
+    if (!rec) continue;
+    const ts = rec.timestamp || (rec.at ? Date.parse(rec.at) : 0);
+    map.set(cid, {
+      channelId: cid,
+      displayName: String(rec.displayName || ""),
+      banId: typeof rec.banId === "string" ? rec.banId : undefined,
+      videoId: typeof rec.videoId === "string" ? rec.videoId : undefined,
+      at: String(rec.at || new Date(ts || Date.now()).toISOString()),
+      timestamp: ts || Date.now(),
+      kstTime: rec.kstTime || kstFullNow(ts || Date.now()),
+      reason: String(rec.reason || "영구 숨김 (/ban)"),
+      source: rec.source || "bot",
+    });
+  }
+
+  // 2. 과거 YT_BAN_PREFIX (yt_ban_*) 중 kind === "permanent" 인 레코드 소급 병합 및 자동 마이그레이션
+  for (const { key } of await listBlobKeys(blob, YT_BAN_PREFIX)) {
+    const m = key.match(/_(UC[A-Za-z0-9_-]{20,})$/);
+    if (!m) continue;
+    const cid = m[1];
+    if (map.has(cid)) continue;
+    const rec = await blob.getJSON(key).catch(() => null) as {
+      banId?: unknown;
+      kind?: unknown;
+      seconds?: unknown;
+      at?: unknown;
+      displayName?: unknown;
+      reason?: unknown;
+    } | null;
+    if (rec && rec.kind === "permanent") {
+      const ts = Date.parse(String(rec.at || "")) || Date.now();
+      const permRec: PermanentBanRecord = {
+        channelId: cid,
+        displayName: typeof rec.displayName === "string" ? rec.displayName : "",
+        banId: typeof rec.banId === "string" ? rec.banId : undefined,
+        at: String(rec.at || new Date(ts).toISOString()),
+        timestamp: ts,
+        kstTime: kstFullNow(ts),
+        reason: typeof rec.reason === "string" && rec.reason ? rec.reason : "기존 영구 숨김 기록",
+        source: "legacy_migration",
+      };
+      map.set(cid, permRec);
+      await blob.setJSON(YT_PERM_BAN_PREFIX + cid, permRec).catch(() => {});
+    }
+  }
+
+  return Array.from(map.values()).sort((a, b) => b.timestamp - a.timestamp);
+}
+
+// YouTube 스튜디오의 숨겨진 사용자 복사 텍스트 파싱
+export function parseStudioHiddenInput(raw: string): {
+  raw: string;
+  channelId?: string;
+  handle?: string;
+  displayName: string;
+}[] {
+  const lines = raw.split(/[\r\n,;]+/);
+  const out: { raw: string; channelId?: string; handle?: string; displayName: string }[] = [];
+  const seen = new Set<string>();
+
+  for (let line of lines) {
+    line = line.trim();
+    if (!line) continue;
+    if (/^[xX×]$/.test(line)) continue;
+
+    let channelId: string | undefined;
+    let handle: string | undefined;
+    let displayName = line;
+
+    // URL 형식 매칭: https://www.youtube.com/channel/UC... or https://www.youtube.com/@handle
+    const urlCid = line.match(/(?:youtube\.com\/channel\/)(UC[A-Za-z0-9_-]{20,})/i);
+    if (urlCid) {
+      channelId = urlCid[1];
+    }
+    const urlHandle = line.match(/(?:youtube\.com\/)(@[A-Za-z0-9._-]+)/i);
+    if (urlHandle) {
+      handle = urlHandle[1];
+    }
+
+    // 직접 Channel ID 매칭 (UC...)
+    const directCid = line.match(/\b(UC[A-Za-z0-9_-]{20,})\b/);
+    if (directCid) {
+      channelId = directCid[1];
+    }
+
+    // 직접 @핸들 매칭
+    const directHandle = line.match(/(@[A-Za-z0-9._-]+)/);
+    if (directHandle) {
+      handle = directHandle[1];
+    }
+
+    // 이름 (괄호 안의 핸들) 형태: "홍길동 (@gildong)"
+    const nameWithHandle = line.match(/^([^(]+)\s*\((@[A-Za-z0-9._-]+)\)$/);
+    if (nameWithHandle) {
+      displayName = nameWithHandle[1].trim();
+      handle = nameWithHandle[2].trim();
+    } else if (line.startsWith("https://")) {
+      displayName = handle || channelId || line;
+    }
+
+    const dedupKey = (channelId || handle || displayName).toLowerCase().replace(/^@/, "");
+    if (seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+
+    out.push({
+      raw: line,
+      channelId,
+      handle,
+      displayName,
+    });
+  }
+
+  return out;
+}
+
+// 유튜브 스튜디오 명단과 봇 DB 대조 매칭
+export async function matchBansWithStudio(
+  blob: BlobStore,
+  studioInput: string,
+): Promise<BanMatchResult> {
+  const permBans = await listPermanentBans(blob);
+  const savedBans = await listSavedBans(blob);
+  const studioEntries = parseStudioHiddenInput(studioInput);
+
+  const matchedCids = new Set<string>();
+  const items: BanMatchItem[] = [];
+
+  for (const s of studioEntries) {
+    const sNameNorm = s.displayName.replace(/^@/, "").toLowerCase();
+    const sHandleNorm = s.handle ? s.handle.replace(/^@/, "").toLowerCase() : "";
+
+    // 1. 영구 숨김 DB에서 매칭
+    const foundPerm = permBans.find((b) => {
+      if (s.channelId && b.channelId === s.channelId) return true;
+      const bNameNorm = b.displayName.replace(/^@/, "").toLowerCase();
+      if (sHandleNorm && bNameNorm === sHandleNorm) return true;
+      if (sNameNorm && bNameNorm === sNameNorm) return true;
+      return false;
+    });
+
+    if (foundPerm) {
+      matchedCids.add(foundPerm.channelId);
+      items.push({
+        status: "matched",
+        statusLabel: "🟢 일치",
+        displayName: foundPerm.displayName || s.displayName,
+        channelId: foundPerm.channelId,
+        handle: s.handle,
+        reason: foundPerm.reason || "영구 숨김 (/ban)",
+        bannedAt: foundPerm.kstTime || kstFullNow(foundPerm.timestamp),
+        timestamp: foundPerm.timestamp,
+        kind: "permanent",
+        source: foundPerm.source,
+      });
+      continue;
+    }
+
+    // 2. 임시 채금 기록에서 매칭 (과거 타임아웃 이력 확인)
+    const foundSaved = savedBans.find((b) => {
+      if (s.channelId && b.channelId === s.channelId) return true;
+      const bNameNorm = b.displayName.replace(/^@/, "").toLowerCase();
+      if (sHandleNorm && bNameNorm === sHandleNorm) return true;
+      if (sNameNorm && bNameNorm === sNameNorm) return true;
+      return false;
+    });
+
+    if (foundSaved) {
+      matchedCids.add(foundSaved.channelId);
+      items.push({
+        status: "matched",
+        statusLabel: "🟢 일치 (임시채금 이력)",
+        displayName: foundSaved.displayName || s.displayName,
+        channelId: foundSaved.channelId,
+        handle: s.handle,
+        reason: foundSaved.reason || `${Math.round(foundSaved.seconds / 60)}분 채금`,
+        bannedAt: kstFullNow(foundSaved.at),
+        timestamp: foundSaved.at,
+        kind: foundSaved.kind === "permanent" ? "permanent" : "timeout",
+      });
+      continue;
+    }
+
+    // 3. 봇 DB에 없는 유튜브 스튜디오 단독 등록자
+    items.push({
+      status: "studio_only",
+      statusLabel: "🟡 유튜브 단독",
+      displayName: s.displayName,
+      channelId: s.channelId || "",
+      handle: s.handle,
+      reason: "유튜브 스튜디오 직접 등록 (봇 기록 없음 - 스트리머/매니저 수동 차단)",
+      bannedAt: "-",
+      timestamp: 0,
+      kind: "permanent",
+    });
+  }
+
+  // 4. 봇 영구 DB에는 있으나 유튜브 스튜디오 명단에 없는 사용자 (봇 단독)
+  for (const b of permBans) {
+    if (!matchedCids.has(b.channelId)) {
+      items.push({
+        status: "bot_only",
+        statusLabel: "🔴 봇 기록 단독",
+        displayName: b.displayName || b.channelId,
+        channelId: b.channelId,
+        reason: b.reason || "영구 숨김 (/ban)",
+        bannedAt: b.kstTime || kstFullNow(b.timestamp),
+        timestamp: b.timestamp,
+        kind: "permanent",
+        source: b.source,
+      });
+    }
+  }
+
+  const matchedCount = items.filter((x) => x.status === "matched").length;
+  const studioOnlyCount = items.filter((x) => x.status === "studio_only").length;
+  const botOnlyCount = items.filter((x) => x.status === "bot_only").length;
+
+  return {
+    ok: true,
+    summary: {
+      totalStudio: studioEntries.length,
+      totalBot: permBans.length,
+      matchedCount,
+      studioOnlyCount,
+      botOnlyCount,
+      analyzedAt: kstFullNow(),
+    },
+    items,
+  };
 }
 
 // 채금 해제. target = 채널ID(UC...) · 채금할 때의 표시 이름 · banId
@@ -864,7 +1211,7 @@ export async function unbanUser(
     if (typeof rec?.banId !== "string" || !rec.banId || !Number.isFinite(at)) {
       continue;
     }
-    if (now - at > YT_BAN_TTL_MS) {
+    if (rec.kind !== "permanent" && now - at > YT_BAN_TTL_MS) {
       await blob.delete(key).catch(() => {});
       continue;
     }
@@ -885,6 +1232,32 @@ export async function unbanUser(
     }
   }
 
+  if (!best) {
+    const permBans = await listPermanentBans(blob);
+    const foundPerm = permBans.find((p) => {
+      const byChannel = /^UC/.test(t) && p.channelId === t;
+      const byName = p.displayName && p.displayName.replace(/^@/, "").toLowerCase() === want;
+      const byBanId = p.banId === t;
+      return byChannel || byName || byBanId;
+    });
+    if (foundPerm) {
+      best = {
+        key: YT_PERM_BAN_PREFIX + foundPerm.channelId,
+        banId: foundPerm.banId || "",
+        kind: "permanent",
+        seconds: 0,
+        at: foundPerm.timestamp,
+      };
+    }
+  }
+
+  const cidMatch = best?.key.match(/_(UC[A-Za-z0-9_-]{20,})$/);
+  const bestChannelId = cidMatch
+    ? cidMatch[1]
+    : (best?.key.startsWith(YT_PERM_BAN_PREFIX)
+      ? best.key.slice(YT_PERM_BAN_PREFIX.length)
+      : (/^UC/.test(t) ? t : ""));
+
   let banId = "";
   if (best) {
     // 시간이 지나 이미 풀린 타임아웃이면 API 를 부르지 않는다
@@ -893,6 +1266,7 @@ export async function unbanUser(
       best.at + best.seconds * 1000 < now
     ) {
       await blob.delete(best.key).catch(() => {});
+      if (bestChannelId) await deletePermanentBan(blob, bestChannelId).catch(() => {});
       return { ok: true, note: "이미 시간이 지나 풀린 타임아웃이에요." };
     }
     banId = best.banId;
@@ -906,6 +1280,13 @@ export async function unbanUser(
     throw new Error(
       `저장된 채금 기록에서 "${t}"를 찾지 못했어요. 채금할 때 표시된 이름이나 채널ID(UC...)로 다시 해 주세요. /unban 만 보내면 저장된 목록을 볼 수 있어요.`,
     );
+  }
+
+  // API banId가 없는 경우 (수동 등록 또는 임포트) DB 정리 후 완료
+  if (!banId) {
+    if (best) await blob.delete(best.key).catch(() => {});
+    if (bestChannelId) await deletePermanentBan(blob, bestChannelId).catch(() => {});
+    return { ok: true, note: "봇 DB에서 영구 숨김 기록을 해제했습니다." };
   }
 
   const send = async (token: string) =>
@@ -926,12 +1307,14 @@ export async function unbanUser(
   }
   if (res.ok || res.status === 204) {
     if (best) await blob.delete(best.key).catch(() => {});
+    if (bestChannelId) await deletePermanentBan(blob, bestChannelId).catch(() => {});
     return { ok: true };
   }
   const text = await res.text().catch(() => "");
   if (res.status === 400 || res.status === 404) {
     // 이미 풀렸거나, 끝난 방송의 채금이거나, 스튜디오에서 직접 해제한 것 → 기록도 정리
     if (best) await blob.delete(best.key).catch(() => {});
+    if (bestChannelId) await deletePermanentBan(blob, bestChannelId).catch(() => {});
     throw new Error(
       "YouTube가 이 채금을 찾지 못했어요. 이미 풀렸거나 끝난 방송의 채금일 수 있어요. " +
         "아직 채팅을 못 한다면 YouTube 스튜디오 → 설정 → 커뮤니티 → 숨겨진 사용자에서 해제해 주세요.",
@@ -1063,6 +1446,89 @@ export async function handleYoutubeUnban(
       ok: false,
       error: err instanceof Error ? err.message : String(err),
     }, 400);
+  }
+}
+
+// GET /admin/youtube-permanent-bans
+export async function handleYoutubePermanentBans(
+  req: Request,
+  _url: URL,
+  blob: BlobStore,
+): Promise<Response> {
+  const adminUser = await getAuthenticatedAdminUser(req);
+  if (!adminUser) return unauthorizedResponse();
+  try {
+    const bans = await listPermanentBans(blob);
+    return jsonResponse({ ok: true, bans, total: bans.length });
+  } catch (err) {
+    return jsonResponse({
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    }, 500);
+  }
+}
+
+// POST /admin/youtube-match-bans { input: string }
+export async function handleYoutubeMatchBans(
+  req: Request,
+  url: URL,
+  blob: BlobStore,
+): Promise<Response> {
+  const adminUser = await getAuthenticatedAdminUser(req);
+  if (!adminUser) return unauthorizedResponse();
+  if (!sameOrigin(req, url)) return forbiddenResponse();
+  let body: { input?: unknown } = {};
+  try {
+    body = await req.json() as typeof body;
+  } catch {
+    return jsonResponse({ ok: false, error: "JSON body 필요" }, 400);
+  }
+  const input = String(body.input || "");
+  try {
+    const result = await matchBansWithStudio(blob, input);
+    return jsonResponse(result);
+  } catch (err) {
+    return jsonResponse({
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    }, 500);
+  }
+}
+
+// POST /admin/youtube-permanent-ban-save { channelId, displayName?, reason? }
+export async function handleYoutubePermanentBanSave(
+  req: Request,
+  url: URL,
+  blob: BlobStore,
+): Promise<Response> {
+  const adminUser = await getAuthenticatedAdminUser(req);
+  if (!adminUser) return unauthorizedResponse();
+  if (!sameOrigin(req, url)) return forbiddenResponse();
+  let body: { channelId?: unknown; displayName?: unknown; reason?: unknown } = {};
+  try {
+    body = await req.json() as typeof body;
+  } catch {
+    return jsonResponse({ ok: false, error: "JSON body 필요" }, 400);
+  }
+  const channelId = String(body.channelId || "").trim();
+  if (!channelId) {
+    return jsonResponse({ ok: false, error: "channelId 필요" }, 400);
+  }
+  const displayName = String(body.displayName || "").trim();
+  const reason = String(body.reason || "유튜브 스튜디오 숨김 사용자 동기화").trim();
+  try {
+    const saved = await savePermanentBan(blob, {
+      channelId,
+      displayName,
+      reason,
+      source: `admin_${adminUser}`,
+    });
+    return jsonResponse({ ok: true, saved });
+  } catch (err) {
+    return jsonResponse({
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    }, 500);
   }
 }
 

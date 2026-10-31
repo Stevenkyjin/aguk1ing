@@ -42,6 +42,7 @@ import { changeMaintenance, SCOPE_NAMES, timersLine } from "./bot_control.ts";
 import {
   banUser,
   hideUser,
+  listPermanentBans,
   listSavedBans,
   parseTimeoutArgs,
   unbanUser,
@@ -830,32 +831,64 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
   };
 }
 
-// /unban (대상 없이) — 봇에 저장된 채금 목록. 이름이 비어 있으면 채널ID로 해제하면 된다.
+// /unban (대상 없이) — 봇에 저장된 채금 및 영구 숨김 목록. 이름이 비어 있으면 채널ID로 해제하면 된다.
 async function banListReply(blob: BlobStore): Promise<TgReply> {
-  const bans = (await listSavedBans(blob)).filter((b) => !b.expired);
+  const [savedBans, permBans] = await Promise.all([
+    listSavedBans(blob).then((list) => list.filter((b) => !b.expired)).catch(() => []),
+    listPermanentBans(blob).catch(() => []),
+  ]);
+
+  const map = new Map<
+    string,
+    {
+      displayName: string;
+      channelId: string;
+      kind: string;
+      seconds: number;
+      at: number;
+      reason?: string;
+    }
+  >();
+  for (const p of permBans) {
+    map.set(p.channelId, {
+      displayName: p.displayName,
+      channelId: p.channelId,
+      kind: "permanent",
+      seconds: 0,
+      at: p.timestamp,
+      reason: p.reason,
+    });
+  }
+  for (const b of savedBans) {
+    map.set(b.channelId, b);
+  }
+
+  const allBans = Array.from(map.values()).sort((a, b) => b.at - a.at);
   const usage = "해제: /unban 이름 · /unban UC... (이름이 없으면 채널ID로)";
-  if (!bans.length) {
+  if (!allBans.length) {
     return {
       title: "저장된 채금 기록이 없어요",
       body: {
         lines: [usage],
         hint:
-          "봇 밖에서 걸었거나 7일이 지난 채금은 YouTube 스튜디오 → 설정 → 커뮤니티 → 숨겨진 사용자에서 해제해 주세요.",
+          "봇 밖에서 걸었거나 스튜디오에서 직접 설정한 채금은 YouTube 스튜디오 → 설정 → 커뮤니티 → 숨겨진 사용자에서 해제해 주세요.",
       },
     };
   }
-  const shown = bans.slice(0, BAN_LIST_MAX);
+  const shown = allBans.slice(0, BAN_LIST_MAX);
   return {
-    title: "저장된 채금",
-    suffix: `${bans.length}건 · 최근 7일`,
+    title: "저장된 채금 및 영구 숨김 목록",
+    suffix: `${allBans.length}건 (영구 ${permBans.length}건)`,
     body: {
       lines: [
-        ...shown.map((b) =>
-          `${b.displayName || "(이름 없음)"} · ${b.channelId} · ${
-            b.kind === "permanent" ? "영구" : `${b.seconds}초`
-          } · ${kstLabel(b.at)}`
-        ),
-        bans.length > shown.length ? `…외 ${bans.length - shown.length}건` : "",
+        ...shown.map((b) => {
+          const kindStr = b.kind === "permanent"
+            ? "영구 숨김"
+            : `${Math.round(b.seconds / 60)}분`;
+          const reasonStr = b.reason ? ` · ${b.reason}` : "";
+          return `• ${b.displayName || "(이름 없음)"} (${b.channelId}) · ${kindStr} · ${kstLabel(b.at)}${reasonStr}`;
+        }),
+        allBans.length > shown.length ? `…외 ${allBans.length - shown.length}건` : "",
         usage,
       ],
     },

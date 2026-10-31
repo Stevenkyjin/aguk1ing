@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.4.6] - 2026-10-31
+
+### Added
+- **YouTube 숨겨진 사용자 명단 매칭 분석기 (웹 관리자 대조기) & 영구 숨김 DB 영구 보존 분리 (`youtube_mod.ts`, `admin_panels.ts`, `admin_parts.ts`, `main.ts`, `tg_commands.ts`)**:
+  - **웹 관리자(`/admin` 폴리스 탭) 대조 도구 (Plan A)**:
+    - 구글 공식 YouTube Data API v3의 `liveChatBans.list` 미제공 및 YouTube Studio 비공개 웹 콘솔 제약을 보완하기 위해, 스튜디오의 "숨겨진 사용자" 명단을 붙여넣어 봇 DB와 대조 분석하는 매칭 도구 구현.
+    - **🟢 일치** (봇 제재 + 스튜디오 모두 등록), **🟡 유튜브 단독** (스튜디오에서 직접 숨긴 사용자), **🔴 봇 단독** (봇 DB에만 있고 스튜디오에서 해제/누락된 사용자) 3분류 요약 통계 및 실시간 검색/필터 테이블 제공.
+    - 유튜브 단독 대상자를 봇 DB에 동기화하는 `+ 봇DB 등록` 버튼, 봇 단독 대상자 차단 해제 버튼, 대조 결과 CSV 다운로드 기능 탑재.
+  - **영구 숨김(Permanent Ban) 영구 보존 DB 분리 (Plan C)**:
+    - 임시 채금 보관용 7일 TTL(`YT_BAN_TTL_MS`)과 분리하여, 영구 숨김 대상자는 `yt_perm_ban_${channelId}`에 영구 보존(`savePermanentBan`, `listPermanentBans`, `deletePermanentBan`).
+    - 과거 `yt_ban_*`에 저장된 영구 숨김 기록 자동 감지 및 소급 마이그레이션 지원.
+  - **제재 사유 및 일시(KST) 전수 표시 & 보존**:
+    - 모든 제재 레코드에 사유(도배 3차 누적, 신고 누적, 관리자 수동 등)와 일시(`YYYY-MM-DD HH:mm:ss KST`)를 필수 보존하고, 관리자 대조 테이블 및 CSV에 명확히 표출.
+    - 텔레그램 `/unban` 목록에서도 7일이 지난 영구 숨김 사용자까지 사유 및 시간과 함께 누락 없이 조회 및 해제 가능.
+  - **신규 API 엔드포인트**:
+    - `GET /admin/youtube-permanent-bans` (`/api/bans/permanent`): 봇 영구 숨김 전체 목록 조회
+    - `POST /admin/youtube-match-bans` (`/api/bans/match`): 유튜브 스튜디오 명단 대조 분석
+    - `POST /admin/youtube-permanent-ban-save` (`/api/bans/permanent/save`): 영구 숨김 수동 동기화 등록
+
 ## [2.4.5] - 2026-10-31
 
 ### Changed

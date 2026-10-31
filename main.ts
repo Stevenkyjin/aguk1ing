@@ -149,8 +149,12 @@ import {
   handleYoutubeCallback,
   handleYoutubeConnect,
   handleYoutubeDisconnect,
+  handleYoutubeMatchBans,
+  handleYoutubePermanentBanSave,
+  handleYoutubePermanentBans,
   handleYoutubeStatus,
   handleYoutubeUnban,
+  listPermanentBans,
   listSavedBans,
 } from "./youtube_mod.ts";
 import { changeMaintenance, maintenanceBody } from "./bot_control.ts";
@@ -1456,7 +1460,7 @@ async function route(
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.5",
+        version: "2.4.6",
         latencyMs: Date.now() - start,
         timestamp: kstIso,
       });
@@ -1553,6 +1557,26 @@ async function route(
   }
   if (url.pathname === "/admin/youtube-unban" && req.method === "POST") {
     return handleYoutubeUnban(req, url, blob);
+  }
+  if (
+    url.pathname === "/admin/youtube-permanent-bans" ||
+    url.pathname === "/api/bans/permanent"
+  ) {
+    return handleYoutubePermanentBans(req, url, blob);
+  }
+  if (
+    (url.pathname === "/admin/youtube-match-bans" ||
+      url.pathname === "/api/bans/match") &&
+    req.method === "POST"
+  ) {
+    return handleYoutubeMatchBans(req, url, blob);
+  }
+  if (
+    (url.pathname === "/admin/youtube-permanent-ban-save" ||
+      url.pathname === "/api/bans/permanent/save") &&
+    req.method === "POST"
+  ) {
+    return handleYoutubePermanentBanSave(req, url, blob);
   }
   if (url.pathname === "/admin/announce") {
     return handleAdminAnnouncement(req, url, blob);

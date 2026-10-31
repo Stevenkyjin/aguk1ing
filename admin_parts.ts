@@ -2152,4 +2152,274 @@ document.getElementById("policeProtectInput")?.addEventListener("keydown", (e) =
 document.getElementById("policeLogSearch")?.addEventListener("input", () => {
   renderPoliceLogs();
 });
+
+// ── YouTube 숨겨진 사용자 명단 대조기 (Match Tool) ──────────────────
+let banMatchItems = [];
+let banMatchFilter = "all";
+
+function renderBanMatchTable() {
+  const container = document.getElementById("banMatchTableContainer");
+  if (!container) return;
+  const q = (document.getElementById("banMatchSearch")?.value || "").trim().toLowerCase();
+
+  const filtered = banMatchItems.filter(item => {
+    if (banMatchFilter === "matched" && item.status !== "matched") return false;
+    if (banMatchFilter === "studio_only" && item.status !== "studio_only") return false;
+    if (banMatchFilter === "bot_only" && item.status !== "bot_only") return false;
+
+    if (!q) return true;
+    return (item.displayName || "").toLowerCase().includes(q) ||
+      (item.channelId || "").toLowerCase().includes(q) ||
+      (item.handle || "").toLowerCase().includes(q) ||
+      (item.reason || "").toLowerCase().includes(q);
+  });
+
+  if (!filtered.length) {
+    container.innerHTML = '<p class="card-hint" style="padding:16px 0;text-align:center;">조건에 일치하는 대조 결과가 없습니다.</p>';
+    return;
+  }
+
+  let html = '<table class="police-table"><thead><tr>' +
+    '<th style="width:110px;">상태</th>' +
+    '<th style="width:160px;">시청자(이름/핸들)</th>' +
+    '<th style="width:170px;">채널 ID</th>' +
+    '<th>제재 사유</th>' +
+    '<th style="width:150px;white-space:nowrap;">제재 일시(KST)</th>' +
+    '<th style="width:110px;text-align:center;">관리 작업</th>' +
+    '</tr></thead><tbody>';
+
+  html += filtered.map(item => {
+    let statusBadge = '';
+    if (item.status === 'matched') {
+      statusBadge = '<span class="badge" style="color:var(--c-go);border-color:var(--c-go);margin:0;">' + escapePoliceHtml(item.statusLabel || "🟢 일치") + '</span>';
+    } else if (item.status === 'studio_only') {
+      statusBadge = '<span class="badge" style="color:var(--c-warn);border-color:var(--c-warn);margin:0;">' + escapePoliceHtml(item.statusLabel || "🟡 유튜브 단독") + '</span>';
+    } else {
+      statusBadge = '<span class="badge" style="color:var(--c-danger);border-color:var(--c-danger);margin:0;">' + escapePoliceHtml(item.statusLabel || "🔴 봇 단독") + '</span>';
+    }
+
+    const channelLink = item.channelId && item.channelId.startsWith("UC")
+      ? '<a href="https://www.youtube.com/channel/' + encodeURIComponent(item.channelId) + '" target="_blank" rel="noopener noreferrer" style="color:var(--c-accent);text-decoration:none;">' + escapePoliceHtml(item.channelId) + '</a>'
+      : (item.channelId ? escapePoliceHtml(item.channelId) : '<span style="color:var(--c-text-3);">-</span>');
+
+    let actionBtn = '';
+    if (item.status === 'studio_only') {
+      actionBtn = '<button class="btn btn-sm btn-quiet" type="button" data-sync-studio="' + escapePoliceHtml(item.channelId || item.displayName) + '" data-sync-name="' + escapePoliceHtml(item.displayName) + '" title="봇 영구 DB에 등록">+ 봇DB 등록</button>';
+    } else {
+      actionBtn = '<button class="btn btn-sm btn-quiet" type="button" data-unban-target="' + escapePoliceHtml(item.channelId || item.displayName) + '" title="차단 해제">해제</button>';
+    }
+
+    return '<tr>' +
+      '<td style="white-space:nowrap;">' + statusBadge + '</td>' +
+      '<td style="white-space:nowrap;"><b>' + escapePoliceHtml(item.displayName) + '</b>' + (item.handle ? ' <small style="color:var(--c-text-3);">(' + escapePoliceHtml(item.handle) + ')</small>' : '') + '</td>' +
+      '<td style="white-space:nowrap;font-family:monospace;font-size:12px;">' + channelLink + '</td>' +
+      '<td style="max-width:320px;overflow:hidden;text-overflow:ellipsis;" title="' + escapePoliceHtml(item.reason || "") + '">' + escapePoliceHtml(item.reason || "-") + '</td>' +
+      '<td style="white-space:nowrap;font-size:12px;color:var(--c-text-2);">' + escapePoliceHtml(item.bannedAt || "-") + '</td>' +
+      '<td style="white-space:nowrap;text-align:center;">' + actionBtn + '</td>' +
+      '</tr>';
+  }).join("");
+
+  html += '</tbody></table>';
+  container.innerHTML = html;
+
+  // 동기화 등록 버튼 이벤트
+  container.querySelectorAll("[data-sync-studio]").forEach(btn => {
+    btn.onclick = async () => {
+      const cid = btn.dataset.syncStudio;
+      const dName = btn.dataset.syncName || cid;
+      btn.disabled = true;
+      btn.textContent = "등록 중...";
+      try {
+        const res = await fetchJson(API + "admin/youtube-permanent-ban-save", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ channelId: cid, displayName: dName, reason: "유튜브 스튜디오 직접 등록 동기화" })
+        });
+        if (!res || !res.ok) throw new Error(res && res.error || "등록 실패");
+        const it = banMatchItems.find(x => (x.channelId === cid || x.displayName === dName));
+        if (it) {
+          it.status = "matched";
+          it.statusLabel = "🟢 일치 (동기화 완료)";
+          it.reason = "유튜브 스튜디오 직접 등록 동기화";
+        }
+        renderBanMatchTable();
+      } catch (err) {
+        alert("동기화 등록 실패: " + errorMessage(err));
+        btn.disabled = false;
+        btn.textContent = "+ 봇DB 등록";
+      }
+    };
+  });
+
+  // 차단 해제 버튼 이벤트
+  container.querySelectorAll("[data-unban-target]").forEach(btn => {
+    btn.onclick = async () => {
+      const target = btn.dataset.unbanTarget;
+      if (!(await uiConfirm("차단 해제 확인", target + " 대상의 차단을 해제하시겠습니까?", "해제", false))) return;
+      btn.disabled = true;
+      btn.textContent = "해제 중...";
+      try {
+        const res = await fetchJson(API + "admin/youtube-unban", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ target })
+        });
+        if (!res || !res.ok) throw new Error(res && res.error || "해제 실패");
+        banMatchItems = banMatchItems.filter(x => x.channelId !== target && x.displayName !== target);
+        renderBanMatchTable();
+      } catch (err) {
+        alert("차단 해제 실패: " + errorMessage(err));
+        btn.disabled = false;
+        btn.textContent = "해제";
+      }
+    };
+  });
+}
+
+async function runBanMatching() {
+  const inputEl = document.getElementById("banMatchInput");
+  const statusEl = document.getElementById("banMatchStatus");
+  const input = (inputEl?.value || "").trim();
+  if (!input) {
+    alert("YouTube 스튜디오의 숨겨진 사용자 명단을 붙여넣어 주세요.");
+    inputEl?.focus();
+    return;
+  }
+  if (statusEl) {
+    statusEl.textContent = "명단 대조 분석 중...";
+    statusEl.className = "card-hint";
+  }
+
+  try {
+    const res = await fetchJson(API + "admin/youtube-match-bans", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ input })
+    });
+    if (!res || !res.ok) throw new Error(res && res.error || "분석 실패");
+
+    banMatchItems = Array.isArray(res.items) ? res.items : [];
+
+    const summary = res.summary || {};
+    document.getElementById("banMatchMatchedCount").textContent = summary.matchedCount || 0;
+    document.getElementById("banMatchStudioOnlyCount").textContent = summary.studioOnlyCount || 0;
+    document.getElementById("banMatchBotOnlyCount").textContent = summary.botOnlyCount || 0;
+    document.getElementById("banMatchBotTotalCount").textContent = summary.totalBot || 0;
+
+    document.getElementById("banMatchSummaryGrid").style.display = "grid";
+    document.getElementById("banMatchFilterBar").style.display = "flex";
+
+    renderBanMatchTable();
+    if (statusEl) {
+      statusEl.textContent = "분석 완료 (" + (summary.analyzedAt || "") + ")";
+      statusEl.className = "card-hint";
+    }
+  } catch (err) {
+    if (statusEl) {
+      statusEl.textContent = "분석 오류: " + errorMessage(err);
+      statusEl.className = "card-note err";
+    }
+  }
+}
+
+async function loadBotPermanentBans() {
+  const statusEl = document.getElementById("banMatchStatus");
+  if (statusEl) {
+    statusEl.textContent = "봇 영구 숨김 목록 불러오는 중...";
+    statusEl.className = "card-hint";
+  }
+  try {
+    const res = await fetchJson(API + "admin/youtube-permanent-bans");
+    if (!res || !res.ok) throw new Error(res && res.error || "조회 실패");
+
+    const bans = Array.isArray(res.bans) ? res.bans : [];
+    banMatchItems = bans.map(b => ({
+      status: "bot_only",
+      statusLabel: "🔴 봇 DB 등록",
+      displayName: b.displayName || b.channelId,
+      channelId: b.channelId,
+      reason: b.reason || "영구 숨김 (/ban)",
+      bannedAt: b.kstTime || "-",
+      timestamp: b.timestamp || 0,
+      kind: "permanent"
+    }));
+
+    document.getElementById("banMatchMatchedCount").textContent = "0";
+    document.getElementById("banMatchStudioOnlyCount").textContent = "0";
+    document.getElementById("banMatchBotOnlyCount").textContent = bans.length;
+    document.getElementById("banMatchBotTotalCount").textContent = bans.length;
+
+    document.getElementById("banMatchSummaryGrid").style.display = "grid";
+    document.getElementById("banMatchFilterBar").style.display = "flex";
+
+    renderBanMatchTable();
+    if (statusEl) {
+      statusEl.textContent = "봇 영구 DB " + bans.length + "명 조회 완료";
+      statusEl.className = "card-hint";
+    }
+  } catch (err) {
+    if (statusEl) {
+      statusEl.textContent = "조회 실패: " + errorMessage(err);
+      statusEl.className = "card-note err";
+    }
+  }
+}
+
+document.getElementById("banMatchBtn")?.addEventListener("click", runBanMatching);
+document.getElementById("banLoadPermBtn")?.addEventListener("click", loadBotPermanentBans);
+document.getElementById("banMatchClearBtn")?.addEventListener("click", () => {
+  const inputEl = document.getElementById("banMatchInput");
+  if (inputEl) inputEl.value = "";
+  const statusEl = document.getElementById("banMatchStatus");
+  if (statusEl) statusEl.textContent = "";
+  banMatchItems = [];
+  document.getElementById("banMatchSummaryGrid").style.display = "none";
+  document.getElementById("banMatchFilterBar").style.display = "none";
+  const container = document.getElementById("banMatchTableContainer");
+  if (container) container.innerHTML = "";
+});
+
+document.querySelectorAll("[data-match-filter]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    banMatchFilter = btn.dataset.matchFilter || "all";
+    document.querySelectorAll("[data-match-filter]").forEach(b => {
+      b.className = b.dataset.matchFilter === banMatchFilter ? "btn btn-sm btn-primary" : "btn btn-sm btn-quiet";
+    });
+    renderBanMatchTable();
+  });
+});
+
+document.getElementById("banMatchSearch")?.addEventListener("input", () => {
+  renderBanMatchTable();
+});
+
+document.getElementById("banMatchCsvBtn")?.addEventListener("click", () => {
+  if (!banMatchItems.length) {
+    alert("내보낼 대조 결과 데이터가 없습니다.");
+    return;
+  }
+  const rows = [
+    ["상태", "시청자(이름)", "핸들", "채널ID", "제재사유", "제재일시(KST)"]
+  ];
+  for (const it of banMatchItems) {
+    rows.push([
+      it.statusLabel || it.status,
+      it.displayName || "",
+      it.handle || "",
+      it.channelId || "",
+      it.reason || "",
+      it.bannedAt || ""
+    ]);
+  }
+  const csvContent = rows.map(r => r.map(cell => '"' + String(cell).replace(/"/g, '""') + '"').join(",")).join("\\r\\n");
+  const blob = new Blob(["\\uFEFF" + csvContent], { type: "text/csv;charset=utf-8;" });
+  const u = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = u;
+  a.download = "youtube_hidden_ban_match_" + new Date().toISOString().slice(0, 10) + ".csv";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(u);
+});
 `;

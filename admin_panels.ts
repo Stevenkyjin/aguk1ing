@@ -205,6 +205,60 @@ export const ADMIN_SIDE_HTML = `<aside class="side" id="adminSide">
   </section>
 
   <section class="card" data-tab="police">
+    <div class="card-title">YouTube 숨겨진 사용자 명단 매칭 (유튜브 스튜디오 ↔ 봇 DB 대조)
+      <span class="card-hint">구글 API 제약 해결 도구</span>
+    </div>
+    <p class="card-note" style="margin-top:4px;">
+      구글 정책상 YouTube Studio의 숨겨진 사용자 목록은 API 조회가 제공되지 않습니다.
+      <strong>YouTube 스튜디오(설정 → 커뮤니티 → 자동화된 필터 → 숨겨진 사용자)</strong> 명단을 복사해 아래에 붙여넣으면, 봇의 영구 차단 DB와 대조하여 <strong>제재 사유</strong>와 <strong>시간</strong>을 분석합니다.
+    </p>
+    <div style="margin-top:10px;">
+      <textarea class="field" id="banMatchInput" rows="4" style="width:100%;box-sizing:border-box;font-family:monospace;font-size:12px;resize:vertical;" placeholder="YouTube 스튜디오의 숨겨진 사용자를 복사하여 여기에 붙여넣으세요. (이름, @핸들, 채널URL 등 줄바꿈이나 쉼표로 자유롭게 입력)&#10;예시)&#10;@user-abc123&#10;홍길동&#10;https://www.youtube.com/channel/UC1234567890123456789012"></textarea>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap;">
+      <button class="btn btn-primary" id="banMatchBtn" type="button">${icon("search")} 명단 대조 분석</button>
+      <button class="btn btn-quiet" id="banLoadPermBtn" type="button">${icon("list-numbers")} 봇 영구 숨김 전체 목록</button>
+      <button class="btn btn-quiet" id="banMatchClearBtn" type="button">${icon("trash")} 입력 비우기</button>
+      <span id="banMatchStatus" class="card-hint" style="margin-left:auto;"></span>
+    </div>
+
+    <!-- 분석 결과 요약 통계 -->
+    <div id="banMatchSummaryGrid" style="display:none;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:14px;">
+      <div style="background:var(--c-field);padding:10px;border-radius:10px;text-align:center;">
+        <div style="font-size:11px;color:var(--c-text-3);font-weight:600;">🟢 일치 (양쪽 모두 등록)</div>
+        <div style="font-size:20px;font-weight:800;color:var(--c-go);margin-top:2px;" id="banMatchMatchedCount">0</div>
+      </div>
+      <div style="background:var(--c-field);padding:10px;border-radius:10px;text-align:center;">
+        <div style="font-size:11px;color:var(--c-text-3);font-weight:600;">🟡 유튜브 단독 (스튜디오 직접 차단)</div>
+        <div style="font-size:20px;font-weight:800;color:var(--c-warn);margin-top:2px;" id="banMatchStudioOnlyCount">0</div>
+      </div>
+      <div style="background:var(--c-field);padding:10px;border-radius:10px;text-align:center;">
+        <div style="font-size:11px;color:var(--c-text-3);font-weight:600;">🔴 봇 단독 (스튜디오 미등록/해제)</div>
+        <div style="font-size:20px;font-weight:800;color:var(--c-danger);margin-top:2px;" id="banMatchBotOnlyCount">0</div>
+      </div>
+      <div style="background:var(--c-field);padding:10px;border-radius:10px;text-align:center;">
+        <div style="font-size:11px;color:var(--c-text-3);font-weight:600;">📋 봇 영구 DB 총원</div>
+        <div style="font-size:20px;font-weight:800;color:var(--c-text);margin-top:2px;" id="banMatchBotTotalCount">0</div>
+      </div>
+    </div>
+
+    <!-- 필터 및 검색 바 -->
+    <div id="banMatchFilterBar" style="display:none;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap;">
+      <div class="head-btns" style="display:flex;gap:4px;">
+        <button class="btn btn-sm btn-primary" type="button" data-match-filter="all">전체</button>
+        <button class="btn btn-sm btn-quiet" type="button" data-match-filter="matched">🟢 일치만</button>
+        <button class="btn btn-sm btn-quiet" type="button" data-match-filter="studio_only">🟡 유튜브 단독</button>
+        <button class="btn btn-sm btn-quiet" type="button" data-match-filter="bot_only">🔴 봇 단독</button>
+      </div>
+      <input class="field" type="search" id="banMatchSearch" placeholder="닉네임, 채널ID, 사유 검색..." style="flex:1;min-width:180px;height:32px;font-size:12px;">
+      <button class="btn btn-sm btn-quiet" id="banMatchCsvBtn" type="button">${icon("download")} 결과 CSV</button>
+    </div>
+
+    <!-- 대조 결과 테이블 -->
+    <div id="banMatchTableContainer" style="margin-top:10px;overflow-x:auto;"></div>
+  </section>
+
+  <section class="card" data-tab="police">
     <div class="card-title">이번 방송 신고 대상 현황 <span class="card-hint">/reports 집계</span></div>
     <div id="policeTargetList" style="margin-top:8px;"></div>
   </section>
