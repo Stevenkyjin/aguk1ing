@@ -16819,38 +16819,21 @@ async function ingestChatConsumers(blob, videoId, messages) {
           const nextStep = (t.timeoutStep ?? 0) + 1;
           t.timeoutStep = nextStep;
           t.timedOut = true;
-          if (nextStep >= 3) {
-            t.banApplied = true;
-            t.reporters = {};
-            t.alerted = 0;
-            delete t.timeoutUntil;
-            timeouts.push({
-              target: t.target,
-              count,
-              durationSeconds: 0,
-              step: nextStep,
-              kind: "permanent",
-              reason: `\uC2DC\uCCAD\uC790 \uC2E0\uACE0 3\uCC28 \uB204\uC801 \uC81C\uC7AC (${count}\uBA85 \uB204\uC801\uC73C\uB85C \uC601\uAD6C \uC228\uAE40)`,
-              alertTitle: "\u{1F6A8} \uC790\uB3D9 \uC601\uAD6C \uC228\uAE40 (/ban)",
-              alertDetail: `\uC2E0\uACE0 3\uCC28 \uB204\uC801 (${count}\uBA85) \u2192 **\uCC44\uB110\uC5D0\uC11C \uC0AC\uC6A9\uC790 \uC601\uAD6C \uC228\uAE40(/ban)** \uC801\uC6A9`
-            });
-          } else {
-            const durationSeconds = Math.min(baseSec * nextStep, 86400);
-            const mins = Math.round(durationSeconds / 60);
-            t.timeoutUntil = now + durationSeconds * 1e3;
-            t.reporters = {};
-            t.alerted = 0;
-            timeouts.push({
-              target: t.target,
-              count,
-              durationSeconds,
-              step: nextStep,
-              kind: "timeout",
-              reason: `\uC2DC\uCCAD\uC790 \uC2E0\uACE0 ${count}\uBA85 \uB204\uC801 (${nextStep}\uCC28 \uB204\uC801 \uCC44\uAE08, ${mins}\uBD84)`,
-              alertTitle: `\u26D4 \uC790\uB3D9 \uCC44\uAE08 (\uC2E0\uACE0 \uB204\uC801 ${nextStep}\uCC28)`,
-              alertDetail: `\uC2E0\uACE0 ${count}\uBA85 \uB204\uC801 (${nextStep}\uCC28) \u2192 **${mins}\uBD84 \uCC44\uD305 \uAE08\uC9C0** \uC801\uC6A9`
-            });
-          }
+          const durationSeconds = Math.min(baseSec * nextStep, 86400);
+          const mins = Math.round(durationSeconds / 60);
+          t.timeoutUntil = now + durationSeconds * 1e3;
+          t.reporters = {};
+          t.alerted = 0;
+          timeouts.push({
+            target: t.target,
+            count,
+            durationSeconds,
+            step: nextStep,
+            kind: "timeout",
+            reason: `\uC2DC\uCCAD\uC790 \uC2E0\uACE0 ${count}\uBA85 \uB204\uC801 (${nextStep}\uCC28 \uB204\uC801 \uCC44\uAE08, ${mins}\uBD84)`,
+            alertTitle: `\u26D4 \uC790\uB3D9 \uCC44\uAE08 (\uC2E0\uACE0 \uB204\uC801 ${nextStep}\uCC28)`,
+            alertDetail: `\uC2E0\uACE0 ${count}\uBA85 \uB204\uC801 (${nextStep}\uCC28) \u2192 **${mins}\uBD84 \uCC44\uD305 \uAE08\uC9C0** \uC801\uC6A9`
+          });
         }
       }
     }
@@ -19996,25 +19979,25 @@ async function handleAnnouncementRunDue(req, url, blob) {
               }
             }
             for (const t of timeouts) {
-              const isPermanent = t.kind === "permanent" || (t.step || 1) >= 3;
+              const isPermanent = t.kind === "permanent";
               const banKind = isPermanent ? "permanent" : "timeout";
               const durSec = isPermanent ? 0 : t.durationSeconds || timeoutSeconds();
               const mins = Math.round(durSec / 60);
               const nameHint = t.author || t.target;
               try {
-                const b = await banUser(blob, url, t.target, banKind, durSec, t.reason || (isPermanent ? `\uC2DC\uCCAD\uC790 \uC2E0\uACE0 3\uCC28 \uB204\uC801 \uC81C\uC7AC (\uC601\uAD6C \uC228\uAE40)` : `\uC2DC\uCCAD\uC790 \uC2E0\uACE0 ${t.count}\uBA85 \uB204\uC801 (${t.step || 1}\uCC28 \uB204\uC801 \uCC44\uAE08)`), nameHint);
+                const b = await banUser(blob, url, t.target, banKind, durSec, t.reason || (isPermanent ? `\uC81C\uC7AC \uB204\uC801 (\uC601\uAD6C \uC228\uAE40)` : `\uC2DC\uCCAD\uC790 \uC2E0\uACE0 ${t.count}\uBA85 \uB204\uC801 (${t.step || 1}\uCC28 \uB204\uC801 \uCC44\uAE08, ${mins}\uBD84)`), nameHint);
                 const displayName = b.displayName || nameHint || t.target;
                 await notifyAlert(blob, isPermanent ? "critical" : "warning", t.alertTitle || (isPermanent ? "\u{1F6A8} \uC790\uB3D9 \uC601\uAD6C \uC228\uAE40 (/ban)" : "\u26D4 \uC790\uB3D9 \uCC44\uAE08 (\uC2E0\uACE0 \uB204\uC801)"), {
                   lines: [
                     `\uB300\uC0C1: **${formatMention(displayName)}** (${b.channelId})`,
-                    t.alertDetail || (isPermanent ? `\uC2E0\uACE0 3\uCC28 \uB204\uC801 \u2192 **\uCC44\uB110\uC5D0\uC11C \uC0AC\uC6A9\uC790 \uC601\uAD6C \uC228\uAE40(/ban)** \uC801\uC6A9` : `\uC2E0\uACE0 ${t.count}\uBA85 \uB204\uC801 (${t.step || 1}\uCC28) \u2192 **${mins}\uBD84 \uCC44\uD305 \uAE08\uC9C0** \uC801\uC6A9`),
+                    t.alertDetail || (isPermanent ? `\uC81C\uC7AC \uB204\uC801 \u2192 **\uCC44\uB110\uC5D0\uC11C \uC0AC\uC6A9\uC790 \uC601\uAD6C \uC228\uAE40(/ban)** \uC801\uC6A9` : `\uC2E0\uACE0 ${t.count}\uBA85 \uB204\uC801 (${t.step || 1}\uCC28) \u2192 **${mins}\uBD84 \uCC44\uD305 \uAE08\uC9C0** \uC801\uC6A9`),
                     isPermanent ? "\uCC28\uB2E8 \uD574\uC81C\uD558\uB824\uBA74 `/unban \uB300\uC0C1`" : "\uD480\uB824\uBA74 `/unban \uB300\uC0C1`. \uC624\uC870\uCE58\uBA74 `/unban` \uD6C4 \uC124\uC815 \uC870\uC815."
                   ]
                 });
               } catch (err) {
                 await notifyAlert(blob, "warning", isPermanent ? "\uC790\uB3D9 \uC601\uAD6C \uC228\uAE40 \uC2E4\uD328" : "\uC790\uB3D9 \uCC44\uAE08 \uC2E4\uD328", {
                   lines: [
-                    `\uB300\uC0C1: **${formatMention(t.author || t.target)}** (${t.reason || (isPermanent ? "\uC2E0\uACE0 3\uCC28 \uB204\uC801 \uC601\uAD6C \uC228\uAE40" : `\uC2E0\uACE0 ${t.count}\uBA85`)})`,
+                    `\uB300\uC0C1: **${formatMention(t.author || t.target)}** (${t.reason || (isPermanent ? "\uC601\uAD6C \uC228\uAE40" : `\uC2E0\uACE0 ${t.count}\uBA85`)})`,
                     `\uC0AC\uC720: ${String(err).slice(0, 140)}`,
                     "\uB300\uC0C1\uC744 \uBABB \uCC3E\uC558\uC744 \uC218 \uC788\uC5B4\uC694. `/ban \uB300\uC0C1` \uC73C\uB85C \uC9C1\uC811 \uC870\uCE58\uD558\uC138\uC694."
                   ]
@@ -23010,7 +22993,7 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.4",
+        version: "2.4.5",
         latencyMs: Date.now() - start,
         timestamp: kstIso
       });
