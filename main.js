@@ -15910,6 +15910,11 @@ async function recordAttendance(blob, author, authorId, dayKey) {
   return await run();
 }
 var CHAT_ACTIVITY_KEY = "engagement_chat_activity";
+function isNightbotUser(author, authorId) {
+  const normName = String(author ?? "").trim().replace(/^[@＠]+/, "").toLowerCase();
+  const normId = String(authorId ?? "").trim().replace(/^[@＠]+/, "").toLowerCase();
+  return normName === "nightbot" || normName === "\uB098\uC774\uD2B8\uBD07" || normId === "nightbot" || normId === "\uB098\uC774\uD2B8\uBD07" || normName.startsWith("nightbot ") || normName.startsWith("\uB098\uC774\uD2B8\uBD07 ");
+}
 async function readChatActivityState(blob) {
   return await getJSONOr(blob, CHAT_ACTIVITY_KEY, null) ?? {
     authors: {}
@@ -15917,6 +15922,7 @@ async function readChatActivityState(blob) {
 }
 function tallyChatActivity(state, messages) {
   for (const m of messages) {
+    if (isNightbotUser(m.author, m.authorId)) continue;
     const id = (m.authorId || m.author || "").trim();
     if (!id) continue;
     const name = (m.author || "\uC2DC\uCCAD\uC790").trim();
@@ -15930,13 +15936,14 @@ function tallyChatActivity(state, messages) {
   }
 }
 function getTopChatters(state, limit = 3) {
-  return Object.values(state.authors).filter((a) => a.count > 0).sort((a, b) => b.count - a.count).slice(0, limit);
+  return Object.entries(state.authors).filter(([id, a]) => a.count > 0 && !isNightbotUser(a.author, id)).map(([_, a]) => a).sort((a, b) => b.count - a.count).slice(0, limit);
 }
 function formatSumamComment(state, limit = 10) {
   const top = getTopChatters(state, limit);
   if (!top.length) return "";
-  const total = Object.values(state.authors).reduce((s, a) => s + a.count, 0);
-  const totalChatters = Object.keys(state.authors).length;
+  const validAuthors = Object.entries(state.authors).filter(([id, a]) => !isNightbotUser(a.author, id)).map(([_, a]) => a);
+  const total = validAuthors.reduce((s, a) => s + a.count, 0);
+  const totalChatters = validAuthors.length;
   const medals = [
     "\u{1F947}",
     "\u{1F948}",
@@ -15961,8 +15968,9 @@ function formatSumamTelegram(state, limit = 10) {
   if (!top.length) return [
     "\uD604\uC7AC \uC9D1\uACC4\uB41C \uC2E4\uC2DC\uAC04 \uCC44\uD305 \uB0B4\uC5ED\uC774 \uC5C6\uC2B5\uB2C8\uB2E4."
   ];
-  const total = Object.values(state.authors).reduce((s, a) => s + a.count, 0);
-  const totalChatters = Object.keys(state.authors).length;
+  const validAuthors = Object.entries(state.authors).filter(([id, a]) => !isNightbotUser(a.author, id)).map(([_, a]) => a);
+  const total = validAuthors.reduce((s, a) => s + a.count, 0);
+  const totalChatters = validAuthors.length;
   const medals = [
     "\u{1F947}",
     "\u{1F948}",
@@ -21351,7 +21359,8 @@ async function generateStreamSummary(blob, url) {
   const highlights = chatState.highlights ?? [];
   const startedAt = chatState.startedAt || streamState?.startedAt;
   const topChatters = getTopChatters(chatAct, 5);
-  const totalMessages = Object.values(chatAct.authors).reduce((s, a) => s + a.count, 0);
+  const validAuthors = Object.entries(chatAct.authors).filter(([id, a]) => !isNightbotUser(a.author, id)).map(([_, a]) => a);
+  const totalMessages = validAuthors.reduce((s, a) => s + a.count, 0);
   if (!startedAt) {
     return "\u{1F4FA} \uC544\uC9C1 \uBC29\uC1A1 \uB370\uC774\uD130\uAC00 \uC218\uC9D1\uB418\uC9C0 \uC54A\uC558\uC5B4\uC694. \uC870\uAE08 \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.";
   }
@@ -21884,11 +21893,12 @@ function telegramCommands(blob, url) {
         const chatAct = await readChatActivityState(blob).catch(() => ({
           authors: {}
         }));
-        const totalCount = Object.values(chatAct.authors).reduce((sum, a) => sum + a.count, 0);
+        const validAuthors = Object.entries(chatAct.authors).filter(([id, a]) => !isNightbotUser(a.author, id)).map(([_, a]) => a);
+        const totalCount = validAuthors.reduce((sum, a) => sum + a.count, 0);
         return {
           level: "log",
           title: "\u{1F3C6} \uC624\uB298\uC758 \uC218\uB9D8 TOP 10",
-          suffix: Object.keys(chatAct.authors).length ? `\uCD1D ${Object.keys(chatAct.authors).length}\uBA85 (${totalCount}\uCC44\uD305)` : "\uC9D1\uACC4 \uC5C6\uC74C",
+          suffix: validAuthors.length ? `\uCD1D ${validAuthors.length}\uBA85 (${totalCount}\uCC44\uD305)` : "\uC9D1\uACC4 \uC5C6\uC74C",
           body: {
             lines: formatSumamTelegram(chatAct, 10)
           }
@@ -23358,7 +23368,8 @@ async function handleNightbotRequest(req, url, blob) {
     }));
     const top = getTopChatters(chatAct, 10);
     if (!top.length) return textResponse("\u{1F3C6} \uC544\uC9C1 \uC9D1\uACC4\uB41C \uCC44\uD305 \uB0B4\uC5ED\uC774 \uC5C6\uC5B4\uC694.");
-    const total = Object.values(chatAct.authors).reduce((s, a) => s + a.count, 0);
+    const validAuthors = Object.entries(chatAct.authors).filter(([id, a]) => !isNightbotUser(a.author, id)).map(([_, a]) => a);
+    const total = validAuthors.reduce((s, a) => s + a.count, 0);
     const medals = [
       "\u{1F947}",
       "\u{1F948}",
@@ -23623,11 +23634,12 @@ async function route(req, url, blob) {
       authors: {}
     }));
     const topChatters = getTopChatters(chatAct, 20);
-    const totalCount = Object.values(chatAct.authors).reduce((sum, a) => sum + a.count, 0);
+    const validAuthors = Object.entries(chatAct.authors).filter(([id, a]) => !isNightbotUser(a.author, id)).map(([_, a]) => a);
+    const totalCount = validAuthors.reduce((sum, a) => sum + a.count, 0);
     return jsonResponse({
       ok: true,
       videoId: chatAct.videoId,
-      totalChatters: Object.keys(chatAct.authors).length,
+      totalChatters: validAuthors.length,
       totalMessages: totalCount,
       topChatters
     });
@@ -23744,7 +23756,7 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.9",
+        version: "2.4.10",
         latencyMs: Date.now() - start,
         timestamp: kstIso
       });
