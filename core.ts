@@ -1,3 +1,4 @@
+// 2026.10.31 Ver. 2.4.11
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -7,7 +8,6 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.23 Ver. 2.0.0
 // core.ts — 모든 서버 파일이 같이 쓰는 기본 도구.
 //   관리자 인증 · API key · 응답 만들기 · 입력 검사 · 채널 key · 잠금(락)
 //

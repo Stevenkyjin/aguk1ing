@@ -1,3 +1,4 @@
+// 2026.10.31 Ver. 2.4.11
 // 2026.10.19 stream_test.ts — 방송 시작/종료 감지 최적화 단위 테스트
 import { assertEquals, assertNotEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { buildStreamSettlement, markStreamOff, STREAM_CHECK_INTERVAL_MS } from "./announce.ts";

@@ -1,3 +1,4 @@
+// 2026.10.31 Ver. 2.4.11
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -7,7 +8,6 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.23 Ver. 2.0.0
 // notify.ts — 텔레그램 알림 · 알림 버튼 · /status.
 //
 //   알림 모양 (Ver. 0.4.0)

@@ -1,3 +1,4 @@
+// 2026.10.31 Ver. 2.4.11
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -7,7 +8,6 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.23 Ver. 2.0.0
 // main.ts — HTTP 진입점. 주소별로 알맞은 처리 함수에 넘긴다.
 //
 // 파일 구성 — 모든 파일은 같은 버전끼리 함께 배포할 것.
@@ -1493,7 +1493,7 @@ async function route(
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.10",
+        version: "2.4.11",
         latencyMs: Date.now() - start,
         timestamp: kstIso,
       });

@@ -1,3 +1,4 @@
+// 2026.10.31 Ver. 2.4.11
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -7,7 +8,6 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.30 Ver. 2.2.0
 // summary.ts — 실시간 방송 요약 (!요약 명령) — Gemini AI Flash 모델 기반.
 //
 // 1분 크론에서 수집 중인 하이라이트(채팅 폭발·빵터짐 구간), 스택 현황,

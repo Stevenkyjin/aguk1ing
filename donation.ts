@@ -1,3 +1,4 @@
+// 2026.10.31 Ver. 2.4.11
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -7,7 +8,6 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.23 Ver. 2.0.0
 // donation.ts — 투네이션 후원 적립 API (/api/donation).
 // main.ts 가 80,000자 제한을 넘지 않도록 분리한 파일이다.
 // 스택 엔진은 stack.ts, 공통 도구는 core.ts 에서 바로 가져온다.

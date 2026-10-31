@@ -1,3 +1,4 @@
+// 2026.10.31 Ver. 2.4.11
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -7,7 +8,6 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.23 Ver. 2.0.0
 // report.ts — 채팅 "!신고 <내용>" → 텔레그램 긴급 알림으로 관리자에게 전달.
 // main.ts handleNightbotRequest 가 부른다. 신고자는 Nightbot-User 헤더의 이름.
 // 동일 신고자는 CALLER_COOLDOWN_MS 동안 한 번만 접수. (도배 방지)

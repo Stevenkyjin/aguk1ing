@@ -1,3 +1,4 @@
+// 2026.10.31 Ver. 2.4.11
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -7,7 +8,6 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.23 Ver. 2.0.0
 // call.ts — 채팅 "!호출 <이름>" → 텔레그램 알림으로 사람 부르기.
 // main.ts handleNightbotRequest 가 부른다. 부른 사람은 Nightbot-User 헤더의 이름.
 // 같은 대상은 CALL_COOLDOWN_MS 동안 한 번만 알린다. (도배 방지)

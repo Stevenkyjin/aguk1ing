@@ -1,3 +1,4 @@
+// 2026.10.31 Ver. 2.4.11
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -7,7 +8,6 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.23 Ver. 2.0.0
 // admin_ui.ts — /admin 화면 렌더러 (관리자 전용: 스택 / 기록 / 공지 / Nightbot / 설정 탭, 로그아웃 버튼).
 // 관리자 전용 조각은 ./admin_parts.ts 에 있다. 모든 파일은 같은 버전끼리 배포할 것.
 import {
