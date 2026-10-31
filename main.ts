@@ -823,8 +823,10 @@ async function handleNightbotRequest(
   const channel = getValidatedChannel(url.searchParams.get("ch"));
 
   if (!channel) return textResponse("채널명을 입력해주세요.", 200);
+  // 시청자 조회용 읽기 전용 쿼리(!수맘, !요약)는 API Key 없이도 안전하게 허용
+  const isReadOnlyViewerQuery = /^(수맘|요약)(\s|$)/.test(requestedQuery);
   if (
-    requestedQuery && !checkNightbotApiKey(req) &&
+    requestedQuery && !isReadOnlyViewerQuery && !checkNightbotApiKey(req) &&
     !(await checkChannelKey(req, channel, blob))
   ) return forbiddenResponse();
 
