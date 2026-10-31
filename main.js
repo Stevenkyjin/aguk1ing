@@ -15178,7 +15178,11 @@ var BACKUP_KEYS = /* @__PURE__ */ new Set([
   "monitor_tokens",
   "telegram_settings",
   "telegram_events",
-  "ytchat_reports"
+  "ytchat_reports",
+  "engagement_attendance",
+  "engagement_quiz_state",
+  "engagement_draw_state",
+  "engagement_chat_activity"
 ]);
 var BACKUP_PREFIXES = [
   "stack_",
@@ -15187,7 +15191,12 @@ var BACKUP_PREFIXES = [
   "donation_choice_",
   "monitor_look_",
   "monitor_pos_",
-  "feature_"
+  "feature_",
+  "yt_perm_ban_",
+  "yt_ban_",
+  "attendance_",
+  "goal_",
+  "engagement_"
 ];
 function isLegacyLockEntry(key, value) {
   return key.startsWith(LEGACY_STACK_GUARD_PREFIX) && isLockMark(value);
@@ -22659,7 +22668,7 @@ async function goalSnapshot(blob, channel) {
   };
 }
 function renderGoalOverlay(channel) {
-  const chJson = JSON.stringify(channel);
+  const chJson = JSON.stringify(channel).replace(/</g, "\\u003c");
   return `<!doctype html>
 <html lang="ko">
 <head>
@@ -22743,7 +22752,7 @@ function renderGoalAdmin(channel, target) {
   <p class="url" id="overlayUrl"></p>
   <p class="hint">\uBAA9\uD45C\uB97C 0 \uB610\uB294 \uBE44\uC6CC \uC800\uC7A5\uD558\uBA74 \uBC29\uC1A1 \uD654\uBA74\uC5D0\uC11C \uBAA9\uD45C \uBC14\uAC00 \uC228\uACA8\uC9D1\uB2C8\uB2E4. \uC9C4\uD589\uB3C4\uB294 \uC624\uB298(06\uC2DC \uAE30\uC900) \uD6C4\uC6D0 \uD569\uACC4\uC785\uB2C8\uB2E4.</p>
 <script>
-  var CH = ${JSON.stringify(channel)};
+  var CH = ${JSON.stringify(channel).replace(/</g, "\\u003c")};
   document.getElementById("overlayUrl").textContent = location.origin + "/goal?ch=" + encodeURIComponent(CH);
   document.getElementById("save").addEventListener("click", async function(){
     var msg = document.getElementById("msg");
@@ -23551,6 +23560,7 @@ async function route(req, url, blob) {
         Allow: "GET, POST"
       });
     }
+    if (!sameOrigin(req, url)) return forbiddenResponse();
     const body = await readJsonBody(req);
     const channel = getValidatedChannel(body?.channel);
     if (!channel) return jsonResponse({
@@ -23589,6 +23599,15 @@ async function route(req, url, blob) {
     });
   }
   if (url.pathname === "/api/summary") {
+    const force = url.searchParams.get("force") === "1";
+    if (force) {
+      const adminUser = await getAuthenticatedAdminUser(req);
+      const cronKey = checkAnnouncementCronKey(req);
+      const stackKey = checkStackApiKey(req);
+      if (!adminUser && !cronKey && !stackKey && !canEditFromNightbot(req)) {
+        return forbiddenResponse();
+      }
+    }
     const text = await generateStreamSummary(blob, url);
     return jsonResponse({
       ok: true,
@@ -23608,6 +23627,8 @@ async function route(req, url, blob) {
     });
   }
   if (url.pathname === "/api/retroactive-spam-timeout") {
+    const adminUser = await getAuthenticatedAdminUser(req);
+    if (!adminUser) return unauthorizedResponse();
     const res = await applyRetroactiveSpamTimeouts(blob, url, 3600);
     return jsonResponse({
       ok: true,
@@ -23689,7 +23710,7 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.6",
+        version: "2.4.7",
         latencyMs: Date.now() - start,
         timestamp: kstIso
       });
@@ -23816,6 +23837,10 @@ async function route(req, url, blob) {
     return res;
   }
   if (url.pathname === "/api/diag" || url.pathname === "/admin/diag") {
+    const adminUser = await getAuthenticatedAdminUser(req);
+    const cronKey = checkAnnouncementCronKey(req);
+    const stackKey = checkStackApiKey(req);
+    if (!adminUser && !cronKey && !stackKey) return unauthorizedResponse();
     await clearLegacySecurityAlerts(blob).catch(() => {
     });
     const diag = await runFullDiagnostics(blob);
