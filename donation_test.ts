@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.11
+// 2026.10.31 Ver. 2.4.12
 // donation_test.ts — 후원 금액 분류와 룰렛 결과 회귀 테스트.
 import {
   donationCandidates,

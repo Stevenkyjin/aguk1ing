@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.11
+// 2026.10.31 Ver. 2.4.12
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -20,9 +20,19 @@
 //    - 시청자 !참여 [사연/내용] → 실시간 참여 풀 수집 (1인 1참여)
 //    - 텔레그램 /drawpick (또는 관리 화면) → OBS 화면에서 화려한 룰렛 회전 및 폭죽 이펙트와 함께 당첨자 팝업
 
-import { type BlobStore, broadcastDay, getJSONOr, withBlobGuard } from "./core.ts";
+import {
+  type BlobStore,
+  broadcastDay,
+  getJSONOr,
+  withBlobGuard,
+  withLedgerGuard,
+} from "./core.ts";
 import { escapeHtml } from "./notify.ts";
-import { cleanReporterDisplayName, normalizeReporterName, toNfc } from "./shared.ts";
+import {
+  cleanReporterDisplayName,
+  normalizeReporterName,
+  toNfc,
+} from "./shared.ts";
 
 // 닉네임 앞의 중복 @를 정리하여 항상 @ 1개로 통일 ("@@홍길동" -> "@홍길동")
 export function formatMention(name?: string | null): string {
@@ -153,12 +163,18 @@ export async function readAttendanceState(
   blob: Pick<BlobStore, "getJSON" | "setJSON">,
 ): Promise<AttendanceState> {
   const curDay = broadcastDay();
-  const st = await getJSONOr<AttendanceState | null>(blob, ATTENDANCE_KEY, null);
+  const st = await getJSONOr<AttendanceState | null>(
+    blob,
+    ATTENDANCE_KEY,
+    null,
+  );
   if (!st || st.dayKey !== curDay) {
     return { dayKey: curDay, entries: {}, total: 0 };
   }
   const sanitized = sanitizeAttendanceState(st);
-  if (sanitized.changed && "setJSON" in blob && typeof blob.setJSON === "function") {
+  if (
+    sanitized.changed && "setJSON" in blob && typeof blob.setJSON === "function"
+  ) {
     await blob.setJSON(ATTENDANCE_KEY, sanitized.state);
   }
   return sanitized.state;
@@ -234,7 +250,8 @@ export function sanitizeAttendanceState(
 
   const rawList = Object.values(st.entries).filter(
     (e): e is AttendanceEntry =>
-      !!e && typeof e === "object" && typeof e.author === "string" && typeof e.seq === "number",
+      !!e && typeof e === "object" && typeof e.author === "string" &&
+      typeof e.seq === "number",
   );
 
   if (rawList.length === 0) {
@@ -255,20 +272,30 @@ export function sanitizeAttendanceState(
   let hasDuplicate = false;
 
   for (const item of sorted) {
-    const existingIndex = uniqueList.findIndex((u) => matchUserIdentity(u, item));
+    const existingIndex = uniqueList.findIndex((u) =>
+      matchUserIdentity(u, item)
+    );
     if (existingIndex >= 0) {
       hasDuplicate = true;
       const prev = uniqueList[existingIndex];
       // YouTube channel ID(uc...)를 우선 보존하고, @가 있는 닉네임을 우선 보존
-      const itemIsChannelId = (item.authorId || "").toLowerCase().startsWith("uc");
-      const prevIsChannelId = (prev.authorId || "").toLowerCase().startsWith("uc");
-      const bestId = itemIsChannelId && !prevIsChannelId ? item.authorId : prev.authorId;
+      const itemIsChannelId = (item.authorId || "").toLowerCase().startsWith(
+        "uc",
+      );
+      const prevIsChannelId = (prev.authorId || "").toLowerCase().startsWith(
+        "uc",
+      );
+      const bestId = itemIsChannelId && !prevIsChannelId
+        ? item.authorId
+        : prev.authorId;
 
       const itemHasAt = (item.author || "").startsWith("@");
       const prevHasAt = (prev.author || "").startsWith("@");
       const bestAuthor = itemHasAt && !prevHasAt ? item.author : prev.author;
 
-      const earliestAt = Date.parse(item.at || "") < Date.parse(prev.at || "") ? item.at : prev.at;
+      const earliestAt = Date.parse(item.at || "") < Date.parse(prev.at || "")
+        ? item.at
+        : prev.at;
 
       uniqueList[existingIndex] = {
         ...prev,
@@ -299,12 +326,13 @@ export function sanitizeAttendanceState(
       ...entry,
       seq: newSeq,
     };
-    const key = (cleanEntry.authorId || cleanEntry.author).trim().toLowerCase() || `u_${newSeq}`;
+    const key =
+      (cleanEntry.authorId || cleanEntry.author).trim().toLowerCase() ||
+      `u_${newSeq}`;
     nextEntries[key] = cleanEntry;
   });
 
-  const changed =
-    hasDuplicate ||
+  const changed = hasDuplicate ||
     st.total !== uniqueList.length ||
     Object.keys(st.entries).length !== uniqueList.length;
 
@@ -331,12 +359,17 @@ export async function recordAttendance(
   const safeId = rawId.toLowerCase() || "guest";
 
   const run = async () => {
-    let st = await getJSONOr<AttendanceState | null>(blob, ATTENDANCE_KEY, null);
+    let st = await getJSONOr<AttendanceState | null>(
+      blob,
+      ATTENDANCE_KEY,
+      null,
+    );
     if (!st || st.dayKey !== curDay) {
       st = { dayKey: curDay, entries: {}, total: 0 };
     }
 
-    const { state: cleanSt, changed: sanitizedChanged } = sanitizeAttendanceState(st);
+    const { state: cleanSt, changed: sanitizedChanged } =
+      sanitizeAttendanceState(st);
     st = cleanSt;
 
     // 이미 출석한 사용자인지 판별
@@ -347,7 +380,10 @@ export async function recordAttendance(
     if (existingKey) {
       const existing = st.entries[existingKey];
       let updated = false;
-      if (safeId.startsWith("uc") && !existing.authorId.toLowerCase().startsWith("uc")) {
+      if (
+        safeId.startsWith("uc") &&
+        !existing.authorId.toLowerCase().startsWith("uc")
+      ) {
         existing.authorId = safeId;
         updated = true;
       }
@@ -392,7 +428,10 @@ export type ChatActivityState = {
  * 채팅 작성자가 나이트봇(Nightbot)인지 판별한다.
  * 대소문자 무관, @ 접두어 유무 무관, 한국어/영어 표기 지원.
  */
-export function isNightbotUser(author?: string | null, authorId?: string | null): boolean {
+export function isNightbotUser(
+  author?: string | null,
+  authorId?: string | null,
+): boolean {
   const normName = String(author ?? "")
     .trim()
     .replace(/^[@＠]+/, "")
@@ -414,7 +453,11 @@ export async function readChatActivityState(
   blob: Pick<BlobStore, "getJSON">,
 ): Promise<ChatActivityState> {
   return (
-    (await getJSONOr<ChatActivityState | null>(blob, CHAT_ACTIVITY_KEY, null)) ?? {
+    (await getJSONOr<ChatActivityState | null>(
+      blob,
+      CHAT_ACTIVITY_KEY,
+      null,
+    )) ?? {
       authors: {},
     }
   );
@@ -463,7 +506,9 @@ export function formatSumamComment(
   const lines = top.map((c, i) => {
     const pct = total > 0 ? ((c.count / total) * 100).toFixed(1) : "0.0";
     const medal = medals[i] ?? `${i + 1}위`;
-    return `${medal} ${formatMention(c.author).replace(/^@/, "")}: ${c.count}회 (${pct}%)`;
+    return `${medal} ${
+      formatMention(c.author).replace(/^@/, "")
+    }: ${c.count}회 (${pct}%)`;
   });
   return [
     "",
@@ -539,94 +584,107 @@ export async function readDrawState(
 }
 
 export async function startDraw(
-  blob: Pick<BlobStore, "setJSON">,
+  blob: BlobStore,
   title?: string,
 ): Promise<DrawState> {
-  const state: DrawState = {
-    active: true,
-    title: title?.trim() || undefined,
-    entries: {},
-    history: [],
-  };
-  await blob.setJSON(DRAW_STATE_KEY, state);
-  return state;
+  return withLedgerGuard(blob, async () => {
+    const state: DrawState = {
+      active: true,
+      title: title?.trim() || undefined,
+      entries: {},
+      history: [],
+    };
+    await blob.setJSON(DRAW_STATE_KEY, state);
+    return state;
+  });
 }
 
 export async function addDrawEntry(
-  blob: Pick<BlobStore, "getJSON" | "setJSON">,
+  blob: BlobStore,
   author?: string | null,
   authorId?: string | null,
   text?: string,
-): Promise<{ success: boolean; isNew: boolean; total: number; title?: string }> {
-  const state = await readDrawState(blob);
-  if (!state.active) {
-    return { success: false, isNew: false, total: 0 };
-  }
-  const safeAuthor = (author || "").trim() || "시청자";
-  const rawId = (authorId || safeAuthor).trim();
-  const safeId = rawId.toLowerCase() || "guest";
+): Promise<
+  { success: boolean; isNew: boolean; total: number; title?: string }
+> {
+  return withLedgerGuard(blob, async () => {
+    const state = await readDrawState(blob);
+    if (!state.active) {
+      return { success: false, isNew: false, total: 0 };
+    }
+    const safeAuthor = (author || "").trim() || "시청자";
+    const rawId = (authorId || safeAuthor).trim();
+    const safeId = rawId.toLowerCase() || "guest";
 
-  const existingKey = Object.keys(state.entries).find((k) =>
-    matchUserIdentity(state.entries[k], { author: safeAuthor, authorId: safeId })
-  );
+    const existingKey = Object.keys(state.entries).find((k) =>
+      matchUserIdentity(state.entries[k], {
+        author: safeAuthor,
+        authorId: safeId,
+      })
+    );
 
-  const key = existingKey || safeId;
-  const isNew = !existingKey;
+    const key = existingKey || safeId;
+    const isNew = !existingKey;
 
-  const existingEntry = existingKey ? state.entries[existingKey] : null;
-  const bestAuthor = safeAuthor.startsWith("@") || !existingEntry
-    ? safeAuthor
-    : existingEntry.author;
-  const bestId = safeId.startsWith("uc") || !existingEntry
-    ? safeId
-    : existingEntry.authorId;
+    const existingEntry = existingKey ? state.entries[existingKey] : null;
+    const bestAuthor = safeAuthor.startsWith("@") || !existingEntry
+      ? safeAuthor
+      : existingEntry.author;
+    const bestId = safeId.startsWith("uc") || !existingEntry
+      ? safeId
+      : existingEntry.authorId;
 
-  state.entries[key] = {
-    author: bestAuthor,
-    authorId: bestId,
-    text: (text || "").trim(),
-    at: existingEntry?.at || new Date().toISOString(),
-  };
-  await blob.setJSON(DRAW_STATE_KEY, state);
-  return {
-    success: true,
-    isNew,
-    total: Object.keys(state.entries).length,
-    title: state.title,
-  };
+    state.entries[key] = {
+      author: bestAuthor,
+      authorId: bestId,
+      text: (text || "").trim(),
+      at: existingEntry?.at || new Date().toISOString(),
+    };
+    await blob.setJSON(DRAW_STATE_KEY, state);
+    return {
+      success: true,
+      isNew,
+      total: Object.keys(state.entries).length,
+      title: state.title,
+    };
+  });
 }
 
 export async function pickDrawWinner(
-  blob: Pick<BlobStore, "getJSON" | "setJSON">,
+  blob: BlobStore,
 ): Promise<{ winner: DrawWinner | null; total: number }> {
-  const state = await readDrawState(blob);
-  const items = Object.values(state.entries);
-  if (!items.length) {
-    return { winner: null, total: 0 };
-  }
+  return withLedgerGuard(blob, async () => {
+    const state = await readDrawState(blob);
+    const items = Object.values(state.entries);
+    if (!items.length) {
+      return { winner: null, total: 0 };
+    }
 
-  // 무작위 1명 추첨
-  const idx = Math.floor(Math.random() * items.length);
-  const picked = items[idx];
-  const winner: DrawWinner = {
-    entry: picked,
-    drawnAt: new Date().toISOString(),
-    animationKey: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-  };
+    // 무작위 1명 추첨
+    const idx = Math.floor(Math.random() * items.length);
+    const picked = items[idx];
+    const winner: DrawWinner = {
+      entry: picked,
+      drawnAt: new Date().toISOString(),
+      animationKey: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    };
 
-  state.winner = winner;
-  state.history = [winner, ...(state.history || [])].slice(0, 20);
-  await blob.setJSON(DRAW_STATE_KEY, state);
-  return { winner, total: items.length };
+    state.winner = winner;
+    state.history = [winner, ...(state.history || [])].slice(0, 20);
+    await blob.setJSON(DRAW_STATE_KEY, state);
+    return { winner, total: items.length };
+  });
 }
 
 export async function resetDraw(
-  blob: Pick<BlobStore, "setJSON">,
+  blob: BlobStore,
 ): Promise<void> {
-  await blob.setJSON(DRAW_STATE_KEY, {
-    active: false,
-    entries: {},
-    history: [],
+  return withLedgerGuard(blob, async () => {
+    await blob.setJSON(DRAW_STATE_KEY, {
+      active: false,
+      entries: {},
+      history: [],
+    });
   });
 }
 

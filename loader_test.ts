@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.11
+// 2026.10.31 Ver. 2.4.12
 // loader_test.ts — Val Town 로더(valtown/loader.ts) 회귀 테스트 (1.9.0)
 import { assertEquals, assertRejects } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {

@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.11
+// 2026.10.31 Ver. 2.4.12
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -55,6 +55,7 @@ import {
   usedQueryKey,
   withBlobMark,
   withChannelLock,
+  withLedgerGuard,
 } from "./core.ts";
 import {
   appendHistory,
@@ -1352,7 +1353,9 @@ async function processDonation(
     //   저장됨   : 🔵 소리 없이. 후원자가 10분 안에 채팅으로 고를 수 있어서. 안 고르면 ops.ts 가 소리 내서 답장
     //   저장 실패 : 🔴 버튼 없이. 관리자가 직접 더해야 한다
     const optionLines = candidates.map((split) => {
-      return split.map((c) => `• **${label(c.item)} +${c.count}**`).join("  또는  ");
+      return split.map((c) => `• **${label(c.item)} +${c.count}**`).join(
+        "  또는  ",
+      );
     });
     const commands = candidateItems(candidates).map((item) =>
       `\`!스택 선택 ${item}\``
@@ -1360,9 +1363,14 @@ async function processDonation(
     const after = () =>
       notifyTelegram(
         blob,
-        `${saved ? "후원 스택 분류 필요" : "선택 대기 저장 실패"} · ${won(amount)}`,
+        `${saved ? "후원 스택 분류 필요" : "선택 대기 저장 실패"} · ${
+          won(amount)
+        }`,
         {
-          facts: [donor ? `👤 후원자: ${donor}님` : "", channelTag(channel) ? `📺 채널: ${channel}` : ""].filter(Boolean),
+          facts: [
+            donor ? `👤 후원자: ${donor}님` : "",
+            channelTag(channel) ? `📺 채널: ${channel}` : "",
+          ].filter(Boolean),
           lines: [
             "적용 가능한 스택 후보 목록입니다:",
             ...optionLines,
@@ -1463,11 +1471,18 @@ async function processDonation(
         blob,
         `후원 적립 실패 · ${won(amount)}`,
         {
-          facts: [donor ? `👤 후원자: ${donor}님` : "", channelTag(channel) ? `📺 채널: ${channel}` : ""].filter(Boolean),
+          facts: [
+            donor ? `👤 후원자: ${donor}님` : "",
+            channelTag(channel) ? `📺 채널: ${channel}` : "",
+          ].filter(Boolean),
           lines: [
             changesText ? `반영 내역: ${changesText}` : "반영된 스택 없음",
-            rest ? `미반영 잔여 몫: **${label(rest.item)} +${rest.count}**` : "",
-            heldId ? "후원 누락 방지를 위해 안전하게 대기 상태로 보류되었습니다." : "⚠️ 후원 고유 ID(UID)가 없어 자동 중복 방지가 불가능합니다.",
+            rest
+              ? `미반영 잔여 몫: **${label(rest.item)} +${rest.count}**`
+              : "",
+            heldId
+              ? "후원 누락 방지를 위해 안전하게 대기 상태로 보류되었습니다."
+              : "⚠️ 후원 고유 ID(UID)가 없어 자동 중복 방지가 불가능합니다.",
           ].filter(Boolean),
           quote: detail,
           hint: !heldId
@@ -1507,13 +1522,17 @@ async function processDonation(
         blob,
         `중복 의심 후원 감지 · ${won(amount)}`,
         {
-          facts: [donor ? `👤 후원자: ${donor}님` : "", channelTag(channel) ? `📺 채널: ${channel}` : ""].filter(Boolean),
+          facts: [
+            donor ? `👤 후원자: ${donor}님` : "",
+            channelTag(channel) ? `📺 채널: ${channel}` : "",
+          ].filter(Boolean),
           lines: [
             `동일 금액과 메시지가 수 초 간격으로 연속 수신되어 둘 다 자동 적립되었습니다. (${
               formatDonationChanges(changes)
             })`,
           ],
-          hint: "투네이션 후원 내역에서 1회만 결제된 경우 스택 탭에서 차감해 주세요.",
+          hint:
+            "투네이션 후원 내역에서 1회만 결제된 경우 스택 탭에서 차감해 주세요.",
         },
         undefined,
         { level: "warning" },
@@ -1725,32 +1744,33 @@ export async function handleDonationApi(
 
   let outcome: DonationOutcome;
   try {
-    outcome = await withChannelLock(
-      channel,
-      () =>
-        withBlobMark(
-          blob,
-          `donation_guard_${channel}`,
-          () =>
-            processDonation(
-              blob,
-              channel,
-              amount,
-              donationId,
-              donor,
-              donorMessage,
-              roulette,
-            ),
-          // [동시성 보장 한계 및 2계층 안전망 설계]
-          // Val Town의 분산 Blob 저장소는 원자적(atomic) 동시 쓰기를 완전히 보장하지 않으므로,
-          // 인메모리 락(withChannelLock)과 분산 Blob 락(withBlobMark)의 이중 잠금(2-Layer Lock)을 적용합니다.
-          // 만에 하나 극히 드문 race condition(두 분산 인스턴스가 동시에 mark를 작성하는 경우)이 발생하더라도,
-          // processDonation 내부의 donation_ids_${channel} Set 기반 최종 고유 ID 검증 단계에서
-          // 중복 후원 건을 원천 차단하여 스택의 이중 적립을 방지합니다.
-          // 잠금을 얻지 못하면 적립을 강행하지 않고 중계기가 재시도하도록 503 retry-after를 반환합니다.
-          { staleMs: 30_000, attempts: 40, settleMs: 200, strict: true },
-        ),
-    );
+    outcome = await withLedgerGuard(blob, () =>
+      withChannelLock(
+        channel,
+        () =>
+          withBlobMark(
+            blob,
+            `donation_guard_${channel}`,
+            () =>
+              processDonation(
+                blob,
+                channel,
+                amount,
+                donationId,
+                donor,
+                donorMessage,
+                roulette,
+              ),
+            // [동시성 보장 한계 및 2계층 안전망 설계]
+            // Val Town의 분산 Blob 저장소는 원자적(atomic) 동시 쓰기를 완전히 보장하지 않으므로,
+            // 인메모리 락(withChannelLock)과 분산 Blob 락(withBlobMark)의 이중 잠금(2-Layer Lock)을 적용합니다.
+            // 만에 하나 극히 드문 race condition(두 분산 인스턴스가 동시에 mark를 작성하는 경우)이 발생하더라도,
+            // processDonation 내부의 donation_ids_${channel} Set 기반 최종 고유 ID 검증 단계에서
+            // 중복 후원 건을 원천 차단하여 스택의 이중 적립을 방지합니다.
+            // 잠금을 얻지 못하면 적립을 강행하지 않고 중계기가 재시도하도록 503 retry-after를 반환합니다.
+            { staleMs: 30_000, attempts: 40, settleMs: 200, strict: true },
+          ),
+      ));
   } catch (err) {
     if (!(err instanceof LockBusyError)) throw err;
     return jsonResponse(

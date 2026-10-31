@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.11
+// 2026.10.31 Ver. 2.4.12
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -65,7 +65,14 @@
 import { sqlite as valSqlite } from "https://esm.town/v/std/sqlite/main.ts";
 import { renderExcelPage } from "./excel_ui.ts";
 import { countRun } from "./usage.ts";
-import { actorFact, briefly, channelTag, notifyEvent, type TgBody, telegramReady } from "./notify.ts";
+import {
+  actorFact,
+  briefly,
+  channelTag,
+  notifyEvent,
+  telegramReady,
+  type TgBody,
+} from "./notify.ts";
 import {
   isSafeChannelName,
   isSafeItemName,
@@ -75,32 +82,37 @@ import {
   toNfc,
 } from "./shared.ts";
 import {
+  type BlobStore,
   botToggleWord,
   broadcastDay,
   canEditFromNightbot,
   canToggleFromNightbot,
-  getMaintenanceState,
-  getValidatedChannel,
-  isExcelOff,
   checkChannelKey,
   checkExcelApiKey,
   getAuthenticatedAdminUser,
+  getMaintenanceState,
+  getValidatedChannel,
+  isExcelOff,
   isNightbotTimer,
   jsonResponse,
   lastResetBoundary,
-  NO_FRAME_HEADERS,
+  LockBusyError,
   nightbotUserName,
+  NO_FRAME_HEADERS,
   sameOrigin,
   setMaintenance,
   textResponse,
+  withLedgerGuard,
 } from "./core.ts";
 
 // 데이터베이스. 테스트에서만 메모리 DB 로 바꾼다. (useExcelDbForTest)
 // deno-lint-ignore no-explicit-any
 let sqlite: any = valSqlite;
+let testBlob: BlobStore | null = null;
 // deno-lint-ignore no-explicit-any
-export function useExcelDbForTest(db: any): void {
+export function useExcelDbForTest(db: any, blob: BlobStore): void {
   sqlite = db;
+  testBlob = blob;
   tablesReady = null;
   aliasChannels.clear();
   dailyChecked.clear();
@@ -238,10 +250,16 @@ async function setGuestEmoji(
       sql: `DELETE FROM ${EMOJI_TABLE} WHERE channel = ? AND name = ?`,
       args: [channel, name],
     });
-    return { ok: true, message: `${name} 이모지를 자동(${nameEmoji(name)})으로 되돌렸습니다.` };
+    return {
+      ok: true,
+      message: `${name} 이모지를 자동(${nameEmoji(name)})으로 되돌렸습니다.`,
+    };
   }
   if (/\s|[<>&"'\\]/.test(emoji) || [...emoji].length > 8) {
-    return { ok: false, message: "이모지는 띄어쓰기 없이 짧게(8자 이내) 입력해주세요." };
+    return {
+      ok: false,
+      message: "이모지는 띄어쓰기 없이 짧게(8자 이내) 입력해주세요.",
+    };
   }
   await sqlite.execute({
     sql: `INSERT INTO ${EMOJI_TABLE} (channel, name, emoji) VALUES (?, ?, ?)
@@ -345,7 +363,11 @@ function periodRange(
     }
     case "이번주": {
       const from = weekStart(today);
-      return { from, to: today, label: `이번 주(${shortDay(from)}~${shortDay(today)})` };
+      return {
+        from,
+        to: today,
+        label: `이번 주(${shortDay(from)}~${shortDay(today)})`,
+      };
     }
     case "지난주": {
       const to = addDays(weekStart(today), -1);
@@ -354,7 +376,11 @@ function periodRange(
     }
     case "이번달": {
       const from = monthStart(today);
-      return { from, to: today, label: `이번 달(${shortDay(from)}~${shortDay(today)})` };
+      return {
+        from,
+        to: today,
+        label: `이번 달(${shortDay(from)}~${shortDay(today)})`,
+      };
     }
     case "지난달": {
       const to = addDays(monthStart(today), -1);
@@ -379,7 +405,12 @@ async function settlementRange(
   });
   const r = readRows(result)[0] || {};
   const id = Number(r.id) || 0;
-  if (!id) return { ...periodRange("전체", today), label: "정산 이후(정산 기록 없음 · 전체)" };
+  if (!id) {
+    return {
+      ...periodRange("전체", today),
+      label: "정산 이후(정산 기록 없음 · 전체)",
+    };
+  }
   const day = String(r.day);
   return {
     from: day,
@@ -466,7 +497,9 @@ function ensureTable(): Promise<void> {
       // 0.1.0 에서 만든 표에는 actor·memo 칸이 없어서 추가한다. (이미 있으면 무시)
       for (const col of ["actor", "memo"]) {
         try {
-          await sqlite.execute(`ALTER TABLE ${LOG_TABLE} ADD COLUMN ${col} TEXT`);
+          await sqlite.execute(
+            `ALTER TABLE ${LOG_TABLE} ADD COLUMN ${col} TEXT`,
+          );
         } catch {
           // duplicate column
         }
@@ -530,7 +563,10 @@ async function getQty(channel: string, name: string): Promise<number | null> {
 }
 
 // 채널의 여러 이름 수량을 한 번에 읽는다. (되돌리기 안내 문구용)
-async function qtyMap(channel: string, names: string[]): Promise<[string, number][]> {
+async function qtyMap(
+  channel: string,
+  names: string[],
+): Promise<[string, number][]> {
   const uniq = [...new Set(names.filter((n) => n))];
   if (!uniq.length) return [];
   const result: any = await sqlite.execute({
@@ -539,7 +575,9 @@ async function qtyMap(channel: string, names: string[]): Promise<[string, number
     })`,
     args: [channel, ...uniq],
   });
-  return readRows(result).map((r) => [String(r.name), round6(Number(r.qty) || 0)]);
+  return readRows(result).map((
+    r,
+  ) => [String(r.name), round6(Number(r.qty) || 0)]);
 }
 
 // ── 변경 (항상 트랜잭션 하나로) ────────────────────────────────
@@ -557,7 +595,10 @@ type Actor = { source: Source; actor?: string | null; memo?: string | null };
 
 async function runWrite(stmts: Stmt[]): Promise<any[]> {
   // deno-lint-ignore no-explicit-any
-  return await sqlite.batch(stmts, "write");
+  return await withLedgerGuard(
+    await excelBlob(),
+    () => sqlite.batch(stmts, "write"),
+  );
 }
 
 function stamp(now = Date.now()) {
@@ -618,7 +659,13 @@ function qtyFrom(result: any): number | null {
 }
 
 // 없는 이름이면 새로 만들고, 있으면 더한다. 두 문장 중 하나만 실제로 바뀐다.
-function addStmts(channel: string, name: string, amount: number, guard = "", guardArgs: unknown[] = []): Stmt[] {
+function addStmts(
+  channel: string,
+  name: string,
+  amount: number,
+  guard = "",
+  guardArgs: unknown[] = [],
+): Stmt[] {
   return [
     {
       sql: `UPDATE ${TABLE} SET qty = ROUND(qty + ?, 6)
@@ -710,7 +757,14 @@ async function resetWithLog(channel: string, who: Actor): Promise<void> {
             FROM ${TABLE}
             WHERE channel = ? AND TRIM(name) <> ''
             ORDER BY CASE WHEN name = '국고' THEN 1 ELSE 0 END ASC, rowid ASC`,
-      args: [day, at, who.source, crypto.randomUUID(), clip100(who.actor), channel],
+      args: [
+        day,
+        at,
+        who.source,
+        crypto.randomUUID(),
+        clip100(who.actor),
+        channel,
+      ],
     },
     { sql: `DELETE FROM ${TABLE} WHERE channel = ?`, args: [channel] },
   ]);
@@ -724,15 +778,20 @@ const dailyChecked = new Map<string, string>();
 //   1) 처음 보는 채널은 "오늘은 비운 것"으로 만든다 (올린 직후 방송 중에 지워지지 않게)
 //   2) 켜져 있고 오늘 아직 안 비웠으면 이 요청이 맡는다 (reset_batch = 이 요청의 표시)
 //   3) 맡은 요청만 기록을 남기고 비운다. 기록 시각은 그날 06:00, 출처는 자동.
-export async function dailyResetExcel(channel: string, now = Date.now()): Promise<void> {
+export async function dailyResetExcel(
+  channel: string,
+  now = Date.now(),
+): Promise<void> {
   const today = broadcastDay(now);
   if (dailyChecked.get(channel) === today) return;
   const batch = crypto.randomUUID();
   const at = new Date(lastResetBoundary(now)).toISOString();
-  const mine = `EXISTS (SELECT 1 FROM ${SETTINGS_TABLE} WHERE channel = ? AND reset_batch = ?)`;
+  const mine =
+    `EXISTS (SELECT 1 FROM ${SETTINGS_TABLE} WHERE channel = ? AND reset_batch = ?)`;
   await runWrite([
     {
-      sql: `INSERT OR IGNORE INTO ${SETTINGS_TABLE} (channel, auto_reset, last_reset_day) VALUES (?, 1, ?)`,
+      sql:
+        `INSERT OR IGNORE INTO ${SETTINGS_TABLE} (channel, auto_reset, last_reset_day) VALUES (?, 1, ?)`,
       args: [channel, today],
     },
     {
@@ -749,7 +808,10 @@ export async function dailyResetExcel(channel: string, now = Date.now()): Promis
             ORDER BY CASE WHEN name = '국고' THEN 1 ELSE 0 END ASC, rowid ASC`,
       args: [today, at, batch, channel, channel, batch],
     },
-    { sql: `DELETE FROM ${TABLE} WHERE channel = ? AND ${mine}`, args: [channel, channel, batch] },
+    {
+      sql: `DELETE FROM ${TABLE} WHERE channel = ? AND ${mine}`,
+      args: [channel, channel, batch],
+    },
   ]);
   dailyChecked.set(channel, today);
 }
@@ -764,10 +826,14 @@ async function getAutoReset(channel: string): Promise<boolean> {
 }
 
 // 켜는 날은 비우지 않는다. (다음 06시부터) 오늘 것을 비우려면 "현재 표 비우기"
-export async function setExcelAutoReset(channel: string, on: boolean): Promise<void> {
+export async function setExcelAutoReset(
+  channel: string,
+  on: boolean,
+): Promise<void> {
   await runWrite([
     {
-      sql: `INSERT INTO ${SETTINGS_TABLE} (channel, auto_reset, last_reset_day) VALUES (?, ?, ?)
+      sql:
+        `INSERT INTO ${SETTINGS_TABLE} (channel, auto_reset, last_reset_day) VALUES (?, ?, ?)
             ON CONFLICT(channel) DO UPDATE SET
               auto_reset = excluded.auto_reset,
               last_reset_day = CASE WHEN excluded.auto_reset = 1
@@ -910,7 +976,14 @@ async function getSummary(
     [addDays(weekStart(today), -7), addDays(today, -7)],
     [pmFrom, pmTo],
   ];
-  const cols = ["today", "week", "month", "prev_day", "prev_week", "prev_month"];
+  const cols = [
+    "today",
+    "week",
+    "month",
+    "prev_day",
+    "prev_week",
+    "prev_month",
+  ];
   const args: unknown[] = spans.flat();
   args.push(channel);
   let nameSql = "";
@@ -946,7 +1019,8 @@ async function getSummary(
 async function knownName(channel: string, name: string): Promise<boolean> {
   if ((await getQty(channel, name)) !== null) return true;
   const result: any = await sqlite.execute({
-    sql: `SELECT 1 AS one FROM ${LOG_TABLE} WHERE channel = ? AND name = ? LIMIT 1`,
+    sql:
+      `SELECT 1 AS one FROM ${LOG_TABLE} WHERE channel = ? AND name = ? LIMIT 1`,
     args: [channel, name],
   });
   return !!result.rows?.length;
@@ -971,7 +1045,13 @@ export function parseCommand(q: string): Command {
       // "추가 홍길동 0" 처럼 숫자지만 쓸 수 없는 금액은 1로 바꾸지 않고 오류로 알린다.
       const amount = parseAmount(rest[0]);
       if (amount === null) {
-        return { command, name: parts[1], amount: 0, memo: "", badAmount: rest[0] };
+        return {
+          command,
+          name: parts[1],
+          amount: 0,
+          memo: "",
+          badAmount: rest[0],
+        };
       }
       return {
         command,
@@ -981,7 +1061,13 @@ export function parseCommand(q: string): Command {
       };
     }
     if (rest[0] && /^[+-]?[\d][\d,._+-]*$/.test(rest[0])) {
-      return { command, name: parts[1], amount: 0, memo: "", badAmount: rest[0] };
+      return {
+        command,
+        name: parts[1],
+        amount: 0,
+        memo: "",
+        badAmount: rest[0],
+      };
     }
     return { command, name: parts[1], amount: 1, memo: rest.join(" ") };
   }
@@ -1001,7 +1087,9 @@ export function parseCommand(q: string): Command {
 }
 
 function clip(text: string): string {
-  return text.length > NIGHTBOT_MAX ? text.slice(0, NIGHTBOT_MAX - 1) + "…" : text;
+  return text.length > NIGHTBOT_MAX
+    ? text.slice(0, NIGHTBOT_MAX - 1) + "…"
+    : text;
 }
 
 // 채팅용 목록: "🍒 수혁 162.9 🐻 행배 29.5". 이모지가 이름마다 앞에 붙어 구분되므로 쉼표는 쓰지 않는다.
@@ -1013,14 +1101,18 @@ function chatList(emojis: EmojiMap, rows: [string, number][]): string {
 
 // "!엑셀" (= 엑셀 타이머): 현재 표 + 합계. 길면 뒤쪽 이름부터 빼고 "외 N명", 합계는 늘 남긴다.
 async function listItemsText(channel: string): Promise<string> {
-  const [items, emojis] = await Promise.all([getItems(channel), getEmojiMap(channel)]);
+  const [items, emojis] = await Promise.all([
+    getItems(channel),
+    getEmojiMap(channel),
+  ]);
   if (!items.length) return "✨ 아직 비어 있어요. 항목을 추가해 주세요!";
   const total = round6(items.reduce((sum, item) => sum + item.qty, 0));
   const tail = ` · 합계 ${formatQty(total)}`;
   const parts = items.map((item) => chatList(emojis, [[item.name, item.qty]]));
   let kept = parts.length;
   const text = (n: number) =>
-    parts.slice(0, n).join(" ") + (n < parts.length ? ` 외 ${parts.length - n}명` : "") + tail;
+    parts.slice(0, n).join(" ") +
+    (n < parts.length ? ` 외 ${parts.length - n}명` : "") + tail;
   while (kept > 1 && text(kept).length > NIGHTBOT_MAX) kept--;
   return clip(text(kept));
 }
@@ -1034,7 +1126,10 @@ async function periodText(channel: string, range: Range): Promise<string> {
   const names = stats.filter((n) => n.total !== 0);
   if (!names.length) return `📅 ${range.label} 기록 없음`;
   const total = round6(names.reduce((s, n) => s + n.total, 0));
-  const list = chatList(emojis, names.map((n): [string, number] => [n.name, n.total]));
+  const list = chatList(
+    emojis,
+    names.map((n): [string, number] => [n.name, n.total]),
+  );
   return clip(`📅 ${range.label} 합계 ${formatQty(total)} · ${list}`);
 }
 
@@ -1048,7 +1143,9 @@ async function nameText(
   if (range) {
     const [stat] = await getNameStats(channel, { range, name });
     return stat
-      ? `${emoji} ${name} · ${range.label} ${formatQty(stat.total)} (${stat.count}회)`
+      ? `${emoji} ${name} · ${range.label} ${
+        formatQty(stat.total)
+      } (${stat.count}회)`
       : `${emoji} ${name} · ${range.label} 기록 없음`;
   }
   const [current, s] = await Promise.all([
@@ -1056,8 +1153,12 @@ async function nameText(
     getSummary(channel, name),
   ]);
   return clip(
-    `${emoji} ${name} · 현재 ${formatQty(current ?? 0)} · 오늘 ${formatQty(s.today)}` +
-      ` · 이번 주 ${formatQty(s.week)} · 이번 달 ${formatQty(s.month)} · 전체 ${formatQty(s.all)}`,
+    `${emoji} ${name} · 현재 ${formatQty(current ?? 0)} · 오늘 ${
+      formatQty(s.today)
+    }` +
+      ` · 이번 주 ${formatQty(s.week)} · 이번 달 ${formatQty(s.month)} · 전체 ${
+        formatQty(s.all)
+      }`,
   );
 }
 
@@ -1071,48 +1172,84 @@ export function timerQuery(req: Request, q: string): string {
 const EXCEL_MAINTENANCE_MESSAGE = "🚧 엑셀봇 점검중입니다.";
 
 async function excelBlob() {
+  if (testBlob) return testBlob;
   return (await import("https://esm.town/v/std/blob")).blob;
 }
 
-async function toggleExcelBot(channel: string, on: boolean, who: string | null): Promise<string> {
+async function toggleExcelBot(
+  channel: string,
+  on: boolean,
+  who: string | null,
+): Promise<string> {
   const blob = await excelBlob();
   const ch = getValidatedChannel(channel) || channel;
   const st = await getMaintenanceState(blob);
   if (st.full) {
-    return on ? "🚧 모든 기능 점검이 ON이라 관리 화면에서만 OFF 할 수 있어요." : "🚧 모든 기능 점검이 이미 ON이에요.";
+    return on
+      ? "🚧 모든 기능 점검이 ON이라 관리 화면에서만 OFF 할 수 있어요."
+      : "🚧 모든 기능 점검이 이미 ON이에요.";
   }
   if (st.excel.includes(ch) === !on) {
-    return on ? "✅ 엑셀봇 점검모드가 이미 OFF예요." : "🚧 엑셀봇 점검모드가 이미 ON이에요.";
+    return on
+      ? "✅ 엑셀봇 점검모드가 이미 OFF예요."
+      : "🚧 엑셀봇 점검모드가 이미 ON이에요.";
   }
   await setMaintenance(blob, "excel", !on, ch);
   await excelNotice(`엑셀봇 점검모드 ${on ? "OFF" : "ON"}`, {
     facts: [actorFact("chat", who), `채널 ${ch}`],
-    lines: [on ? "!엑셀 이 다시 답해요." : "!엑셀 은 점검 안내만 답하고, 엑셀 타이머는 1분 안에 꺼져요."],
+    lines: [
+      on
+        ? "!엑셀 이 다시 답해요."
+        : "!엑셀 은 점검 안내만 답하고, 엑셀 타이머는 1분 안에 꺼져요.",
+    ],
   });
-  return on ? "✅ 엑셀봇 점검모드 OFF" : "🚧 엑셀봇 점검모드 ON (!엑셀 온 으로 해제)";
+  return on
+    ? "✅ 엑셀봇 점검모드 OFF"
+    : "🚧 엑셀봇 점검모드 ON (!엑셀 온 으로 해제)";
 }
 
 // 텔레그램 /excel · /today (tg_commands.ts, 메인 val 에서 불러 쓴다). 읽기만 한다.
 //   list  = "!엑셀" 과 같은 문구 (현재 표 + 합계), today = "!엑셀 오늘" 과 같은 문구
 // Nightbot 요청처럼 06시가 지났으면 먼저 비운다. (그래야 아침에 본 표가 어제 것이 아니다)
-export async function excelChatText(channel: string, which: "list" | "today"): Promise<string> {
+export async function excelChatText(
+  channel: string,
+  which: "list" | "today",
+): Promise<string> {
+  return withLedgerGuard(
+    await excelBlob(),
+    () => excelChatTextInner(channel, which),
+  );
+}
+
+async function excelChatTextInner(
+  channel: string,
+  which: "list" | "today",
+): Promise<string> {
   await ensureTable();
   await ensureMigrated(channel);
-  await dailyResetExcel(channel).catch((err) => console.error("엑셀 06시 비우기 실패:", String(err)));
+  await dailyResetExcel(channel).catch((err) =>
+    console.error("엑셀 06시 비우기 실패:", String(err))
+  );
   return which === "list"
     ? await listItemsText(channel)
     : await periodText(channel, await resolvePeriod(channel, "오늘"));
 }
 
 // 텔레그램 "관리 변경" 알림. 채팅 답장이 늦지 않게 최대 1.5초만 기다린다.
-async function excelNotice(title: string, detail: TgBody, suffix?: string): Promise<void> {
+async function excelNotice(
+  title: string,
+  detail: TgBody,
+  suffix?: string,
+): Promise<void> {
   if (!telegramReady()) return;
   const { blob } = await import("https://esm.town/v/std/blob");
   await briefly(notifyEvent(blob, "admin", title, detail, { suffix }));
 }
 
 function excelWho(source: Source, actor: string | null): string {
-  return source === "admin" ? actorFact("admin", actor) : actorFact("chat", actor);
+  return source === "admin"
+    ? actorFact("admin", actor)
+    : actorFact("chat", actor);
 }
 
 const HELP_TEXT =
@@ -1147,7 +1284,9 @@ async function handleCommand(
         memo: parsed.memo,
       });
       const emoji = emojiOf(await getEmojiMap(channel), parsed.name);
-      return `${emoji} ${parsed.name} +${formatQty(parsed.amount)} (현재 ${formatQty(qty)})`;
+      return `${emoji} ${parsed.name} +${formatQty(parsed.amount)} (현재 ${
+        formatQty(qty)
+      })`;
     }
 
     case "차감": {
@@ -1166,13 +1305,20 @@ async function handleCommand(
       });
       if (after === null) return `${parsed.name} 항목이 없습니다.`;
       const emoji = emojiOf(await getEmojiMap(channel), parsed.name);
-      return `${emoji} ${parsed.name} -${formatQty(parsed.amount)} (현재 ${formatQty(after)})`;
+      return `${emoji} ${parsed.name} -${formatQty(parsed.amount)} (현재 ${
+        formatQty(after)
+      })`;
     }
 
     case "삭제": {
       if (!parsed.name) return "사용법: 삭제 이름(띄어쓰기 없이)";
-      const existed = await deleteWithLog(channel, parsed.name, { source, actor });
-      return existed ? `${parsed.name} 삭제됨` : `${parsed.name} 항목이 없습니다.`;
+      const existed = await deleteWithLog(channel, parsed.name, {
+        source,
+        actor,
+      });
+      return existed
+        ? `${parsed.name} 삭제됨`
+        : `${parsed.name} 항목이 없습니다.`;
     }
 
     case "초기화": {
@@ -1181,7 +1327,10 @@ async function handleCommand(
       await resetWithLog(channel, { source, actor });
       await excelNotice("엑셀 전체 초기화", {
         facts: [excelWho(source, actor), channelTag(channel)],
-        lines: [`지우기 전: ${before}`, "기록은 남아 있어서 관리 화면에서 되돌릴 수 있어요."],
+        lines: [
+          `지우기 전: ${before}`,
+          "기록은 남아 있어서 관리 화면에서 되돌릴 수 있어요.",
+        ],
       });
       return "전체 초기화 완료 (기록은 남아 있어 기간 조회는 그대로 됩니다)";
     }
@@ -1248,10 +1397,15 @@ async function undoLog(channel: string, id: number): Promise<string> {
   );
   // 되돌릴 기록 뒤에 같은 이름의 삭제·초기화가 있으면 그 금액은 이미 현재 표에서 빠졌다.
   // 이때는 현재 표를 건드리지 않고 기록만 되돌린다. (아래 SQL 조건이 기준, 이 목록은 안내 문구용)
-  const clearedAfter = await lastClearIds(channel, targets.map((t) => String(t.name)));
+  const clearedAfter = await lastClearIds(
+    channel,
+    targets.map((t) => String(t.name)),
+  );
   const clearedIdx = new Set<number>();
   targets.forEach((t, i) => {
-    if ((clearedAfter.get(String(t.name)) ?? 0) > Number(t.id)) clearedIdx.add(i);
+    if ((clearedAfter.get(String(t.name)) ?? 0) > Number(t.id)) {
+      clearedIdx.add(i);
+    }
   });
   const stmts: Stmt[] = [];
   const markIndexes: number[] = [];
@@ -1260,7 +1414,8 @@ async function undoLog(channel: string, id: number): Promise<string> {
     const name = String(t.name);
     const delta = num(t.delta);
     const id = Number(t.id);
-    const guard = ` AND EXISTS (SELECT 1 FROM ${LOG_TABLE} WHERE id = ? AND undone = 0)` +
+    const guard =
+      ` AND EXISTS (SELECT 1 FROM ${LOG_TABLE} WHERE id = ? AND undone = 0)` +
       ` AND NOT EXISTS (SELECT 1 FROM ${LOG_TABLE} WHERE channel = ? AND name = ? AND id > ?` +
       ` AND kind IN ('삭제','초기화') AND undone = 0)`;
     const guardArgs = [id, channel, name, id];
@@ -1343,7 +1498,10 @@ async function undoLog(channel: string, id: number): Promise<string> {
 }
 
 // 이름별 마지막 삭제·초기화 기록 번호 (되돌리지 않은 것)
-async function lastClearIds(channel: string, names: string[]): Promise<Map<string, number>> {
+async function lastClearIds(
+  channel: string,
+  names: string[],
+): Promise<Map<string, number>> {
   const uniq = [...new Set(names.filter((n) => n))];
   if (!uniq.length) return new Map();
   const result: any = await sqlite.execute({
@@ -1353,7 +1511,9 @@ async function lastClearIds(channel: string, names: string[]): Promise<Map<strin
           GROUP BY name`,
     args: [channel, ...uniq],
   });
-  return new Map(readRows(result).map((r) => [String(r.name), Number(r.id) || 0]));
+  return new Map(
+    readRows(result).map((r) => [String(r.name), Number(r.id) || 0]),
+  );
 }
 
 async function listLogs(
@@ -1363,7 +1523,8 @@ async function listLogs(
   limit: number,
 ) {
   const args: unknown[] = [channel];
-  let sql = `SELECT id, name, kind, delta, after, day, at, source, undone, actor, memo
+  let sql =
+    `SELECT id, name, kind, delta, after, day, at, source, undone, actor, memo
              FROM ${LOG_TABLE} WHERE channel = ?`;
   if (f.range.afterId) {
     sql += ` AND id > ?`;
@@ -1409,9 +1570,15 @@ async function renameGuest(
 ): Promise<{ ok: boolean; message: string }> {
   const from = toNfc(String(rawFrom ?? "").trim());
   const to = toNfc(String(rawTo ?? "").trim());
-  if (!from || !to) return { ok: false, message: "바꿀 이름과 새 이름을 입력해주세요." };
+  if (!from || !to) {
+    return { ok: false, message: "바꿀 이름과 새 이름을 입력해주세요." };
+  }
   if (/\s/.test(to) || !isSafeItemName(to)) {
-    return { ok: false, message: "새 이름은 띄어쓰기 없이 100자 이내로 입력해주세요. (constructor 같은 예약어는 쓸 수 없어요)" };
+    return {
+      ok: false,
+      message:
+        "새 이름은 띄어쓰기 없이 100자 이내로 입력해주세요. (constructor 같은 예약어는 쓸 수 없어요)",
+    };
   }
   if (from === to) return { ok: false, message: "같은 이름입니다." };
   if (!(await knownName(channel, from))) {
@@ -1438,14 +1605,24 @@ async function renameGuest(
       args: [to, channel, from, channel, to],
     },
     // 3) 합친 경우 옛 이름 줄을 지운다. (이름을 바꾼 경우에는 이미 없음)
-    { sql: `DELETE FROM ${TABLE} WHERE channel = ? AND name = ?`, args: [channel, from] },
-    { sql: `UPDATE ${LOG_TABLE} SET name = ? WHERE channel = ? AND name = ?`, args: [to, channel, from] },
-    // 지정 이모지: 새 이름에 지정이 없으면 옮기고, 있으면 새 이름 것을 유지한다.
     {
-      sql: `UPDATE OR IGNORE ${EMOJI_TABLE} SET name = ? WHERE channel = ? AND name = ?`,
+      sql: `DELETE FROM ${TABLE} WHERE channel = ? AND name = ?`,
+      args: [channel, from],
+    },
+    {
+      sql: `UPDATE ${LOG_TABLE} SET name = ? WHERE channel = ? AND name = ?`,
       args: [to, channel, from],
     },
-    { sql: `DELETE FROM ${EMOJI_TABLE} WHERE channel = ? AND name = ?`, args: [channel, from] },
+    // 지정 이모지: 새 이름에 지정이 없으면 옮기고, 있으면 새 이름 것을 유지한다.
+    {
+      sql:
+        `UPDATE OR IGNORE ${EMOJI_TABLE} SET name = ? WHERE channel = ? AND name = ?`,
+      args: [to, channel, from],
+    },
+    {
+      sql: `DELETE FROM ${EMOJI_TABLE} WHERE channel = ? AND name = ?`,
+      args: [channel, from],
+    },
     {
       sql: `INSERT INTO ${LOG_TABLE}
               (channel, name, kind, delta, after, day, at, source, batch, actor, memo)
@@ -1468,7 +1645,9 @@ async function renameGuest(
   const merged = typeof mergedRows === "number" ? mergedRows === 1 : mergeHint;
   return {
     ok: true,
-    message: merged ? `${from}을(를) ${to}에 합쳤습니다.` : `${from} → ${to} 이름을 바꿨습니다.`,
+    message: merged
+      ? `${from}을(를) ${to}에 합쳤습니다.`
+      : `${from} → ${to} 이름을 바꿨습니다.`,
   };
 }
 
@@ -1478,7 +1657,10 @@ async function renameGuest(
 // 게스트 이름·메모는 채팅에서 들어오므로 "=HYPERLINK(…)" 같은 값이 올 수 있다. 숫자(-3 등)는 그대로 둔다.
 function csvCell(value: unknown): string {
   let s = String(value ?? "");
-  if (typeof value === "string" && /^[=+\-@\t\r]/.test(s) && !/^[+-]?\d+(?:\.\d+)?$/.test(s)) {
+  if (
+    typeof value === "string" && /^[=+\-@\t\r]/.test(s) &&
+    !/^[+-]?\d+(?:\.\d+)?$/.test(s)
+  ) {
     s = "'" + s;
   }
   return /[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
@@ -1492,11 +1674,14 @@ function kstTime(iso: string): string {
 }
 
 function csvResponse(filename: string, rows: unknown[][]): Response {
-  const body = "\uFEFF" + rows.map((r) => r.map(csvCell).join(",")).join("\r\n");
+  const body = "\uFEFF" +
+    rows.map((r) => r.map(csvCell).join(",")).join("\r\n");
   return new Response(body, {
     headers: {
       "content-type": "text/csv; charset=utf-8",
-      "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
+      "content-disposition": `attachment; filename*=UTF-8''${
+        encodeURIComponent(filename)
+      }`,
       "cache-control": "no-store",
     },
   });
@@ -1531,7 +1716,10 @@ async function resolveExcelChannel(raw: string): Promise<string> {
   return resolved;
 }
 
-async function checkExcelChannelKey(req: Request, channel: string): Promise<boolean> {
+async function checkExcelChannelKey(
+  req: Request,
+  channel: string,
+): Promise<boolean> {
   try {
     const { blob } = await import("https://esm.town/v/std/blob");
     return await checkChannelKey(req, normalizeChannel(toNfc(channel)), blob, [
@@ -1553,7 +1741,11 @@ async function rangeFromUrl(
   if (isDay(from) && isDay(to)) return customRange(from, to);
   if (isDay(from)) return customRange(from, from);
   const period = (url.searchParams.get("period") || "").replace(/\s+/g, "");
-  return await resolvePeriod(channel, isPeriodName(period) ? period : "이번달", today);
+  return await resolvePeriod(
+    channel,
+    isPeriodName(period) ? period : "이번달",
+    today,
+  );
 }
 
 async function handleStats(url: URL, channel: string): Promise<Response> {
@@ -1618,7 +1810,19 @@ async function handleCsv(url: URL, channel: string): Promise<Response> {
   if (type === "logs") {
     const logs = await listLogs(channel, { range, name }, null, 5000);
     return csvResponse(`엑셀_기록_${tag}.csv`, [
-      ["번호", "방송일", "시간(KST)", "이름", "구분", "변동", "변동 후", "경로", "입력자", "메모", "되돌림"],
+      [
+        "번호",
+        "방송일",
+        "시간(KST)",
+        "이름",
+        "구분",
+        "변동",
+        "변동 후",
+        "경로",
+        "입력자",
+        "메모",
+        "되돌림",
+      ],
       ...logs.map((l) => [
         l.id,
         l.day,
@@ -1637,7 +1841,15 @@ async function handleCsv(url: URL, channel: string): Promise<Response> {
 
   const names = await getNameStats(channel, { range, name });
   return csvResponse(`엑셀_게스트별_${tag}.csv`, [
-    ["순위", "이름", "합계", "추가 횟수", "참여 일수", "첫 기록(KST)", "마지막 기록(KST)"],
+    [
+      "순위",
+      "이름",
+      "합계",
+      "추가 횟수",
+      "참여 일수",
+      "첫 기록(KST)",
+      "마지막 기록(KST)",
+    ],
     ...names.map((n, i) => [
       i + 1,
       n.name,
@@ -1651,6 +1863,28 @@ async function handleCsv(url: URL, channel: string): Promise<Response> {
 }
 
 export default async function (req: Request): Promise<Response> {
+  try {
+    return await withLedgerGuard(
+      await excelBlob(),
+      () => handleExcelRequest(req),
+    );
+  } catch (err) {
+    if (!(err instanceof LockBusyError)) throw err;
+    return jsonResponse(
+      {
+        ok: false,
+        retry: true,
+        error: "복원·장부 변경 처리 중입니다. 잠시 뒤 다시 시도해 주세요.",
+      },
+      503,
+      {
+        "retry-after": "5",
+      },
+    );
+  }
+}
+
+async function handleExcelRequest(req: Request): Promise<Response> {
   countRun().catch(() => {}); // Val Town 하루 실행 한도 확인용 (기다리지 않음)
   const url = new URL(req.url);
   const rawChannel = url.searchParams.get("ch")?.trim() || DEFAULT_CHANNEL;
@@ -1673,7 +1907,8 @@ export default async function (req: Request): Promise<Response> {
   const admin = !!adminUser;
   if (isAdminPath && !admin) return unauthorized();
   // key 로 온 요청(Nightbot 등). 관리자는 확인하지 않는다. (채널 key 는 정규화한 이름으로 찾는다)
-  const keyed = !admin && (checkExcelApiKey(req) || await checkExcelChannelKey(req, rawChannel));
+  const keyed = !admin &&
+    (checkExcelApiKey(req) || await checkExcelChannelKey(req, rawChannel));
   // 채널 이름은 key 검사(normalizeChannel)와 저장에 같은 값을 쓴다. (1.3.0)
   // 예전 주소의 별칭("암본이수혁 aguking")으로 쌓인 기록이 이미 있으면 그 이름을 그대로 쓴다. (resolveExcelChannel)
   // 인증되지 않은 요청은 어차피 401 이라 데이터베이스를 보지 않는다.
@@ -1694,7 +1929,9 @@ export default async function (req: Request): Promise<Response> {
     // 실패해도 요청은 계속 처리한다. (비우기는 한 트랜잭션이라 반쯤 비워지지 않고, 다음 요청이 다시 한다)
     if (admin || keyed) {
       await ensureMigrated(channel);
-      await dailyResetExcel(channel).catch((err) => console.error("엑셀 06시 비우기 실패:", String(err)));
+      await dailyResetExcel(channel).catch((err) =>
+        console.error("엑셀 06시 비우기 실패:", String(err))
+      );
     }
     // 조회 API 는 관리자만. (예전 공개 주소 /api/stats 는 로그인 필요)
     if (path === "/api/stats" || path === "/admin/api/stats") {
@@ -1707,11 +1944,15 @@ export default async function (req: Request): Promise<Response> {
     // 관리자 API
     if (path === "/admin/api/logs") {
       await ensureMigrated(channel);
-      const range = url.searchParams.get("period") || url.searchParams.get("from")
-        ? await rangeFromUrl(url, channel, broadcastDay())
-        : periodRange("전체");
+      const range =
+        url.searchParams.get("period") || url.searchParams.get("from")
+          ? await rangeFromUrl(url, channel, broadcastDay())
+          : periodRange("전체");
       const before = Number(url.searchParams.get("before")) || null;
-      const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit")) || 50));
+      const limit = Math.min(
+        200,
+        Math.max(1, Number(url.searchParams.get("limit")) || 50),
+      );
       const logs = await listLogs(
         channel,
         { range, name: url.searchParams.get("name")?.trim() || null },
@@ -1767,7 +2008,9 @@ export default async function (req: Request): Promise<Response> {
         return textResponse("관리자 화면에서만 되돌릴 수 있습니다.", 403);
       }
       const id = Number(url.searchParams.get("id"));
-      if (!Number.isInteger(id) || id <= 0) return textResponse("id 가 필요합니다.", 400);
+      if (!Number.isInteger(id) || id <= 0) {
+        return textResponse("id 가 필요합니다.", 400);
+      }
       const undone = await undoLog(channel, id);
       if (undone.includes("되돌림")) {
         await excelNotice("엑셀 되돌리기", {
@@ -1798,11 +2041,15 @@ export default async function (req: Request): Promise<Response> {
         const toggle = botToggleWord(q);
         if (toggle !== null) {
           if (!canToggleFromNightbot(req)) return textResponse("");
-          return textResponse(await toggleExcelBot(channel, toggle, nightbotUserName(req)));
+          return textResponse(
+            await toggleExcelBot(channel, toggle, nightbotUserName(req)),
+          );
         }
         // 엑셀봇이 꺼져 있으면 점검 안내만. 타이머는 빈 답 (채팅에 안 나옴)
         if (isExcelOff(await getMaintenanceState(await excelBlob()), channel)) {
-          return textResponse(isNightbotTimer(req) ? "" : EXCEL_MAINTENANCE_MESSAGE);
+          return textResponse(
+            isNightbotTimer(req) ? "" : EXCEL_MAINTENANCE_MESSAGE,
+          );
         }
       }
       if (
@@ -1855,9 +2102,19 @@ export default async function (req: Request): Promise<Response> {
     } catch {
       // 알림 실패는 무시한다.
     }
-    return textResponse("일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.", 500);
+    return textResponse(
+      "일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
+      500,
+    );
   }
 }
 
 // 테스트용 (excel_test.ts). 화면·명령에서는 쓰지 않는다.
-export const excelTestApi = { handleCommand, undoLog, getItems, ensureTable, csvCell, resolveExcelChannel };
+export const excelTestApi = {
+  handleCommand,
+  undoLog,
+  getItems,
+  ensureTable,
+  csvCell,
+  resolveExcelChannel,
+};

@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.11
+// 2026.10.31 Ver. 2.4.12
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -14,10 +14,12 @@ import {
   excelTestApi,
   parseAmount,
   parseCommand,
+  setExcelAutoReset,
   timerQuery,
   useExcelDbForTest,
 } from "./excel.ts";
 import { PRIMARY_CHANNEL } from "./shared.ts";
+import { sleep, withLedgerGuard } from "./core.ts";
 
 function createMockSqlite() {
   return {
@@ -147,23 +149,29 @@ Deno.test("parseCommand: 예약어 및 비정상 금액 입력 시 거부 플래
 
 Deno.test("timerQuery: 나이트봇 타이머의 '오늘' 쿼리만 빈 문자열로 정규화하고 유저 요청은 보존", () => {
   // 나이트봇 타이머 (nightbot-channel 헤더 존재, nightbot-user 헤더 없음)
-  const timerReq = new Request("https://aguking-excel.val.run/api/excel?q=오늘", {
-    headers: {
-      "user-agent": "Nightbot/1.0",
-      "nightbot-channel": "name=test_ch&id=ch_123",
+  const timerReq = new Request(
+    "https://aguking-excel.val.run/api/excel?q=오늘",
+    {
+      headers: {
+        "user-agent": "Nightbot/1.0",
+        "nightbot-channel": "name=test_ch&id=ch_123",
+      },
     },
-  });
+  );
   assertEquals(timerQuery(timerReq, "오늘"), "");
   assertEquals(timerQuery(timerReq, " 오늘 "), "");
 
   // 일반 채팅 유저 (nightbot-user 헤더 존재)
-  const userReq = new Request("https://aguking-excel.val.run/api/excel?q=%EC%98%A4%EB%8A%98", {
-    headers: {
-      "user-agent": "Nightbot/1.0",
-      "nightbot-channel": "name=test_ch&id=ch_123",
-      "nightbot-user": "name=hong&user=hong",
+  const userReq = new Request(
+    "https://aguking-excel.val.run/api/excel?q=%EC%98%A4%EB%8A%98",
+    {
+      headers: {
+        "user-agent": "Nightbot/1.0",
+        "nightbot-channel": "name=test_ch&id=ch_123",
+        "nightbot-user": "name=hong&user=hong",
+      },
     },
-  });
+  );
   assertEquals(timerQuery(userReq, "오늘"), "오늘");
 
   // 일반 인물 조회 쿼리
@@ -193,7 +201,7 @@ Deno.test("csvCell: CSV 인젝션 방어 (수식 기호 이스케이프) 및 음
 
 Deno.test("handleCommand: 잘못된 입력 및 예약어에 대한 안내 메시지 반환", async () => {
   const mockDb = createMockSqlite();
-  useExcelDbForTest(mockDb);
+  useExcelDbForTest(mockDb, mockBlob());
 
   const { handleCommand } = excelTestApi;
 
@@ -230,7 +238,7 @@ Deno.test("handleCommand: 잘못된 입력 및 예약어에 대한 안내 메시
 
 Deno.test("resolveExcelChannel: 기본 채널 별칭 정규화", async () => {
   const mockDb = createMockSqlite();
-  useExcelDbForTest(mockDb);
+  useExcelDbForTest(mockDb, mockBlob());
 
   const { resolveExcelChannel } = excelTestApi;
 
@@ -239,5 +247,55 @@ Deno.test("resolveExcelChannel: 기본 채널 별칭 정규화", async () => {
   assertEquals(resolved, PRIMARY_CHANNEL);
 
   // 일반 채널 이름은 그대로 반환
-  assertEquals(await resolveExcelChannel("my_custom_channel"), "my_custom_channel");
+  assertEquals(
+    await resolveExcelChannel("my_custom_channel"),
+    "my_custom_channel",
+  );
+});
+
+function mockBlob() {
+  const store = new Map<string, unknown>();
+  return {
+    getJSON: async (key: string) => structuredClone(store.get(key) ?? null),
+    setJSON: async (key: string, value: unknown) => {
+      store.set(key, structuredClone(value));
+    },
+    delete: async (key: string) => {
+      store.delete(key);
+    },
+  };
+}
+
+Deno.test("엑셀 SQL 쓰기는 복원 공통 잠금이 풀린 다음 실행한다", async () => {
+  const blob = mockBlob();
+  let writes = 0;
+  useExcelDbForTest({
+    ...createMockSqlite(),
+    batch: async () => {
+      writes++;
+      return [];
+    },
+  }, blob);
+  let ready!: () => void, resume!: () => void;
+  const started = new Promise<void>((resolve) => {
+    ready = resolve;
+  });
+  const blocked = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const restoring = withLedgerGuard(blob, async () => {
+    ready();
+    await blocked;
+  });
+  await started;
+  const writing = setExcelAutoReset("review", true);
+  try {
+    await sleep(10);
+    assertEquals(writes, 0);
+  } finally {
+    resume();
+  }
+  await restoring;
+  await writing;
+  assertEquals(writes, 1);
 });

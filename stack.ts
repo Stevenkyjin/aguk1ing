@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.11
+// 2026.10.31 Ver. 2.4.12
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -24,6 +24,7 @@ import {
   withBlobGuard,
   withBlobMark,
   withChannelLock,
+  withLedgerGuard,
 } from "./core.ts";
 import { getNightbotAccessToken } from "./nightbot_oauth.ts";
 import { reportProblem, reportResolved } from "./notify.ts";
@@ -196,7 +197,11 @@ export function appendHistory(
   channel: string,
   entry: HistoryEntry,
 ): Promise<void> {
-  return withStackGuard(blob, channel, () => appendHistoryInner(blob, channel, entry));
+  return withStackGuard(
+    blob,
+    channel,
+    () => appendHistoryInner(blob, channel, entry),
+  );
 }
 
 export function clearHistory(blob: BlobStore, channel: string): Promise<void> {
@@ -250,7 +255,9 @@ export function buildStackChatText(
   stack: Record<string, number>,
   max: number,
 ): { text: string; omitted: number } {
-  const parts = Object.keys(stack).map((k) => `${label(k)} ${roundAmount(stack[k])}`);
+  const parts = Object.keys(stack).map((k) =>
+    `${label(k)} ${roundAmount(stack[k])}`
+  );
   if (!parts.length) return { text: `${STACK_CHAT_PREFIX}없음.`, omitted: 0 };
 
   const full = STACK_CHAT_PREFIX + parts.join(STACK_CHAT_SEPARATOR);
@@ -259,17 +266,22 @@ export function buildStackChatText(
   const kept: string[] = [];
   for (const part of parts) {
     const rest = parts.length - kept.length - 1;
-    const candidate = STACK_CHAT_PREFIX + [...kept, part].join(STACK_CHAT_SEPARATOR) +
+    const candidate = STACK_CHAT_PREFIX +
+      [...kept, part].join(STACK_CHAT_SEPARATOR) +
       (rest > 0 ? ` 외 ${rest}개` : "");
     if (candidate.length > max) break;
     kept.push(part);
   }
   const omitted = parts.length - kept.length;
   if (!kept.length) {
-    return { text: `${STACK_CHAT_PREFIX}항목이 너무 많아 보낼 수 없습니다.`, omitted };
+    return {
+      text: `${STACK_CHAT_PREFIX}항목이 너무 많아 보낼 수 없습니다.`,
+      omitted,
+    };
   }
   return {
-    text: STACK_CHAT_PREFIX + kept.join(STACK_CHAT_SEPARATOR) + ` 외 ${omitted}개`,
+    text: STACK_CHAT_PREFIX + kept.join(STACK_CHAT_SEPARATOR) +
+      ` 외 ${omitted}개`,
     omitted,
   };
 }
@@ -303,14 +315,20 @@ export type ActionResult = {
 
 // 마일스톤 간격. STACK_MILESTONE_STEP(기본 10). 0 또는 음수면 축하 끔.
 function milestoneStep(): number {
-  const raw = (typeof Deno !== "undefined" ? Deno.env.get("STACK_MILESTONE_STEP") : "") ?? "";
+  const raw =
+    (typeof Deno !== "undefined" ? Deno.env.get("STACK_MILESTONE_STEP") : "") ??
+      "";
   if (raw.trim() === "") return 10;
   const v = Number(raw);
   return Number.isFinite(v) && v >= 0 ? v : 10;
 }
 
 // prev → next 로 늘어나면서 새로 넘어선 가장 큰 마일스톤(step 의 배수)을 돌려준다. 없으면 null.
-export function milestoneReached(prev: number, next: number, step: number): number | null {
+export function milestoneReached(
+  prev: number,
+  next: number,
+  step: number,
+): number | null {
   if (step <= 0 || next <= prev) return null;
   const m = Math.floor(next / step) * step;
   return m > prev && m >= step ? m : null;
@@ -343,18 +361,28 @@ export const LEGACY_STACK_GUARD_PREFIX = "stack_guard_";
 // 스택 잠금 안에서는 blob 읽기·쓰기만 하므로 보통 1~2초 안에 풀린다.
 // 처리 중 멈춘 요청의 표시는 15초가 지나면 무시한다.
 // strict: 잠금을 얻지 못하면 실행하지 않고 LockBusyError 를 던진다. (1.3.0. 예전에는 겹친 채로 실행해서 한쪽 변경이 사라질 수 있었다)
-export const STACK_GUARD_OPTS: BlobMarkOptions = { staleMs: 15_000, attempts: 40, strict: true };
+export const STACK_GUARD_OPTS: BlobMarkOptions = {
+  staleMs: 15_000,
+  attempts: 40,
+  strict: true,
+};
 
 export function withStackGuard<T>(
   blob: BlobStore,
   channel: string,
   task: () => Promise<T>,
 ): Promise<T> {
-  return withChannelLock(
-    channel,
-    () =>
-      withBlobMark(blob, STACK_GUARD_KEY_PREFIX + channel, task, STACK_GUARD_OPTS),
-  );
+  return withLedgerGuard(blob, () =>
+    withChannelLock(
+      channel,
+      () =>
+        withBlobMark(
+          blob,
+          STACK_GUARD_KEY_PREFIX + channel,
+          task,
+          STACK_GUARD_OPTS,
+        ),
+    ));
 }
 
 export function applyStackAction(
@@ -368,7 +396,15 @@ export function applyStackAction(
   return withStackGuard(
     blob,
     channel,
-    () => applyStackActionInner(blob, channel, action, rawItem, rawAmount, historyMeta),
+    () =>
+      applyStackActionInner(
+        blob,
+        channel,
+        action,
+        rawItem,
+        rawAmount,
+        historyMeta,
+      ),
   );
 }
 
@@ -570,7 +606,12 @@ export async function sendNightbotChat(
     );
   }
   try {
-    const sent = await sendNightbotChatInner(blob, url, finalMessage, retryOnRateLimit);
+    const sent = await sendNightbotChatInner(
+      blob,
+      url,
+      finalMessage,
+      retryOnRateLimit,
+    );
     await reportResolved(blob, "nightbot_send");
     return sent;
   } catch (err) {
@@ -578,7 +619,8 @@ export async function sendNightbotChat(
     if (!message.includes("전송 제한")) {
       await reportProblem(blob, "nightbot_send", "Nightbot 채팅 전송 실패", {
         quote: message,
-        hint: "관리 화면 봇 탭에서 Nightbot 연결을 확인하고, 안 되면 다시 연결해 주세요.",
+        hint:
+          "관리 화면 봇 탭에서 Nightbot 연결을 확인하고, 안 되면 다시 연결해 주세요.",
       });
     }
     throw err;
@@ -607,7 +649,9 @@ async function sendNightbotChatInner(
     } catch (err) {
       if (err instanceof DOMException && err.name === "TimeoutError") {
         throw new Error(
-          `Nightbot이 ${NIGHTBOT_SEND_TIMEOUT_MS / 1000}초 안에 응답하지 않았습니다.`,
+          `Nightbot이 ${
+            NIGHTBOT_SEND_TIMEOUT_MS / 1000
+          }초 안에 응답하지 않았습니다.`,
         );
       }
       throw new Error(`Nightbot에 연결하지 못했습니다: ${String(err)}`);
@@ -652,4 +696,3 @@ async function sendNightbotChatInner(
   }
   return finalMessage;
 }
-

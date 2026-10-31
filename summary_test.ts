@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.11
+// 2026.10.31 Ver. 2.4.12
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { generateStreamSummary, SUMMARY_COOLDOWN_KEY } from "./summary.ts";
 import { YT_CHAT_STATE_KEY } from "./ytchat.ts";
@@ -17,7 +17,7 @@ function memoryBlob(seed: Record<string, unknown> = {}) {
 
 Deno.test("generateStreamSummary: 방송 데이터 없을 때 안내 메시지", async () => {
   const blob = memoryBlob();
-  const res = await generateStreamSummary(blob as any, new URL("https://example.val.run"));
+  const res = await generateStreamSummary(blob as any);
   assertEquals(res.includes("아직 방송 데이터가 수집되지 않았어요"), true);
 });
 
@@ -41,12 +41,12 @@ Deno.test("generateStreamSummary: 팩트 기반 요약 생성 및 10분 쿨다�
   });
 
   // 1회차 호출 (요약 생성)
-  const res1 = await generateStreamSummary(blob as any, new URL("https://example.val.run"));
+  const res1 = await generateStreamSummary(blob as any);
   assertEquals(res1.startsWith("💡"), true);
   assertEquals(res1.includes("방송 중"), true);
 
   // 2회차 호출 (10분 쿨다운 작동 -> 이전 요약 캐시 및 잔여시간 반환)
-  const res2 = await generateStreamSummary(blob as any, new URL("https://example.val.run"));
+  const res2 = await generateStreamSummary(blob as any);
   assertEquals(res2.includes("다음 요약:"), true);
 
   // 쿨다운 상태 저장 확인

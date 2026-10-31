@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.4.12] - 2026-10-31
+
+### Fixed
+- 복원·롤백과 스택/후원/엑셀 장부 변경에 공통 잠금을 적용하고 긴 복원 중 잠금 시각을 갱신.
+- 공개 요약 명령의 force 쿨다운 우회 및 API의 Nightbot 헤더 기반 권한 우회 차단.
+- 직접 출석 등록에 Nightbot 또는 채널 key 인증 적용 (명단 조회는 공개 유지).
+- 추첨 시작·응모·당첨·종료에 공통 잠금을 적용해 당첨자/이력 덮어쓰기 방지.
+- main.ts 타입 오류 3건 수정, CI에 HTTP·Cron 진입점 타입 검사 추가.
+
+### Changed
+- 미사용 요약 import와 URL 인자 제거, 테스트 저장소 주입을 명시해 회귀 테스트에서 실제 Blob에 쓰지 않도록 정리.
+- 통합 배포 규칙에 따라 TypeScript 첫 줄 버전을 2.4.12로 동기화.
+
 ## [2.4.11] - 2026-10-31
 
 ### Fixed

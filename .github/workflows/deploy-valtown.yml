@@ -34,11 +34,11 @@ jobs:
         with:
           deno-version: v2.x
 
+      - name: HTTP·Cron 진입점 타입 검사
+        run: deno check --allow-import main.ts excel.ts cron.ts valtown/*.ts
+
       - name: 회귀 테스트 실행
         run: deno test --allow-env --allow-import --allow-net --allow-read *_test.ts
-
-      - name: 로더 타입 검사
-        run: deno check --allow-import valtown/*.ts
 
   push-to-val:
     needs: test

@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.11
+// 2026.10.31 Ver. 2.4.12
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -51,9 +51,6 @@ import {
 } from "./monitor_drag.ts";
 import {
   applyGlobalSecurityHeaders,
-  checkCommandRateLimit,
-  checkRateLimit,
-  maskSensitive,
   AUTO_RESET_KEY,
   BASIC_AUTH_CHALLENGE,
   type BlobStore,
@@ -63,20 +60,23 @@ import {
   CHANNEL_KEYS_KEY,
   checkAnnouncementCronKey,
   checkChannelKey,
+  checkCommandRateLimit,
   checkNightbotApiKey,
+  checkRateLimit,
   checkStackApiKey,
   forbiddenResponse,
   getAuthenticatedAdminUser,
   getValidatedChannel,
   htmlResponse,
-  isLockMark,
   isKst06Hour,
-  lastResetBoundary,
+  isLockMark,
   isLogoutCredential,
   isNightbotTimer,
   jsonResponse,
+  lastResetBoundary,
   listBlobKeys,
   LockBusyError,
+  maskSensitive,
   newChannelKey,
   nightbotUserName,
   NO_FRAME_HEADERS,
@@ -127,10 +127,10 @@ import {
 import {
   actorFact,
   channelTag,
+  clearLegacySecurityAlerts,
   handleTelegram,
   handleTelegramWebhook,
   notifyEvent,
-  clearLegacySecurityAlerts,
   readSecurityAuditLogs,
   reportProblem,
   reportResolved,
@@ -150,8 +150,8 @@ import {
   handleYoutubeConnect,
   handleYoutubeDisconnect,
   handleYoutubeMatchBans,
-  handleYoutubePermanentBanSave,
   handleYoutubePermanentBans,
+  handleYoutubePermanentBanSave,
   handleYoutubeStatus,
   handleYoutubeUnban,
   listPermanentBans,
@@ -216,7 +216,7 @@ import {
   recordAttendance,
   renderDrawOverlay,
 } from "./engagement.ts";
-import { generateStreamSummary, lastGeminiError, SUMMARY_COOLDOWN_KEY } from "./summary.ts";
+import { generateStreamSummary, lastGeminiError } from "./summary.ts";
 
 // 채널 key · 매일 초기화 목록을 바꿀 때 쓰는 잠금 (두 관리자가 동시에 바꿔도 덮어쓰지 않게)
 const SETTINGS_GUARD_KEY = "settings_guard";
@@ -631,7 +631,8 @@ async function handleStackJsonApi(
             channel,
             skipped: true,
             stack: await readStack(blob, channel),
-            message: `현재 시각(${kstH}시 KST)은 06시가 아니므로 매일 06시 초기화를 건너뜁니다.`,
+            message:
+              `현재 시각(${kstH}시 KST)은 06시가 아니므로 매일 06시 초기화를 건너뜁니다.`,
           },
           200,
           queryKeyWarn,
@@ -654,7 +655,8 @@ async function handleStackJsonApi(
             channel,
             skipped: true,
             stack: await readStack(blob, channel),
-            message: "오늘 방송일의 06시 자동 초기화가 이미 완료되어 건너뜁니다.",
+            message:
+              "오늘 방송일의 06시 자동 초기화가 이미 완료되어 건너뜁니다.",
           },
           200,
           queryKeyWarn,
@@ -831,7 +833,9 @@ async function handleNightbotRequest(
 
   if (!channel) return textResponse("채널명을 입력해주세요.", 200);
   // 시청자 조회용 읽기 전용 쿼리(!수맘, !요약, !출석명단)는 API Key 없이도 안전하게 허용
-  const isReadOnlyViewerQuery = /^(수맘|요약|출석명단|출석\s+명단)(\s|$)/.test(requestedQuery);
+  const isReadOnlyViewerQuery = /^(수맘|요약|출석명단|출석\s+명단)(\s|$)/.test(
+    requestedQuery,
+  );
   if (
     requestedQuery && !isReadOnlyViewerQuery && !checkNightbotApiKey(req) &&
     !(await checkChannelKey(req, channel, blob))
@@ -849,7 +853,7 @@ async function handleNightbotRequest(
       await handleCall(
         blob,
         channel,
-        nightbotUserName(req),
+        nightbotUserName(req) ?? "",
         requestedQuery.replace(/^호출\s*/, ""),
       ),
     );
@@ -866,7 +870,7 @@ async function handleNightbotRequest(
       await handleReport(
         blob,
         channel,
-        nightbotUserName(req),
+        nightbotUserName(req) ?? "",
         requestedQuery.replace(/^신고\s*/, ""),
       ),
     );
@@ -878,43 +882,62 @@ async function handleNightbotRequest(
     const st = await readAttendanceState(blob);
     const list = Object.values(st.entries).sort((a, b) => a.seq - b.seq);
     if (!list.length) {
-      return textResponse("📌 오늘 아직 출석한 시청자가 없어요. (!출석 으로 1등을 노려보세요!)");
+      return textResponse(
+        "📌 오늘 아직 출석한 시청자가 없어요. (!출석 으로 1등을 노려보세요!)",
+      );
     }
-    const top = list.slice(0, 10).map((e) => `${e.seq}등.${e.author}`).join(" ");
-    return textResponse(`📋 오늘 출석 명단 (총 ${st.total}명): ${top}${st.total > 10 ? ` 외 ${st.total - 10}명` : ""}`);
+    const top = list.slice(0, 10).map((e) => `${e.seq}등.${e.author}`).join(
+      " ",
+    );
+    return textResponse(
+      `📋 오늘 출석 명단 (총 ${st.total}명): ${top}${
+        st.total > 10 ? ` 외 ${st.total - 10}명` : ""
+      }`,
+    );
   }
 
   // !출석 / !출첵 : 오늘 출석체크 (engagement.ts)
   if (/^(출석|출첵)(\s|$)/.test(requestedQuery)) {
     if (isNightbotTimer(req)) return textResponse("");
-    const user = nightbotUserName(req) || url.searchParams.get("user") || url.searchParams.get("name") || "시청자";
+    const user = nightbotUserName(req) || url.searchParams.get("user") ||
+      url.searchParams.get("name") || "시청자";
     const res = await recordAttendance(blob, user, user);
     if (res.isFirst) {
-      return textResponse(`🎉 ${res.entry.author}님, 오늘 ${res.entry.seq}번째 출석 완료! (총 ${res.total}명)`);
+      return textResponse(
+        `🎉 ${res.entry.author}님, 오늘 ${res.entry.seq}번째 출석 완료! (총 ${res.total}명)`,
+      );
     }
-    return textResponse(`📌 ${res.entry.author}님은 이미 오늘 ${res.entry.seq}번째로 출석하셨어요!`);
+    return textResponse(
+      `📌 ${res.entry.author}님은 이미 오늘 ${res.entry.seq}번째로 출석하셨어요!`,
+    );
   }
 
   // !참여 / !응모 : 시청자 추첨 응모 (engagement.ts)
   if (/^(참여|응모)(\s|$)/.test(requestedQuery)) {
     if (isNightbotTimer(req)) return textResponse("");
-    const user = nightbotUserName(req) || url.searchParams.get("user") || url.searchParams.get("name") || "시청자";
+    const user = nightbotUserName(req) || url.searchParams.get("user") ||
+      url.searchParams.get("name") || "시청자";
     const text = requestedQuery.replace(/^(참여|응모)\s*/, "");
     const res = await addDrawEntry(blob, user, user, text);
     if (!res.success) {
       return textResponse("진행 중인 시청자 추첨이 없어요.");
     }
-    return textResponse(`🎟️ ${user}님 응모 완료! (현재 총 ${res.total}명 참여 중)`);
+    return textResponse(
+      `🎟️ ${user}님 응모 완료! (현재 총 ${res.total}명 참여 중)`,
+    );
   }
 
   // !정답 : 스피드 퀴즈 정답 제출 (engagement.ts)
   if (/^정답(\s|$)/.test(requestedQuery)) {
     if (isNightbotTimer(req)) return textResponse("");
-    const user = nightbotUserName(req) || url.searchParams.get("user") || url.searchParams.get("name") || "시청자";
+    const user = nightbotUserName(req) || url.searchParams.get("user") ||
+      url.searchParams.get("name") || "시청자";
     const text = requestedQuery.replace(/^정답\s*/, "");
     const win = await checkAndClaimQuiz(blob, user, user, text);
     if (win) {
-      return textResponse(`🎉 정답! ${win.author}님이 가장 먼저 맞히셨습니다! (${win.elapsedSec}초 컷)`);
+      return textResponse(
+        `🎉 정답! ${win.author}님이 가장 먼저 맞히셨습니다! (${win.elapsedSec}초 컷)`,
+      );
     }
     return textResponse("");
   }
@@ -922,7 +945,9 @@ async function handleNightbotRequest(
   // !수맘 : 오늘의 수맘 TOP 10 — 실시간 채팅 순위 (engagement.ts, 나이트봇 제외)
   if (/^수맘(\s|$)/.test(requestedQuery)) {
     if (isNightbotTimer(req)) return textResponse("");
-    const chatAct = await readChatActivityState(blob).catch(() => ({ authors: {} }));
+    const chatAct = await readChatActivityState(blob).catch(() => ({
+      authors: {},
+    }));
     const top = getTopChatters(chatAct, 10);
     if (!top.length) return textResponse("🏆 아직 집계된 채팅 내역이 없어요.");
     const validAuthors = Object.entries(chatAct.authors)
@@ -942,11 +967,13 @@ async function handleNightbotRequest(
   if (/^요약(\s|$)/.test(requestedQuery)) {
     if (isNightbotTimer(req)) return textResponse("");
     try {
-      const result = await generateStreamSummary(blob, url);
+      const result = await generateStreamSummary(blob);
       return textResponse(result);
     } catch (err) {
       console.error("!요약 오류:", String(err));
-      return textResponse("⚠️ 요약을 생성하지 못했어요. 잠시 뒤 다시 시도해 주세요.");
+      return textResponse(
+        "⚠️ 요약을 생성하지 못했어요. 잠시 뒤 다시 시도해 주세요.",
+      );
     }
   }
 
@@ -1128,28 +1155,48 @@ async function handleNightbotRequest(
 export default async function (req: Request): Promise<Response> {
   const { blob } = await import("https://esm.town/v/std/blob");
   countRun().catch(() => {}); // Val Town 하루 실행 한도 확인용 (기다리지 않음)
+  return handleRequest(req, blob);
+}
+
+export async function handleRequest(
+  req: Request,
+  blob: BlobStore,
+): Promise<Response> {
   const url = new URL(req.url);
 
   // 불법 복제 및 타 채널 도용 방지 (Domain Lock, Secret Guard & Channel Lock)
   const authCheck = verifyDeploymentAuthorization(url, req);
   if (!authCheck.authorized) {
-    reportSecurityIncident(blob, url, req, authCheck.reason || "비인가 접근 차단").catch(() => {});
-    const isNightbot = (url.pathname === "/" || !url.pathname.startsWith("/admin")) &&
+    reportSecurityIncident(
+      blob,
+      url,
+      req,
+      authCheck.reason || "비인가 접근 차단",
+    ).catch(() => {});
+    const isNightbot =
+      (url.pathname === "/" || !url.pathname.startsWith("/admin")) &&
       url.searchParams.has("ch") && !url.pathname.startsWith("/api/");
     if (isNightbot) {
-      return applyGlobalSecurityHeaders(textResponse(`⛔ ${authCheck.reason}`), url);
+      return applyGlobalSecurityHeaders(
+        textResponse(`⛔ ${authCheck.reason}`),
+        url,
+      );
     }
-    return applyGlobalSecurityHeaders(jsonResponse({
-      ok: false,
-      error: authCheck.reason,
-      copyright: "Copyright (c) 2026 Stevenkyjin. All rights reserved.",
-    }, 403), url);
+    return applyGlobalSecurityHeaders(
+      jsonResponse({
+        ok: false,
+        error: authCheck.reason,
+        copyright: "Copyright (c) 2026 Stevenkyjin. All rights reserved.",
+      }, 403),
+      url,
+    );
   }
 
   // 모니터링/크론/시스템 경로가 아닌 공개 엔드포인트에 대한 고속 플러딩(DDoS) 방어
   // Nightbot 명령(ch 파라미터)은 모든 시청자가 Nightbot 서버의 한 IP 로 들어오므로
   // IP 가 아니라 채널+유저로 제한한다. (안 그러면 붐비는 방송에서 전체 명령이 막힌다)
-  const isNightbotCmd = (url.pathname === "/" || !url.pathname.startsWith("/admin")) &&
+  const isNightbotCmd =
+    (url.pathname === "/" || !url.pathname.startsWith("/admin")) &&
     url.searchParams.has("ch") && !url.pathname.startsWith("/api/");
   const isExempt = url.pathname === "/health" ||
     url.pathname === "/ping" ||
@@ -1159,18 +1206,26 @@ export default async function (req: Request): Promise<Response> {
     url.pathname === "/api/donation"; // 투네이션 중계(DONATION_API_SECRET 인증)는 한 IP 로 몰리므로 면제
 
   if (!isExempt) {
-    const rateCheck = isNightbotCmd ? checkCommandRateLimit(req) : checkRateLimit(req);
+    const rateCheck = isNightbotCmd
+      ? checkCommandRateLimit(req)
+      : checkRateLimit(req);
     if (rateCheck.limited) {
       reportSecurityIncident(
         blob,
         url,
         req,
-        `고속 플러딩 감지 (초당 요청 한도 초과, 차단 대기 ${rateCheck.retryAfter ?? 10}초)`,
+        `고속 플러딩 감지 (초당 요청 한도 초과, 차단 대기 ${
+          rateCheck.retryAfter ?? 10
+        }초)`,
       ).catch(() => {});
       return applyGlobalSecurityHeaders(
-        textResponse("⏳ 요청이 너무 빠릅니다. 잠시 뒤 다시 시도해 주세요.", 429, {
-          "retry-after": String(rateCheck.retryAfter ?? 10),
-        }),
+        textResponse(
+          "⏳ 요청이 너무 빠릅니다. 잠시 뒤 다시 시도해 주세요.",
+          429,
+          {
+            "retry-after": String(rateCheck.retryAfter ?? 10),
+          },
+        ),
         url,
       );
     }
@@ -1211,7 +1266,9 @@ export default async function (req: Request): Promise<Response> {
     if (isNightbot) {
       return applyGlobalSecurityHeaders(
         textResponse(
-          isNightbotTimer(req) ? "" : "⚠️ 일시적인 서버 오류가 발생했어요. 잠시 뒤 다시 시도해 주세요.",
+          isNightbotTimer(req)
+            ? ""
+            : "⚠️ 일시적인 서버 오류가 발생했어요. 잠시 뒤 다시 시도해 주세요.",
         ),
         url,
       );
@@ -1294,33 +1351,60 @@ async function route(
   // /goal?ch= : OBS 방송 화면용 투명 오버레이 (공개). 채널이 없거나 잘못되면 빈 페이지.
   if (url.pathname === "/goal") {
     const channel = getValidatedChannel(url.searchParams.get("ch"));
-    if (!channel) return htmlResponse("<!doctype html><title>후원 목표</title>", 200);
+    if (!channel) {
+      return htmlResponse("<!doctype html><title>후원 목표</title>", 200);
+    }
     return htmlResponse(renderGoalOverlay(channel));
   }
   // /api/goal?ch= : 방송 화면이 10초마다 읽는 현재 모금액/목표 (공개, 읽기 전용)
   if (url.pathname === "/api/goal") {
     if (req.method !== "GET") {
-      return jsonResponse({ ok: false, error: "Method Not Allowed" }, 405, { Allow: "GET" });
+      return jsonResponse({ ok: false, error: "Method Not Allowed" }, 405, {
+        Allow: "GET",
+      });
     }
     const channel = getValidatedChannel(url.searchParams.get("ch"));
-    if (!channel) return jsonResponse({ ok: false, error: "유효하지 않은 채널명입니다." }, 400);
-    return jsonResponse({ ok: true, channel, ...(await goalSnapshot(blob, channel)) });
+    if (!channel) {
+      return jsonResponse(
+        { ok: false, error: "유효하지 않은 채널명입니다." },
+        400,
+      );
+    }
+    return jsonResponse({
+      ok: true,
+      channel,
+      ...(await goalSnapshot(blob, channel)),
+    });
   }
   // /admin/goal : 목표 금액 설정 (관리자). GET=폼, POST=저장.
   if (url.pathname === "/admin/goal") {
     if (!(await getAuthenticatedAdminUser(req))) return unauthorizedResponse();
     if (req.method === "GET") {
-      const channel = getValidatedChannel(url.searchParams.get("ch")) || PRIMARY_CHANNEL;
+      const channel = getValidatedChannel(url.searchParams.get("ch")) ||
+        PRIMARY_CHANNEL;
       const target = await readGoalTarget(blob, channel);
-      return htmlResponse(renderGoalAdmin(channel, target), 200, NO_FRAME_HEADERS);
+      return htmlResponse(
+        renderGoalAdmin(channel, target),
+        200,
+        NO_FRAME_HEADERS,
+      );
     }
     if (req.method !== "POST") {
-      return jsonResponse({ ok: false, error: "Method Not Allowed" }, 405, { Allow: "GET, POST" });
+      return jsonResponse({ ok: false, error: "Method Not Allowed" }, 405, {
+        Allow: "GET, POST",
+      });
     }
     if (!sameOrigin(req, url)) return forbiddenResponse();
     const body = await readJsonBody(req);
-    const channel = getValidatedChannel((body as { channel?: unknown })?.channel);
-    if (!channel) return jsonResponse({ ok: false, error: "유효하지 않은 채널명입니다." }, 400);
+    const channel = getValidatedChannel(
+      (body as { channel?: unknown })?.channel,
+    );
+    if (!channel) {
+      return jsonResponse(
+        { ok: false, error: "유효하지 않은 채널명입니다." },
+        400,
+      );
+    }
     const target = sanitizeTarget((body as { target?: unknown })?.target);
     await writeGoalTarget(blob, channel, target);
     return jsonResponse({ ok: true, channel, target });
@@ -1336,7 +1420,10 @@ async function route(
 
   // ── 시청자 참여: 채팅 활력왕 중간집계 API (GET /api/chat-activity) ────────
   if (url.pathname === "/api/chat-activity") {
-    const chatAct = await readChatActivityState(blob).catch(() => ({ authors: {} }));
+    const chatAct = await readChatActivityState(blob).catch(() => ({
+      videoId: undefined,
+      authors: {},
+    }));
     const topChatters = getTopChatters(chatAct, 20);
     const validAuthors = Object.entries(chatAct.authors)
       .filter(([id, a]) => !isNightbotUser(a.author, id))
@@ -1358,15 +1445,17 @@ async function route(
       const adminUser = await getAuthenticatedAdminUser(req);
       const cronKey = checkAnnouncementCronKey(req);
       const stackKey = checkStackApiKey(req);
-      if (!adminUser && !cronKey && !stackKey && !canEditFromNightbot(req)) {
+      if (!adminUser && !cronKey && !stackKey) {
         return forbiddenResponse();
       }
     }
-    const text = await generateStreamSummary(blob, url);
+    const text = await generateStreamSummary(blob, force);
     return jsonResponse({
       ok: true,
       summary: text,
-      geminiConfigured: !!(typeof Deno !== "undefined" ? Deno.env.get("GEMINI_API_KEY") : "")?.trim(),
+      geminiConfigured:
+        !!(typeof Deno !== "undefined" ? Deno.env.get("GEMINI_API_KEY") : "")
+          ?.trim(),
       geminiError: lastGeminiError || undefined,
     });
   }
@@ -1397,21 +1486,42 @@ async function route(
 
   // ── 시청자 참여: 출석체크 직통 경로 (GET /attendance?ch=...&user=...) ──
   if (url.pathname === "/attendance") {
-    const rawUser = (url.searchParams.get("user") || url.searchParams.get("name") || nightbotUserName(req) || "").trim();
+    const rawUser =
+      (url.searchParams.get("user") || url.searchParams.get("name") ||
+        nightbotUserName(req) || "").trim();
     if (!rawUser) {
       const st = await readAttendanceState(blob);
       const list = Object.values(st.entries).sort((a, b) => a.seq - b.seq);
       if (!list.length) {
-        return textResponse("📌 오늘 아직 출석한 시청자가 없어요. (!출석 으로 1등을 노려보세요!)");
+        return textResponse(
+          "📌 오늘 아직 출석한 시청자가 없어요. (!출석 으로 1등을 노려보세요!)",
+        );
       }
-      const top10 = list.slice(0, 10).map((e) => `${e.seq}등.${e.author}`).join(" ");
-      return textResponse(`📋 오늘 출석 명단 (총 ${st.total}명): ${top10}${st.total > 10 ? ` 외 ${st.total - 10}명` : ""}`);
+      const top10 = list.slice(0, 10).map((e) => `${e.seq}등.${e.author}`).join(
+        " ",
+      );
+      return textResponse(
+        `📋 오늘 출석 명단 (총 ${st.total}명): ${top10}${
+          st.total > 10 ? ` 외 ${st.total - 10}명` : ""
+        }`,
+      );
+    }
+    const channel = getValidatedChannel(url.searchParams.get("ch")) ||
+      PRIMARY_CHANNEL;
+    if (
+      !checkNightbotApiKey(req) && !(await checkChannelKey(req, channel, blob))
+    ) {
+      return forbiddenResponse();
     }
     const res = await recordAttendance(blob, rawUser, rawUser);
     if (res.isFirst) {
-      return textResponse(`🎉 ${res.entry.author}님, 오늘 ${res.entry.seq}번째 출석 완료! (총 ${res.total}명)`);
+      return textResponse(
+        `🎉 ${res.entry.author}님, 오늘 ${res.entry.seq}번째 출석 완료! (총 ${res.total}명)`,
+      );
     }
-    return textResponse(`📌 ${res.entry.author}님은 이미 오늘 ${res.entry.seq}번째로 출석하셨어요!`);
+    return textResponse(
+      `📌 ${res.entry.author}님은 이미 오늘 ${res.entry.seq}번째로 출석하셨어요!`,
+    );
   }
   // 짧은 주소 /m/<토큰>: 긴 주소와 같은 방송 화면. 페이지 안에도 채널 이름은 넣지 않는다.
   // 없는(바뀐) 토큰이면 방송에 아무것도 안 보이도록 빈 투명 페이지를 준다.
@@ -1489,7 +1599,10 @@ async function route(
     const start = Date.now();
     try {
       await blob.getJSON("health_ping").catch(() => null);
-      const kstIso = new Date(Date.now() + 9 * 3_600_000).toISOString().replace("Z", "+09:00");
+      const kstIso = new Date(Date.now() + 9 * 3_600_000).toISOString().replace(
+        "Z",
+        "+09:00",
+      );
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
@@ -1530,7 +1643,12 @@ async function route(
       // 적립 실패 알림은 donation.ts 가 채널 락을 푼 뒤 보낸다. ([확인 완료] [적립] [보류])
     }
     if (res.status === 401 || res.status === 403) {
-      reportSecurityIncident(blob, url, req, "후원 중계 API 비밀키 불일치 (비인가 요청 차단)").catch(() => {});
+      reportSecurityIncident(
+        blob,
+        url,
+        req,
+        "후원 중계 API 비밀키 불일치 (비인가 요청 차단)",
+      ).catch(() => {});
     }
     return res;
   }
@@ -1629,7 +1747,12 @@ async function route(
   if (url.pathname === "/admin/announcement-run-due") {
     const res = await handleAnnouncementRunDue(req, url, blob);
     if (res.status === 401 || res.status === 403) {
-      reportSecurityIncident(blob, url, req, "크론 송출 API 비밀키 불일치 (비인가 요청 차단)").catch(() => {});
+      reportSecurityIncident(
+        blob,
+        url,
+        req,
+        "크론 송출 API 비밀키 불일치 (비인가 요청 차단)",
+      ).catch(() => {});
     }
     // 같은 1분 크론으로 엑셀 자동 타이머도 맞춘다. (인증된 호출일 때만)
     // 예약 공지 처리가 실패(500)해도 타이머는 따로 맞춘다. 403·405 는 인증 실패라 건너뛴다.
@@ -1667,13 +1790,20 @@ async function route(
     // 보안 감사: 저장소 내 활성 채널 및 설정 점검
     const stackKeys = await listBlobKeys(blob, "stack_");
     const channels = stackKeys.map((k) => k.key.replace(/^stack_/, ""));
-    const autoReset = await blob.getJSON("auto_reset_channels").catch(() => ({})) || {};
-    const alerts = await blob.getJSON("telegram_alerts").catch(() => ({})) || {};
-    const activeAlertKeys = Object.keys(alerts).filter((k) => !k.startsWith("sec_intrusion_"));
-    const monitorTokens = await blob.getJSON("monitor_tokens").catch(() => ({})) || {};
+    const autoReset =
+      await blob.getJSON("auto_reset_channels").catch(() => ({})) || {};
+    const alerts = await blob.getJSON("telegram_alerts").catch(() => ({})) ||
+      {};
+    const activeAlertKeys = Object.keys(alerts).filter((k) =>
+      !k.startsWith("sec_intrusion_")
+    );
+    const monitorTokens =
+      await blob.getJSON("monitor_tokens").catch(() => ({})) || {};
     const securityLogs = await readSecurityAuditLogs(blob).catch(() => []);
     const savedBans = await listSavedBans(blob).catch(() => []);
-    const chatAct = await readChatActivityState(blob).catch(() => ({ authors: {} }));
+    const chatAct = await readChatActivityState(blob).catch(() => ({
+      authors: {},
+    }));
     const topChatters = getTopChatters(chatAct, 10);
     return jsonResponse({
       ok: true,
@@ -1691,7 +1821,10 @@ async function route(
   }
 
   // GET /admin/security-logs | /api/security-logs → 최근 보안 차단 감사 로그 전체 반환 (인증 필요)
-  if (url.pathname === "/admin/security-logs" || url.pathname === "/api/security-logs") {
+  if (
+    url.pathname === "/admin/security-logs" ||
+    url.pathname === "/api/security-logs"
+  ) {
     const isAdmin = await getAuthenticatedAdminUser(req);
     const cronKey = checkAnnouncementCronKey(req);
     const stackKey = checkStackApiKey(req);
@@ -1706,12 +1839,16 @@ async function route(
 
   // GET/POST /api/stream/check | /admin/stream-check → 실시간 방송 상태 확인 및 즉시 갱신 (0초 트리거)
   // 관리자 로그인, x-announcement-key, x-stack-key 인증 시 YouTube 즉시 실시간 조회를 실행합니다.
-  if (url.pathname === "/api/stream/check" || url.pathname === "/admin/stream-check") {
+  if (
+    url.pathname === "/api/stream/check" ||
+    url.pathname === "/admin/stream-check"
+  ) {
     const adminUser = await getAuthenticatedAdminUser(req);
     const cronKey = checkAnnouncementCronKey(req);
     const stackKey = checkStackApiKey(req);
     const canForce = !!(adminUser || cronKey || stackKey);
-    const force = url.searchParams.get("force") === "1" || req.method === "POST" || canForce;
+    const force = url.searchParams.get("force") === "1" ||
+      req.method === "POST" || canForce;
     if (force && canForce) {
       await processStreamReminders(blob, url, true).catch((err) =>
         console.error("실시간 방송 점검 오류:", String(err))
@@ -1919,17 +2056,21 @@ async function route(
   }
 
   // GET /admin/police-data?ch= | /api/police/data?ch= → 폴리스 대시보드 데이터 조회
-  if (url.pathname === "/admin/police-data" || url.pathname === "/api/police/data") {
+  if (
+    url.pathname === "/admin/police-data" || url.pathname === "/api/police/data"
+  ) {
     const adminUser = await getAuthenticatedAdminUser(req);
     if (!adminUser) return unauthorizedResponse();
-    const ch = getValidatedChannel(url.searchParams.get("ch")) || PRIMARY_CHANNEL;
+    const ch = getValidatedChannel(url.searchParams.get("ch")) ||
+      PRIMARY_CHANNEL;
     const data = await getPoliceData(blob, ch);
     return jsonResponse(data);
   }
 
   // POST /admin/police-action | /api/police/action → 폴리스 대시보드 관리 작업
   if (
-    (url.pathname === "/admin/police-action" || url.pathname === "/api/police/action") &&
+    (url.pathname === "/admin/police-action" ||
+      url.pathname === "/api/police/action") &&
     req.method === "POST"
   ) {
     const adminUser = await getAuthenticatedAdminUser(req);
@@ -1947,13 +2088,20 @@ async function route(
       await setReportEnabled(blob, ch, enabled);
       return jsonResponse({
         ok: true,
-        message: `신고 기능이 ${enabled ? "켜졌습니다 (ON)" : "꺼졌습니다 (OFF)"}.`,
+        message: `신고 기능이 ${
+          enabled ? "켜졌습니다 (ON)" : "꺼졌습니다 (OFF)"
+        }.`,
       });
     }
 
     if (action === "block") {
       const caller = String(body.caller || "").trim();
-      if (!caller) return jsonResponse({ ok: false, error: "차단할 닉네임을 입력해주세요." }, 400);
+      if (!caller) {
+        return jsonResponse({
+          ok: false,
+          error: "차단할 닉네임을 입력해주세요.",
+        }, 400);
+      }
       const res = await blockReporter(blob, ch, caller);
       return jsonResponse({
         ok: true,
@@ -1964,7 +2112,12 @@ async function route(
 
     if (action === "unblock") {
       const caller = String(body.caller || "").trim();
-      if (!caller) return jsonResponse({ ok: false, error: "해제할 닉네임을 입력해주세요." }, 400);
+      if (!caller) {
+        return jsonResponse({
+          ok: false,
+          error: "해제할 닉네임을 입력해주세요.",
+        }, 400);
+      }
       const res = await unblockReporter(blob, ch, caller);
       return jsonResponse({
         ok: true,
@@ -1975,18 +2128,29 @@ async function route(
 
     if (action === "protect") {
       const target = String(body.target || "").trim();
-      if (!target) return jsonResponse({ ok: false, error: "보호할 닉네임을 입력해주세요." }, 400);
+      if (!target) {
+        return jsonResponse({
+          ok: false,
+          error: "보호할 닉네임을 입력해주세요.",
+        }, 400);
+      }
       const res = await protectTarget(blob, ch, target);
       return jsonResponse({
         ok: true,
-        message: `${target} 님이 피신고자 보호 대상(화이트리스트)으로 등록되었습니다.`,
+        message:
+          `${target} 님이 피신고자 보호 대상(화이트리스트)으로 등록되었습니다.`,
         list: res.list,
       });
     }
 
     if (action === "unprotect") {
       const target = String(body.target || "").trim();
-      if (!target) return jsonResponse({ ok: false, error: "해제할 닉네임을 입력해주세요." }, 400);
+      if (!target) {
+        return jsonResponse({
+          ok: false,
+          error: "해제할 닉네임을 입력해주세요.",
+        }, 400);
+      }
       const res = await unprotectTarget(blob, ch, target);
       return jsonResponse({
         ok: true,
@@ -2006,7 +2170,12 @@ async function route(
 
     if (action === "resetTarget") {
       const target = String(body.target || "").trim();
-      if (!target) return jsonResponse({ ok: false, error: "초기화할 대상을 지정해주세요." }, 400);
+      if (!target) {
+        return jsonResponse({
+          ok: false,
+          error: "초기화할 대상을 지정해주세요.",
+        }, 400);
+      }
       await clearReports(blob, target);
       await clearReportLogs(blob, ch, target);
       return jsonResponse({
@@ -2017,7 +2186,12 @@ async function route(
 
     if (action === "deleteLog") {
       const logId = String(body.logId || "").trim();
-      if (!logId) return jsonResponse({ ok: false, error: "삭제할 로그 ID가 필요합니다." }, 400);
+      if (!logId) {
+        return jsonResponse({
+          ok: false,
+          error: "삭제할 로그 ID가 필요합니다.",
+        }, 400);
+      }
       await deleteReportLog(blob, ch, logId);
       return jsonResponse({
         ok: true,

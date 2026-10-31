@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.11
+// 2026.10.31 Ver. 2.4.12
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -37,7 +37,11 @@ import {
   listPendingDonations,
   readDonationToday,
 } from "./donation.ts";
-import { processStreamReminders, sendChatAnnouncement, streamStatus } from "./announce.ts";
+import {
+  processStreamReminders,
+  sendChatAnnouncement,
+  streamStatus,
+} from "./announce.ts";
 import { changeMaintenance, SCOPE_NAMES, timersLine } from "./bot_control.ts";
 import {
   banUser,
@@ -71,9 +75,9 @@ import {
   choiceKeyboard,
   heldKeyboard,
   notifyTelegram,
+  readSecurityAuditLogs,
   reportProblem,
   reportResolved,
-  readSecurityAuditLogs,
   type TgCommandHook,
   type TgReply,
   won,
@@ -190,7 +194,8 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
       }
       case "stream":
       case "live": {
-        const checkRequested = args[0] === "check" || args[0] === "확인" || args[0] === "새로고침";
+        const checkRequested = args[0] === "check" || args[0] === "확인" ||
+          args[0] === "새로고침";
         if (checkRequested) {
           await processStreamReminders(blob, url, true);
         }
@@ -220,8 +225,11 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
             level: "resolved",
             title: "최근 보안 차단 기록이 없어요",
             body: {
-              lines: ["모든 보안 방어선(채널 락, 도메인 락, 시크릿 가드)이 안전하게 가동 중입니다."],
-              hint: "비인가 채널 접근, 무단 복제 실행, 비밀키 불일치 시 자동으로 실시간 기록됩니다.",
+              lines: [
+                "모든 보안 방어선(채널 락, 도메인 락, 시크릿 가드)이 안전하게 가동 중입니다.",
+              ],
+              hint:
+                "비인가 채널 접근, 무단 복제 실행, 비밀키 불일치 시 자동으로 실시간 기록됩니다.",
             },
           };
         }
@@ -233,9 +241,13 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
           body: {
             lines: [
               ...recent.map((r) =>
-                `• **${r.kstTime}**\n  └ IP: \`${r.ip}\`\n  └ 경로: \`[${r.method}] ${r.path.replace(/`/g, "'")}\`\n  └ 사유: ${r.reason}`
+                `• **${r.kstTime}**\n  └ IP: \`${r.ip}\`\n  └ 경로: \`[${r.method}] ${
+                  r.path.replace(/`/g, "'")
+                }\`\n  └ 사유: ${r.reason}`
               ),
-              logs.length > recent.length ? `…외 ${logs.length - recent.length}건 기록 보관 중` : "",
+              logs.length > recent.length
+                ? `…외 ${logs.length - recent.length}건 기록 보관 중`
+                : "",
               "자세한 전체 내역은 관리 화면 또는 /diag 에서 확인 가능합니다.",
             ].filter(Boolean),
           },
@@ -248,7 +260,9 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
         return {
           level: "log",
           title: "채팅 하이라이트 타임라인",
-          suffix: st.highlights?.length ? `${st.highlights.length}구간` : undefined,
+          suffix: st.highlights?.length
+            ? `${st.highlights.length}구간`
+            : undefined,
           body: {
             lines: [
               ...lines,
@@ -305,15 +319,27 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
       case "voteend": {
         const vote = await readVote(blob);
         if (!vote) {
-          return { level: "log", title: "채팅 투표", body: { lines: ["진행 중인 투표가 없어요."] } };
+          return {
+            level: "log",
+            title: "채팅 투표",
+            body: { lines: ["진행 중인 투표가 없어요."] },
+          };
         }
         vote.active = false;
         await blob.setJSON(VOTE_KEY, vote);
-        return { level: "log", title: "투표 결과", body: { lines: formatVoteResult(vote) } };
+        return {
+          level: "log",
+          title: "투표 결과",
+          body: { lines: formatVoteResult(vote) },
+        };
       }
       case "votecancel": {
         await blob.delete(VOTE_KEY);
-        return { level: "log", title: "채팅 투표", body: { lines: ["투표를 취소했어요."] } };
+        return {
+          level: "log",
+          title: "채팅 투표",
+          body: { lines: ["투표를 취소했어요."] },
+        };
       }
       case "quiz": {
         const parts = args.trim().split(/\s+/).filter(Boolean);
@@ -327,7 +353,9 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
             body: {
               facts: [actorFact("telegram", who)],
               lines: [
-                st.question ? `질문: **${st.question}**` : "질문: 방송 진행 중!",
+                st.question
+                  ? `질문: **${st.question}**`
+                  : "질문: 방송 진행 중!",
                 `정답: \`${st.displayAnswer}\``,
                 "",
                 "채팅창에서 가장 먼저 정답을 맞힌 시청자가 나오면 봇이 자동으로 알리고 마감합니다.",
@@ -355,7 +383,9 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
             title: "🎯 스피드 퀴즈 진행 중",
             body: {
               lines: [
-                st.question ? `질문: **${st.question}**` : "질문: 방송 진행 중!",
+                st.question
+                  ? `질문: **${st.question}**`
+                  : "질문: 방송 진행 중!",
                 `정답: \`${st.displayAnswer}\``,
                 `시작 시각: ${st.startedAt.slice(11, 19)}`,
                 "",
@@ -371,7 +401,9 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
             lines: [
               `정답: \`${st.displayAnswer}\``,
               st.winner
-                ? `우승자: **${formatMention(st.winner.author)}** (${st.winner.elapsedSec}초 만에 정답!)`
+                ? `우승자: **${
+                  formatMention(st.winner.author)
+                }** (${st.winner.elapsedSec}초 만에 정답!)`
                 : "우승자 없이 마감됨",
             ],
           },
@@ -385,9 +417,11 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
           body: {
             lines: st?.winner
               ? [
-                  `정답: \`${st.displayAnswer}\``,
-                  `우승자: **${formatMention(st.winner.author)}** (${st.winner.elapsedSec}초 컷!)`,
-                ]
+                `정답: \`${st.displayAnswer}\``,
+                `우승자: **${
+                  formatMention(st.winner.author)
+                }** (${st.winner.elapsedSec}초 컷!)`,
+              ]
               : ["퀴즈를 마감했어요."],
           },
         };
@@ -405,8 +439,12 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
             lines: [
               `오늘 총 **${st.total}명**의 시청자가 출석했어요.`,
               ...(top10.length ? ["", "🏆 **얼리버드 출석 명예의 전당**"] : []),
-              ...top10.map((e) => `${e.seq}등. ${formatMention(e.author)} (${e.at.slice(11, 19)})`),
-              st.total > top10.length ? `…외 ${st.total - top10.length}명 출석 완료` : "",
+              ...top10.map((e) =>
+                `${e.seq}등. ${formatMention(e.author)} (${e.at.slice(11, 19)})`
+              ),
+              st.total > top10.length
+                ? `…외 ${st.total - top10.length}명 출석 완료`
+                : "",
               "",
               "시청자는 채팅에 `!출석` 을 치면 자동으로 출석 번호가 부여됩니다.",
             ].filter(Boolean),
@@ -442,7 +480,11 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
             lines: [
               st.title ? `주제: **${st.title}**` : "주제: 시청자 즉석 추첨",
               `현재 응모자: **${count}명**`,
-              st.winner ? `최근 당첨자: **${formatMention(st.winner.entry.author)}** (${st.winner.entry.text || "내용 없음"})` : "",
+              st.winner
+                ? `최근 당첨자: **${formatMention(st.winner.entry.author)}** (${
+                  st.winner.entry.text || "내용 없음"
+                })`
+                : "",
               "",
               "새 추첨 시작: `/draw [주제]`",
               "당첨자 추첨: `/drawpick` (OBS 룰렛 연동)",
@@ -461,7 +503,11 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
           body: {
             lines: [
               `총 **${list.length}명** 참여 중`,
-              ...list.slice(0, 15).map((e, i) => `${i + 1}. ${formatMention(e.author)}${e.text ? ` - "${e.text}"` : ""}`),
+              ...list.slice(0, 15).map((e, i) =>
+                `${i + 1}. ${formatMention(e.author)}${
+                  e.text ? ` - "${e.text}"` : ""
+                }`
+              ),
               list.length > 15 ? `…외 ${list.length - 15}명` : "",
             ].filter(Boolean),
           },
@@ -473,7 +519,11 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
           return {
             level: "warning",
             title: "추첨 실패",
-            body: { lines: ["응모한 시청자가 없어요. `!참여 [내용]` 으로 먼저 응모를 받아주세요."] },
+            body: {
+              lines: [
+                "응모한 시청자가 없어요. `!참여 [내용]` 으로 먼저 응모를 받아주세요.",
+              ],
+            },
           };
         }
         return {
@@ -484,7 +534,9 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
             facts: [actorFact("telegram", who)],
             lines: [
               `👑 당첨자: **${formatMention(res.winner.entry.author)}**`,
-              res.winner.entry.text ? `💬 내용: "${res.winner.entry.text}"` : "",
+              res.winner.entry.text
+                ? `💬 내용: "${res.winner.entry.text}"`
+                : "",
               "",
               "OBS 방송 화면(`/overlay/draw`)에서 축하 룰렛 및 폭죽 애니메이션이 10초간 재생됩니다!",
             ].filter(Boolean),
@@ -513,7 +565,9 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
       case "활력왕":
       case "수맘":
       case "수맘top10": {
-        const chatAct = await readChatActivityState(blob).catch(() => ({ authors: {} }));
+        const chatAct = await readChatActivityState(blob).catch(() => ({
+          authors: {},
+        }));
         const validAuthors = Object.entries(chatAct.authors)
           .filter(([id, a]) => !isNightbotUser(a.author, id))
           .map(([_, a]) => a);
@@ -531,7 +585,7 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
       }
       case "summary":
       case "요약": {
-        const text = await generateStreamSummary(blob, url);
+        const text = await generateStreamSummary(blob);
         return {
           level: "log",
           title: "💡 방송 요약 브리핑",
@@ -544,7 +598,10 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
       case "reports": {
         const parts = args.trim().split(/\s+/).filter(Boolean);
         const sub = (parts[0] || "").toLowerCase();
-        if (sub === "reset" || sub === "clear" || sub === "초기화" || sub === "리셋") {
+        if (
+          sub === "reset" || sub === "clear" || sub === "초기화" ||
+          sub === "리셋"
+        ) {
           const specificTarget = parts.slice(1).join(" ").trim();
           const res = await clearReports(blob, specificTarget || undefined);
           return {
@@ -598,14 +655,23 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
       case "call":
       case "callon":
       case "calloff":
-        return await featureToggleReply(blob, "call", name === "call" ? args : (name === "callon" ? "on " + args : "off " + args), who);
+        return await featureToggleReply(
+          blob,
+          "call",
+          name === "call"
+            ? args
+            : (name === "callon" ? "on " + args : "off " + args),
+          who,
+        );
       case "police":
       case "policeon":
       case "policeoff":
         return await featureToggleReply(
           blob,
           "report",
-          name === "police" ? args : (name === "policeon" ? "on " + args : "off " + args),
+          name === "police"
+            ? args
+            : (name === "policeon" ? "on " + args : "off " + args),
           who,
         );
       case "black":
@@ -645,17 +711,24 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
       case "test_tamper": {
         const ALERT_KEY = "code_tamper_detected";
         // 1. 긴급 변조 경보 전송 (모의 테스트)
-        await reportProblem(blob, ALERT_KEY, "🚨 비인가 코드 변조(Tampering) 감지 [테스트]", {
-          facts: [
-            `저작권자: ${COPYRIGHT_OWNER}`,
-            "변조 항목: 1건 (시뮬레이션)",
-          ],
-          lines: [
-            "⚠️ 승인되지 않은 소스코드 변경 또는 저작권 표시 훼손이 감지되었습니다.",
-            "• **core.ts (저작권 헤더 위변조 모의 테스트)**",
-          ],
-          hint: "본 알림은 Stevenkyjin 무결성 감시 엔진의 정상 동작 확인용 테스트입니다. 잠시 후 자동으로 복구 알림이 전송됩니다.",
-        }, { level: "critical" });
+        await reportProblem(
+          blob,
+          ALERT_KEY,
+          "🚨 비인가 코드 변조(Tampering) 감지 [테스트]",
+          {
+            facts: [
+              `저작권자: ${COPYRIGHT_OWNER}`,
+              "변조 항목: 1건 (시뮬레이션)",
+            ],
+            lines: [
+              "⚠️ 승인되지 않은 소스코드 변경 또는 저작권 표시 훼손이 감지되었습니다.",
+              "• **core.ts (저작권 헤더 위변조 모의 테스트)**",
+            ],
+            hint:
+              "본 알림은 Stevenkyjin 무결성 감시 엔진의 정상 동작 확인용 테스트입니다. 잠시 후 자동으로 복구 알림이 전송됩니다.",
+          },
+          { level: "critical" },
+        );
 
         // 2. 4초 후 자동 복구 알림 전송 (Resolved)
         setTimeout(async () => {
@@ -838,7 +911,9 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
 // /unban (대상 없이) — 봇에 저장된 채금 및 영구 숨김 목록. 이름이 비어 있으면 채널ID로 해제하면 된다.
 async function banListReply(blob: BlobStore): Promise<TgReply> {
   const [savedBans, permBans] = await Promise.all([
-    listSavedBans(blob).then((list) => list.filter((b) => !b.expired)).catch(() => []),
+    listSavedBans(blob).then((list) => list.filter((b) => !b.expired)).catch(
+      () => [],
+    ),
     listPermanentBans(blob).catch(() => []),
   ]);
 
@@ -890,9 +965,13 @@ async function banListReply(blob: BlobStore): Promise<TgReply> {
             ? "영구 숨김"
             : `${Math.round(b.seconds / 60)}분`;
           const reasonStr = b.reason ? ` · ${b.reason}` : "";
-          return `• ${b.displayName || "(이름 없음)"} (${b.channelId}) · ${kindStr} · ${kstLabel(b.at)}${reasonStr}`;
+          return `• ${
+            b.displayName || "(이름 없음)"
+          } (${b.channelId}) · ${kindStr} · ${kstLabel(b.at)}${reasonStr}`;
         }),
-        allBans.length > shown.length ? `…외 ${allBans.length - shown.length}건` : "",
+        allBans.length > shown.length
+          ? `…외 ${allBans.length - shown.length}건`
+          : "",
         usage,
       ],
     },
@@ -1196,7 +1275,9 @@ async function featureToggleReply(
       const { removed, list } = await unblockReporter(blob, ch, targetUser);
       return {
         level: "resolved",
-        title: removed ? "✅ 신고 블랙리스트 해제 완료" : "ℹ️ 블랙리스트에 없는 사용자",
+        title: removed
+          ? "✅ 신고 블랙리스트 해제 완료"
+          : "ℹ️ 블랙리스트에 없는 사용자",
         suffix: channelTag(ch),
         body: {
           facts: [actorFact("telegram", who)],
@@ -1212,7 +1293,10 @@ async function featureToggleReply(
       };
     }
 
-    if (first === "blacklist" || first === "blocklist" || first === "차단목록" || first === "list" || first === "목록") {
+    if (
+      first === "blacklist" || first === "blocklist" || first === "차단목록" ||
+      first === "list" || first === "목록"
+    ) {
       const ch = PRIMARY_CHANNEL;
       const list = await getBlockedReporters(blob, ch);
       return {
@@ -1281,7 +1365,9 @@ async function featureToggleReply(
       const { removed, list } = await unprotectTarget(blob, ch, targetUser);
       return {
         level: "resolved",
-        title: removed ? "✅ 피신고자 보호 대상 해제 완료" : "ℹ️ 보호 목록에 없는 사용자",
+        title: removed
+          ? "✅ 피신고자 보호 대상 해제 완료"
+          : "ℹ️ 보호 목록에 없는 사용자",
         suffix: channelTag(ch),
         body: {
           facts: [actorFact("telegram", who)],
@@ -1318,7 +1404,10 @@ async function featureToggleReply(
       };
     }
 
-    if (first === "reset" || first === "clear" || first === "초기화" || first === "리셋") {
+    if (
+      first === "reset" || first === "clear" || first === "초기화" ||
+      first === "리셋"
+    ) {
       const specificTarget = parts.slice(1).join(" ").trim();
       const ch = PRIMARY_CHANNEL;
       const res = await clearReports(blob, specificTarget || undefined);
@@ -1348,7 +1437,9 @@ async function featureToggleReply(
   if (first === "on" || first === "온" || first === "켜기" || first === "1") {
     action = "on";
     chArg = parts.slice(1).join(" ");
-  } else if (first === "off" || first === "오프" || first === "끄기" || first === "0") {
+  } else if (
+    first === "off" || first === "오프" || first === "끄기" || first === "0"
+  ) {
     action = "off";
     chArg = parts.slice(1).join(" ");
   } else {
@@ -1364,7 +1455,9 @@ async function featureToggleReply(
       : await isReportEnabled(blob, ch);
     const blockedList = !isCall ? await getBlockedReporters(blob, ch) : [];
     const blockedSummary = blockedList.length > 0
-      ? `• 🚫 블랙리스트 (${blockedList.length}명): ${blockedList.slice(0, 5).join(", ")}${blockedList.length > 5 ? ` 외 ${blockedList.length - 5}명` : ""}`
+      ? `• 🚫 블랙리스트 (${blockedList.length}명): ${
+        blockedList.slice(0, 5).join(", ")
+      }${blockedList.length > 5 ? ` 외 ${blockedList.length - 5}명` : ""}`
       : (isCall ? null : "• 🚫 블랙리스트: 없음");
 
     return {
@@ -1404,7 +1497,9 @@ async function featureToggleReply(
           ? `✅ 방송 채팅창의 ${featureLabel} 명령어가 활성화되었습니다.`
           : `⛔ 방송 채팅창의 ${featureLabel} 명령어가 비활성화되었습니다. (시청자 입력 시 안내 메시지 출력)`,
       ],
-      hint: `다시 변경하려면 /${isCall ? "call" : "police"} ${turnOn ? "off" : "on"}`,
+      hint: `다시 변경하려면 /${isCall ? "call" : "police"} ${
+        turnOn ? "off" : "on"
+      }`,
     },
   };
 }

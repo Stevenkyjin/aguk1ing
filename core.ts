@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.11
+// 2026.10.31 Ver. 2.4.12
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -80,7 +80,6 @@ export function lastResetBoundary(now: number = Date.now()): number {
 export function isKst06Hour(time: number = Date.now()): boolean {
   return new Date(time + 9 * 3_600_000).getUTCHours() === 6;
 }
-
 
 // ── 문자열·해시 ──────────────────────────────────────────────
 
@@ -202,7 +201,9 @@ async function recentlyVerified(
   stored: string,
 ): Promise<boolean> {
   if (!stored.startsWith("pbkdf2$")) return false;
-  const until = verifiedCache.get(await verifiedCacheKey(username, password, stored));
+  const until = verifiedCache.get(
+    await verifiedCacheKey(username, password, stored),
+  );
   return !!until && until > Date.now();
 }
 
@@ -261,8 +262,11 @@ function loginBlocked(client: string, now: number): boolean {
   const distUnblock = distributedBlockedClients.get(client);
   if (distUnblock && now < distUnblock) return true;
   const c = loginFailures.get(client);
-  if (c && now - c.since < LOGIN_WINDOW_MS && c.count >= LOGIN_MAX_PER_CLIENT) return true;
-  return now - loginGlobal.since < LOGIN_GLOBAL_WINDOW_MS && loginGlobal.count >= LOGIN_MAX_GLOBAL;
+  if (c && now - c.since < LOGIN_WINDOW_MS && c.count >= LOGIN_MAX_PER_CLIENT) {
+    return true;
+  }
+  return now - loginGlobal.since < LOGIN_GLOBAL_WINDOW_MS &&
+    loginGlobal.count >= LOGIN_MAX_GLOBAL;
 }
 
 function noteLoginFailure(client: string, now: number): void {
@@ -274,7 +278,9 @@ function noteLoginFailure(client: string, now: number): void {
     }
   } else {
     if (loginFailures.size >= LOGIN_CLIENTS_MAX) {
-      for (const [k, v] of loginFailures) if (now - v.since >= LOGIN_WINDOW_MS) loginFailures.delete(k);
+      for (const [k, v] of loginFailures) {
+        if (now - v.since >= LOGIN_WINDOW_MS) loginFailures.delete(k);
+      }
       if (loginFailures.size >= LOGIN_CLIENTS_MAX) loginFailures.clear();
     }
     loginFailures.set(client, { since: now, count: 1 });
@@ -293,7 +299,10 @@ export function resetLoginLimits(): void {
 // ── 공용 요청 속도 제한 (DDoS / 비정상 고속 요청 과부하 방어) ──────────────
 // 계수는 인스턴스별(메모리)이지만, "차단" 판정은 로그인 차단과 같은 방식으로 blob 에 공유해
 // 한 인스턴스가 막은 대상을 다른 인스턴스도 막는다. (checkHealth 주기에 syncRateBlocks 로 동기화)
-const rateLimitMap = new Map<string, { since: number; count: number; blockedUntil?: number }>();
+const rateLimitMap = new Map<
+  string,
+  { since: number; count: number; blockedUntil?: number }
+>();
 const RATE_WINDOW_MS = 10_000; // 10초
 const RATE_MAX_REQ = 40; // 10초 내 최대 40회 허용 (초당 4회 수준)
 const RATE_BLOCK_MS = 60_000; // 초과 시 1분간 일시 차단
@@ -320,13 +329,18 @@ function rateLimitHit(
   // 다른 인스턴스가 공유한 차단을 먼저 본다.
   const distUntil = distributedRateBlocks.get(id);
   if (distUntil) {
-    if (now < distUntil) return { limited: true, retryAfter: Math.ceil((distUntil - now) / 1000) };
+    if (now < distUntil) {
+      return { limited: true, retryAfter: Math.ceil((distUntil - now) / 1000) };
+    }
     distributedRateBlocks.delete(id);
   }
   const entry = rateLimitMap.get(id);
   if (entry) {
     if (entry.blockedUntil && now < entry.blockedUntil) {
-      return { limited: true, retryAfter: Math.ceil((entry.blockedUntil - now) / 1000) };
+      return {
+        limited: true,
+        retryAfter: Math.ceil((entry.blockedUntil - now) / 1000),
+      };
     }
     if (now - entry.since < windowMs) {
       entry.count++;
@@ -359,13 +373,17 @@ export async function syncRateBlocks(
   const now = Date.now();
   const hadLocal = rateBlocksDirty;
   rateBlocksDirty = false;
-  const raw = await blob.getJSON(RATE_BLOCK_KEY).catch(() => null) as Record<string, unknown> | null;
+  const raw = await blob.getJSON(RATE_BLOCK_KEY).catch(() => null) as
+    | Record<string, unknown>
+    | null;
   let storedCount = 0;
   if (raw && typeof raw === "object") {
     for (const [k, v] of Object.entries(raw)) {
       storedCount++;
       const n = Number(v);
-      if (Number.isFinite(n) && n > now && n > (distributedRateBlocks.get(k) || 0)) {
+      if (
+        Number.isFinite(n) && n > now && n > (distributedRateBlocks.get(k) || 0)
+      ) {
         distributedRateBlocks.set(k, n);
       }
     }
@@ -382,10 +400,18 @@ export async function syncRateBlocks(
 }
 
 // IP 기준 속도 제한 (공개·비명령 엔드포인트용).
-export function checkRateLimit(req: Request): { limited: boolean; retryAfter?: number } {
+export function checkRateLimit(
+  req: Request,
+): { limited: boolean; retryAfter?: number } {
   const ip = loginClient(req);
   if (ip === "unknown") return { limited: false };
-  return rateLimitHit(`ip:${ip}`, Date.now(), RATE_WINDOW_MS, RATE_MAX_REQ, RATE_BLOCK_MS);
+  return rateLimitHit(
+    `ip:${ip}`,
+    Date.now(),
+    RATE_WINDOW_MS,
+    RATE_MAX_REQ,
+    RATE_BLOCK_MS,
+  );
 }
 
 // Nightbot 명령 전용 속도 제한. 모든 시청자 명령이 Nightbot 서버의 한 IP 로 들어오므로
@@ -394,14 +420,22 @@ export function checkRateLimit(req: Request): { limited: boolean; retryAfter?: n
 const CMD_WINDOW_MS = 10_000; // 10초
 const CMD_MAX_REQ = 12; // 한 사람이 10초에 12회까지 (사람이 정상적으로 넘기 어려움)
 const CMD_BLOCK_MS = 30_000; // 초과 시 30초 일시 차단
-export function checkCommandRateLimit(req: Request): { limited: boolean; retryAfter?: number } {
+export function checkCommandRateLimit(
+  req: Request,
+): { limited: boolean; retryAfter?: number } {
   const user = nightbotUserName(req);
   if (!user) return checkRateLimit(req); // 유저 식별 불가 시 IP 기준으로
   let ch = "";
   try {
     ch = new URL(req.url).searchParams.get("ch")?.trim() || "";
   } catch { /* 무시 */ }
-  return rateLimitHit(`cmd:${ch}:${user}`, Date.now(), CMD_WINDOW_MS, CMD_MAX_REQ, CMD_BLOCK_MS);
+  return rateLimitHit(
+    `cmd:${ch}:${user}`,
+    Date.now(),
+    CMD_WINDOW_MS,
+    CMD_MAX_REQ,
+    CMD_BLOCK_MS,
+  );
 }
 
 export function resetRateLimits(): void {
@@ -409,7 +443,6 @@ export function resetRateLimits(): void {
   distributedRateBlocks.clear();
   rateBlocksDirty = false;
 }
-
 
 function decodeBasicAuth(
   req: Request,
@@ -462,7 +495,10 @@ export async function getAuthenticatedAdminUser(
   if (credential.user === LOGOUT_USER) return null;
   const stored = accounts.get(credential.user);
   // 이미 로그인한 관리자(최근에 맞았던 조합)는 계산·제한 없이 바로 통과
-  if (stored && await recentlyVerified(credential.user, credential.password, stored)) {
+  if (
+    stored &&
+    await recentlyVerified(credential.user, credential.password, stored)
+  ) {
     return credential.user;
   }
   const client = loginClient(req);
@@ -548,7 +584,10 @@ function recordAuthFailure(): void {
   const now = Date.now();
   const since = now - authFailFlushedAt;
   if (authFailFlushing) return;
-  if (since < AUTH_FAIL_FLUSH_MS && !(authFailPending >= AUTH_FAIL_BURST && since >= AUTH_FAIL_BURST_FLUSH_MS)) return;
+  if (
+    since < AUTH_FAIL_FLUSH_MS &&
+    !(authFailPending >= AUTH_FAIL_BURST && since >= AUTH_FAIL_BURST_FLUSH_MS)
+  ) return;
   authFailFlushedAt = now;
   const add = authFailPending;
   authFailPending = 0;
@@ -642,7 +681,10 @@ function checkSecret(
 // 헤더(x-stack-key 등) 사용을 권장하고, ?key= 는 호환용으로만 남긴다.
 // 서버 간 엔드포인트에서 ?key= 로 인증되면 usedQueryKey() 로 감지해
 // Warning 헤더로 deprecate를 알린다 (차단하지는 않음).
-export function hasAuthHeader(req: Request, headerNames: readonly string[]): boolean {
+export function hasAuthHeader(
+  req: Request,
+  headerNames: readonly string[],
+): boolean {
   return headerNames.some((name) => !!(req.headers.get(name) || "").trim());
 }
 
@@ -656,7 +698,10 @@ export function hasQueryKey(req: Request): boolean {
 
 // 헤더 없이 ?key= 로만 온 요청인지. 서버 간 엔드포인트의 deprecate 경고용.
 // (Nightbot 경로는 정상 케이스라 이 함수로 경고하지 않는다.)
-export function usedQueryKey(req: Request, headerNames: readonly string[]): boolean {
+export function usedQueryKey(
+  req: Request,
+  headerNames: readonly string[],
+): boolean {
   return !hasAuthHeader(req, headerNames) && hasQueryKey(req);
 }
 
@@ -670,11 +715,19 @@ export const checkNightbotApiKey = (req: Request) =>
 
 // 신규 연동은 x-donation-key 사용을 권장한다. x-stack-key 는 기존 연동 호환용.
 export const checkDonationApiKey = (req: Request) =>
-  checkSecret(req, env("DONATION_API_SECRET"), ["x-donation-key", "x-stack-key"], true);
+  checkSecret(req, env("DONATION_API_SECRET"), [
+    "x-donation-key",
+    "x-stack-key",
+  ], true);
 
 // 예약 공지를 1분마다 부르는 Cloudflare Worker 가 쓰는 키.
 export const checkAnnouncementCronKey = (req: Request) =>
-  checkSecret(req, env("ANNOUNCEMENT_CRON_SECRET"), ["x-announcement-key"], true);
+  checkSecret(
+    req,
+    env("ANNOUNCEMENT_CRON_SECRET"),
+    ["x-announcement-key"],
+    true,
+  );
 
 export const checkExcelApiKey = (req: Request) =>
   checkSecret(req, env("EXCEL_API_SECRET"), ["x-excel-key"], true);
@@ -713,7 +766,8 @@ export async function checkChannelKey(
   // 저장된 key 가 "직접" 있는 문자열일 때만 비교한다. (1.2.3 까지는 채널 이름이 constructor 이면
   // Object 함수를 key 로 착각해서 "function Object() { [native code] }" 로 통과했다)
   const key = ownValue(await readChannelKeys(blob), channel);
-  return typeof key === "string" && key.length >= 8 && timingSafeEqualText(given, key);
+  return typeof key === "string" && key.length >= 8 &&
+    timingSafeEqualText(given, key);
 }
 
 // 채널 전용 key: 20자, 영문 대문자·소문자·숫자·특수기호를 각각 1개 이상 섞어 매번 새로 만든다.
@@ -848,7 +902,8 @@ export function canEditFromNightbot(req: Request): boolean {
 // Nightbot-User 는 사람이 명령어를 쳤을 때만 붙인다. (docs.nightbot.tv/variables/urlfetch)
 // 그래서 "채널 헤더는 있고 사용자 헤더는 없음" = 타이머. key 로 직접 부른 요청(헤더 둘 다 없음)은 타이머가 아니다.
 export function isNightbotTimer(req: Request): boolean {
-  return !!req.headers.get("nightbot-channel") && !req.headers.get("nightbot-user");
+  return !!req.headers.get("nightbot-channel") &&
+    !req.headers.get("nightbot-user");
 }
 
 // 봇 켜고 끄기(!스택 온/오프 · !엑셀 온/오프)는 방장·모더레이터·Nightbot 레귤러만. (시청자는 무응답)
@@ -858,14 +913,19 @@ const TOGGLE_LEVELS = new Set(["owner", "moderator", "regular"]);
 export function canToggleFromNightbot(req: Request): boolean {
   if (isNightbotTimer(req)) return false;
   if (!req.headers.get("nightbot-user")) return true;
-  const level = (nightbotUserParams(req)?.get("userLevel") || "").trim().toLowerCase();
+  const level = (nightbotUserParams(req)?.get("userLevel") || "").trim()
+    .toLowerCase();
   return TOGGLE_LEVELS.has(level);
 }
 
 // "온"/"on" → true, "오프"/"off" → false, 그 밖에는 null
 export function botToggleWord(q: string | null | undefined): boolean | null {
   const w = String(q ?? "").replace(/\s+/g, "").toLowerCase();
-  return w === "온" || w === "on" ? true : w === "오프" || w === "off" ? false : null;
+  return w === "온" || w === "on"
+    ? true
+    : w === "오프" || w === "off"
+    ? false
+    : null;
 }
 
 // 명령어를 친 사람 닉네임. Nightbot 이 붙이는 Nightbot-User 헤더에서만 읽는다.
@@ -883,12 +943,12 @@ export function nightbotUserName(req: Request): string | null {
 
 type ExtraHeaders = Record<string, string>;
 
-
 export const GLOBAL_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "x-content-type-options": "nosniff",
   "x-xss-protection": "1; mode=block",
   "referrer-policy": "strict-origin-when-cross-origin",
-  "permissions-policy": "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()",
+  "permissions-policy":
+    "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()",
   "x-protected-by": "Stevenkyjin-Proprietary-Armor",
 };
 
@@ -905,9 +965,14 @@ export function applyGlobalSecurityHeaders(res: Response, url?: URL): Response {
     }
   }
   if (url?.protocol === "https:" && !headers.has("strict-transport-security")) {
-    headers.set("strict-transport-security", "max-age=31536000; includeSubDomains");
+    headers.set(
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains",
+    );
   }
-  const body = (res.status === 204 || res.status === 205 || res.status === 304) ? null : res.body;
+  const body = (res.status === 204 || res.status === 205 || res.status === 304)
+    ? null
+    : res.body;
   return new Response(body, {
     status: res.status,
     statusText: res.statusText,
@@ -922,7 +987,10 @@ export function applyGlobalSecurityHeaders(res: Response, url?: URL): Response {
 export function maskSensitive(text: string): string {
   if (!text) return "";
   return text
-    .replace(/([?&](?:key|token|access_token|secret|password|auth|refresh_token)=)[^&\s)"']+/gi, "$1•••")
+    .replace(
+      /([?&](?:key|token|access_token|secret|password|auth|refresh_token)=)[^&\s)"']+/gi,
+      "$1•••",
+    )
     .replace(/(?:bot)?\d{6,15}:[A-Za-z0-9_-]{20,}/g, "bot•••")
     .replace(/(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, "$1•••")
     .replace(/(Basic\s+)[A-Za-z0-9+/=]+/gi, "$1•••")
@@ -997,8 +1065,7 @@ export function redirectResponse(location: string): Response {
   });
 }
 
-export const BASIC_AUTH_CHALLENGE =
-  'Basic realm="Admin Area", charset="UTF-8"';
+export const BASIC_AUTH_CHALLENGE = 'Basic realm="Admin Area", charset="UTF-8"';
 
 export function unauthorizedResponse(): Response {
   return jsonResponse({ ok: false, error: "인증이 필요합니다." }, 401, {
@@ -1076,6 +1143,7 @@ export function isLockMark(value: unknown): boolean {
 }
 
 export type BlobMarkOptions = {
+  renewMs?: number; // 긴 복원 작업이 진행되는 동안 선점 시각을 갱신한다.
   settleMs?: number; // 선점 표시를 쓴 뒤 다시 읽기까지 기다리는 시간
   staleMs?: number; // 이보다 오래된 표시는 멈춘 요청으로 보고 무시
   attempts?: number; // 선점 시도 횟수
@@ -1142,7 +1210,24 @@ export async function withBlobMark<T>(
     console.warn(`잠금을 얻지 못하고 진행합니다: ${key}`);
   }
   try {
-    return await runHolding(id, task);
+    let renewal = Promise.resolve();
+    const timer = acquired && options.renewMs
+      ? setInterval(() => {
+        renewal = renewal.then(async () => {
+          const mark = await getJSONOr<BlobMark | null>(blob, key, null);
+          if (mark?.token !== token) throw new LockBusyError(key);
+          await blob.setJSON(key, { token, at: new Date().toISOString() });
+        }).catch((err) => {
+          console.error("잠금 갱신 실패:", String(err));
+        });
+      }, options.renewMs)
+      : null;
+    try {
+      return await runHolding(id, task);
+    } finally {
+      if (timer !== null) clearInterval(timer);
+      await renewal;
+    }
   } finally {
     if (acquired) {
       try {
@@ -1163,6 +1248,22 @@ export function withBlobGuard<T>(
   options: BlobMarkOptions = {},
 ): Promise<T> {
   return withLocalLock(key, () => withBlobMark(blob, key, task, options));
+}
+
+// 복원/롤백과 장부 변경은 같은 잠금을 가장 먼저 잡는다.
+// 일반 점검 모드는 후원 적립을 멈추지 않으므로 복원 잠금을 대신할 수 없다.
+// Blob은 CAS를 제공하지 않는다. 기존 분산 선점의 한계는 유지되며 실패 시에는 실행하지 않는다.
+export function withLedgerGuard<T>(
+  blob: BlobStore,
+  task: () => Promise<T>,
+): Promise<T> {
+  return withBlobGuard(blob, "lock_ledger_restore", task, {
+    strict: true,
+    settleMs: 25,
+    attempts: 40,
+    staleMs: 300_000,
+    renewMs: 30_000,
+  });
 }
 
 // 이미 누가 하고 있으면 기다리지 않고 건너뛰는 잠금. (1분마다 오는 크론 작업용)
@@ -1210,12 +1311,21 @@ export async function withBlobLease<T>(
 export const MAINTENANCE_KEY = "system_maintenance";
 const MAINTENANCE_GUARD_KEY = "maintenance_guard";
 
-export type MaintenanceState = { full: boolean; all: boolean; channels: string[]; excel: string[] };
+export type MaintenanceState = {
+  full: boolean;
+  all: boolean;
+  channels: string[];
+  excel: string[];
+};
 export type MaintenanceScope = "full" | "all" | "channel" | "excel";
 
 function channelList(raw: unknown): string[] {
   return Array.isArray(raw)
-    ? [...new Set(raw.map((c) => getValidatedChannel(c)).filter((c): c is string => !!c))]
+    ? [
+      ...new Set(
+        raw.map((c) => getValidatedChannel(c)).filter((c): c is string => !!c),
+      ),
+    ]
     : [];
 }
 
@@ -1223,7 +1333,13 @@ export async function getMaintenanceState(
   blob: { getJSON: (k: string) => Promise<unknown> },
 ): Promise<MaintenanceState> {
   const value = await getJSONOr<
-    { on?: boolean; all?: boolean; full?: boolean; channels?: unknown; excel?: unknown } | null
+    {
+      on?: boolean;
+      all?: boolean;
+      full?: boolean;
+      channels?: unknown;
+      excel?: unknown;
+    } | null
   >(blob, MAINTENANCE_KEY, null);
   return {
     full: value?.full === true,
@@ -1281,5 +1397,6 @@ export async function setMaintenanceMode(
   on: boolean,
   channel?: string | null,
 ): Promise<MaintenanceState> {
-  return (await setMaintenance(blob, channel ? "channel" : "all", on, channel)).state;
+  return (await setMaintenance(blob, channel ? "channel" : "all", on, channel))
+    .state;
 }
