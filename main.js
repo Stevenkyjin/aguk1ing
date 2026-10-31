@@ -9097,6 +9097,276 @@ document.getElementById("policeProtectInput")?.addEventListener("keydown", (e) =
 document.getElementById("policeLogSearch")?.addEventListener("input", () => {
   renderPoliceLogs();
 });
+
+// \u2500\u2500 YouTube \uC228\uACA8\uC9C4 \uC0AC\uC6A9\uC790 \uBA85\uB2E8 \uB300\uC870\uAE30 (Match Tool) \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+let banMatchItems = [];
+let banMatchFilter = "all";
+
+function renderBanMatchTable() {
+  const container = document.getElementById("banMatchTableContainer");
+  if (!container) return;
+  const q = (document.getElementById("banMatchSearch")?.value || "").trim().toLowerCase();
+
+  const filtered = banMatchItems.filter(item => {
+    if (banMatchFilter === "matched" && item.status !== "matched") return false;
+    if (banMatchFilter === "studio_only" && item.status !== "studio_only") return false;
+    if (banMatchFilter === "bot_only" && item.status !== "bot_only") return false;
+
+    if (!q) return true;
+    return (item.displayName || "").toLowerCase().includes(q) ||
+      (item.channelId || "").toLowerCase().includes(q) ||
+      (item.handle || "").toLowerCase().includes(q) ||
+      (item.reason || "").toLowerCase().includes(q);
+  });
+
+  if (!filtered.length) {
+    container.innerHTML = '<p class="card-hint" style="padding:16px 0;text-align:center;">\uC870\uAC74\uC5D0 \uC77C\uCE58\uD558\uB294 \uB300\uC870 \uACB0\uACFC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.</p>';
+    return;
+  }
+
+  let html = '<table class="police-table"><thead><tr>' +
+    '<th style="width:110px;">\uC0C1\uD0DC</th>' +
+    '<th style="width:160px;">\uC2DC\uCCAD\uC790(\uC774\uB984/\uD578\uB4E4)</th>' +
+    '<th style="width:170px;">\uCC44\uB110 ID</th>' +
+    '<th>\uC81C\uC7AC \uC0AC\uC720</th>' +
+    '<th style="width:150px;white-space:nowrap;">\uC81C\uC7AC \uC77C\uC2DC(KST)</th>' +
+    '<th style="width:110px;text-align:center;">\uAD00\uB9AC \uC791\uC5C5</th>' +
+    '</tr></thead><tbody>';
+
+  html += filtered.map(item => {
+    let statusBadge = '';
+    if (item.status === 'matched') {
+      statusBadge = '<span class="badge" style="color:var(--c-go);border-color:var(--c-go);margin:0;">' + escapePoliceHtml(item.statusLabel || "\u{1F7E2} \uC77C\uCE58") + '</span>';
+    } else if (item.status === 'studio_only') {
+      statusBadge = '<span class="badge" style="color:var(--c-warn);border-color:var(--c-warn);margin:0;">' + escapePoliceHtml(item.statusLabel || "\u{1F7E1} \uC720\uD29C\uBE0C \uB2E8\uB3C5") + '</span>';
+    } else {
+      statusBadge = '<span class="badge" style="color:var(--c-danger);border-color:var(--c-danger);margin:0;">' + escapePoliceHtml(item.statusLabel || "\u{1F534} \uBD07 \uB2E8\uB3C5") + '</span>';
+    }
+
+    const channelLink = item.channelId && item.channelId.startsWith("UC")
+      ? '<a href="https://www.youtube.com/channel/' + encodeURIComponent(item.channelId) + '" target="_blank" rel="noopener noreferrer" style="color:var(--c-accent);text-decoration:none;">' + escapePoliceHtml(item.channelId) + '</a>'
+      : (item.channelId ? escapePoliceHtml(item.channelId) : '<span style="color:var(--c-text-3);">-</span>');
+
+    let actionBtn = '';
+    if (item.status === 'studio_only') {
+      actionBtn = '<button class="btn btn-sm btn-quiet" type="button" data-sync-studio="' + escapePoliceHtml(item.channelId || item.displayName) + '" data-sync-name="' + escapePoliceHtml(item.displayName) + '" title="\uBD07 \uC601\uAD6C DB\uC5D0 \uB4F1\uB85D">+ \uBD07DB \uB4F1\uB85D</button>';
+    } else {
+      actionBtn = '<button class="btn btn-sm btn-quiet" type="button" data-unban-target="' + escapePoliceHtml(item.channelId || item.displayName) + '" title="\uCC28\uB2E8 \uD574\uC81C">\uD574\uC81C</button>';
+    }
+
+    return '<tr>' +
+      '<td style="white-space:nowrap;">' + statusBadge + '</td>' +
+      '<td style="white-space:nowrap;"><b>' + escapePoliceHtml(item.displayName) + '</b>' + (item.handle ? ' <small style="color:var(--c-text-3);">(' + escapePoliceHtml(item.handle) + ')</small>' : '') + '</td>' +
+      '<td style="white-space:nowrap;font-family:monospace;font-size:12px;">' + channelLink + '</td>' +
+      '<td style="max-width:320px;overflow:hidden;text-overflow:ellipsis;" title="' + escapePoliceHtml(item.reason || "") + '">' + escapePoliceHtml(item.reason || "-") + '</td>' +
+      '<td style="white-space:nowrap;font-size:12px;color:var(--c-text-2);">' + escapePoliceHtml(item.bannedAt || "-") + '</td>' +
+      '<td style="white-space:nowrap;text-align:center;">' + actionBtn + '</td>' +
+      '</tr>';
+  }).join("");
+
+  html += '</tbody></table>';
+  container.innerHTML = html;
+
+  // \uB3D9\uAE30\uD654 \uB4F1\uB85D \uBC84\uD2BC \uC774\uBCA4\uD2B8
+  container.querySelectorAll("[data-sync-studio]").forEach(btn => {
+    btn.onclick = async () => {
+      const cid = btn.dataset.syncStudio;
+      const dName = btn.dataset.syncName || cid;
+      btn.disabled = true;
+      btn.textContent = "\uB4F1\uB85D \uC911...";
+      try {
+        const res = await fetchJson(API + "admin/youtube-permanent-ban-save", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ channelId: cid, displayName: dName, reason: "\uC720\uD29C\uBE0C \uC2A4\uD29C\uB514\uC624 \uC9C1\uC811 \uB4F1\uB85D \uB3D9\uAE30\uD654" })
+        });
+        if (!res || !res.ok) throw new Error(res && res.error || "\uB4F1\uB85D \uC2E4\uD328");
+        const it = banMatchItems.find(x => (x.channelId === cid || x.displayName === dName));
+        if (it) {
+          it.status = "matched";
+          it.statusLabel = "\u{1F7E2} \uC77C\uCE58 (\uB3D9\uAE30\uD654 \uC644\uB8CC)";
+          it.reason = "\uC720\uD29C\uBE0C \uC2A4\uD29C\uB514\uC624 \uC9C1\uC811 \uB4F1\uB85D \uB3D9\uAE30\uD654";
+        }
+        renderBanMatchTable();
+      } catch (err) {
+        alert("\uB3D9\uAE30\uD654 \uB4F1\uB85D \uC2E4\uD328: " + errorMessage(err));
+        btn.disabled = false;
+        btn.textContent = "+ \uBD07DB \uB4F1\uB85D";
+      }
+    };
+  });
+
+  // \uCC28\uB2E8 \uD574\uC81C \uBC84\uD2BC \uC774\uBCA4\uD2B8
+  container.querySelectorAll("[data-unban-target]").forEach(btn => {
+    btn.onclick = async () => {
+      const target = btn.dataset.unbanTarget;
+      if (!(await uiConfirm("\uCC28\uB2E8 \uD574\uC81C \uD655\uC778", target + " \uB300\uC0C1\uC758 \uCC28\uB2E8\uC744 \uD574\uC81C\uD558\uC2DC\uACA0\uC2B5\uB2C8\uAE4C?", "\uD574\uC81C", false))) return;
+      btn.disabled = true;
+      btn.textContent = "\uD574\uC81C \uC911...";
+      try {
+        const res = await fetchJson(API + "admin/youtube-unban", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ target })
+        });
+        if (!res || !res.ok) throw new Error(res && res.error || "\uD574\uC81C \uC2E4\uD328");
+        banMatchItems = banMatchItems.filter(x => x.channelId !== target && x.displayName !== target);
+        renderBanMatchTable();
+      } catch (err) {
+        alert("\uCC28\uB2E8 \uD574\uC81C \uC2E4\uD328: " + errorMessage(err));
+        btn.disabled = false;
+        btn.textContent = "\uD574\uC81C";
+      }
+    };
+  });
+}
+
+async function runBanMatching() {
+  const inputEl = document.getElementById("banMatchInput");
+  const statusEl = document.getElementById("banMatchStatus");
+  const input = (inputEl?.value || "").trim();
+  if (!input) {
+    alert("YouTube \uC2A4\uD29C\uB514\uC624\uC758 \uC228\uACA8\uC9C4 \uC0AC\uC6A9\uC790 \uBA85\uB2E8\uC744 \uBD99\uC5EC\uB123\uC5B4 \uC8FC\uC138\uC694.");
+    inputEl?.focus();
+    return;
+  }
+  if (statusEl) {
+    statusEl.textContent = "\uBA85\uB2E8 \uB300\uC870 \uBD84\uC11D \uC911...";
+    statusEl.className = "card-hint";
+  }
+
+  try {
+    const res = await fetchJson(API + "admin/youtube-match-bans", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ input })
+    });
+    if (!res || !res.ok) throw new Error(res && res.error || "\uBD84\uC11D \uC2E4\uD328");
+
+    banMatchItems = Array.isArray(res.items) ? res.items : [];
+
+    const summary = res.summary || {};
+    document.getElementById("banMatchMatchedCount").textContent = summary.matchedCount || 0;
+    document.getElementById("banMatchStudioOnlyCount").textContent = summary.studioOnlyCount || 0;
+    document.getElementById("banMatchBotOnlyCount").textContent = summary.botOnlyCount || 0;
+    document.getElementById("banMatchBotTotalCount").textContent = summary.totalBot || 0;
+
+    document.getElementById("banMatchSummaryGrid").style.display = "grid";
+    document.getElementById("banMatchFilterBar").style.display = "flex";
+
+    renderBanMatchTable();
+    if (statusEl) {
+      statusEl.textContent = "\uBD84\uC11D \uC644\uB8CC (" + (summary.analyzedAt || "") + ")";
+      statusEl.className = "card-hint";
+    }
+  } catch (err) {
+    if (statusEl) {
+      statusEl.textContent = "\uBD84\uC11D \uC624\uB958: " + errorMessage(err);
+      statusEl.className = "card-note err";
+    }
+  }
+}
+
+async function loadBotPermanentBans() {
+  const statusEl = document.getElementById("banMatchStatus");
+  if (statusEl) {
+    statusEl.textContent = "\uBD07 \uC601\uAD6C \uC228\uAE40 \uBAA9\uB85D \uBD88\uB7EC\uC624\uB294 \uC911...";
+    statusEl.className = "card-hint";
+  }
+  try {
+    const res = await fetchJson(API + "admin/youtube-permanent-bans");
+    if (!res || !res.ok) throw new Error(res && res.error || "\uC870\uD68C \uC2E4\uD328");
+
+    const bans = Array.isArray(res.bans) ? res.bans : [];
+    banMatchItems = bans.map(b => ({
+      status: "bot_only",
+      statusLabel: "\u{1F534} \uBD07 DB \uB4F1\uB85D",
+      displayName: b.displayName || b.channelId,
+      channelId: b.channelId,
+      reason: b.reason || "\uC601\uAD6C \uC228\uAE40 (/ban)",
+      bannedAt: b.kstTime || "-",
+      timestamp: b.timestamp || 0,
+      kind: "permanent"
+    }));
+
+    document.getElementById("banMatchMatchedCount").textContent = "0";
+    document.getElementById("banMatchStudioOnlyCount").textContent = "0";
+    document.getElementById("banMatchBotOnlyCount").textContent = bans.length;
+    document.getElementById("banMatchBotTotalCount").textContent = bans.length;
+
+    document.getElementById("banMatchSummaryGrid").style.display = "grid";
+    document.getElementById("banMatchFilterBar").style.display = "flex";
+
+    renderBanMatchTable();
+    if (statusEl) {
+      statusEl.textContent = "\uBD07 \uC601\uAD6C DB " + bans.length + "\uBA85 \uC870\uD68C \uC644\uB8CC";
+      statusEl.className = "card-hint";
+    }
+  } catch (err) {
+    if (statusEl) {
+      statusEl.textContent = "\uC870\uD68C \uC2E4\uD328: " + errorMessage(err);
+      statusEl.className = "card-note err";
+    }
+  }
+}
+
+document.getElementById("banMatchBtn")?.addEventListener("click", runBanMatching);
+document.getElementById("banLoadPermBtn")?.addEventListener("click", loadBotPermanentBans);
+document.getElementById("banMatchClearBtn")?.addEventListener("click", () => {
+  const inputEl = document.getElementById("banMatchInput");
+  if (inputEl) inputEl.value = "";
+  const statusEl = document.getElementById("banMatchStatus");
+  if (statusEl) statusEl.textContent = "";
+  banMatchItems = [];
+  document.getElementById("banMatchSummaryGrid").style.display = "none";
+  document.getElementById("banMatchFilterBar").style.display = "none";
+  const container = document.getElementById("banMatchTableContainer");
+  if (container) container.innerHTML = "";
+});
+
+document.querySelectorAll("[data-match-filter]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    banMatchFilter = btn.dataset.matchFilter || "all";
+    document.querySelectorAll("[data-match-filter]").forEach(b => {
+      b.className = b.dataset.matchFilter === banMatchFilter ? "btn btn-sm btn-primary" : "btn btn-sm btn-quiet";
+    });
+    renderBanMatchTable();
+  });
+});
+
+document.getElementById("banMatchSearch")?.addEventListener("input", () => {
+  renderBanMatchTable();
+});
+
+document.getElementById("banMatchCsvBtn")?.addEventListener("click", () => {
+  if (!banMatchItems.length) {
+    alert("\uB0B4\uBCF4\uB0BC \uB300\uC870 \uACB0\uACFC \uB370\uC774\uD130\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
+    return;
+  }
+  const rows = [
+    ["\uC0C1\uD0DC", "\uC2DC\uCCAD\uC790(\uC774\uB984)", "\uD578\uB4E4", "\uCC44\uB110ID", "\uC81C\uC7AC\uC0AC\uC720", "\uC81C\uC7AC\uC77C\uC2DC(KST)"]
+  ];
+  for (const it of banMatchItems) {
+    rows.push([
+      it.statusLabel || it.status,
+      it.displayName || "",
+      it.handle || "",
+      it.channelId || "",
+      it.reason || "",
+      it.bannedAt || ""
+    ]);
+  }
+  const csvContent = rows.map(r => r.map(cell => '"' + String(cell).replace(/"/g, '""') + '"').join(",")).join("\\r\\n");
+  const blob = new Blob(["\\uFEFF" + csvContent], { type: "text/csv;charset=utf-8;" });
+  const u = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = u;
+  a.download = "youtube_hidden_ban_match_" + new Date().toISOString().slice(0, 10) + ".csv";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(u);
+});
 `;
 
 // admin_panels.ts
@@ -9289,6 +9559,60 @@ var ADMIN_SIDE_HTML = `<aside class="side" id="adminSide">
     </div>
     <p class="card-note">\uB4F1\uB85D\uB41C \uB300\uC0C1\uC740 \uC2DC\uCCAD\uC790\uAC00 !\uC2E0\uACE0\uB85C \uC9C0\uBAA9\uD574\uB3C4 \uC811\uC218\uB418\uC9C0 \uC54A\uACE0 \uBCF4\uD638 \uC548\uB0B4\uAC00 \uCD9C\uB825\uB429\uB2C8\uB2E4.</p>
     <div id="policeProtectList" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;"></div>
+  </section>
+
+  <section class="card" data-tab="police">
+    <div class="card-title">YouTube \uC228\uACA8\uC9C4 \uC0AC\uC6A9\uC790 \uBA85\uB2E8 \uB9E4\uCE6D (\uC720\uD29C\uBE0C \uC2A4\uD29C\uB514\uC624 \u2194 \uBD07 DB \uB300\uC870)
+      <span class="card-hint">\uAD6C\uAE00 API \uC81C\uC57D \uD574\uACB0 \uB3C4\uAD6C</span>
+    </div>
+    <p class="card-note" style="margin-top:4px;">
+      \uAD6C\uAE00 \uC815\uCC45\uC0C1 YouTube Studio\uC758 \uC228\uACA8\uC9C4 \uC0AC\uC6A9\uC790 \uBAA9\uB85D\uC740 API \uC870\uD68C\uAC00 \uC81C\uACF5\uB418\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.
+      <strong>YouTube \uC2A4\uD29C\uB514\uC624(\uC124\uC815 \u2192 \uCEE4\uBBA4\uB2C8\uD2F0 \u2192 \uC790\uB3D9\uD654\uB41C \uD544\uD130 \u2192 \uC228\uACA8\uC9C4 \uC0AC\uC6A9\uC790)</strong> \uBA85\uB2E8\uC744 \uBCF5\uC0AC\uD574 \uC544\uB798\uC5D0 \uBD99\uC5EC\uB123\uC73C\uBA74, \uBD07\uC758 \uC601\uAD6C \uCC28\uB2E8 DB\uC640 \uB300\uC870\uD558\uC5EC <strong>\uC81C\uC7AC \uC0AC\uC720</strong>\uC640 <strong>\uC2DC\uAC04</strong>\uC744 \uBD84\uC11D\uD569\uB2C8\uB2E4.
+    </p>
+    <div style="margin-top:10px;">
+      <textarea class="field" id="banMatchInput" rows="4" style="width:100%;box-sizing:border-box;font-family:monospace;font-size:12px;resize:vertical;" placeholder="YouTube \uC2A4\uD29C\uB514\uC624\uC758 \uC228\uACA8\uC9C4 \uC0AC\uC6A9\uC790\uB97C \uBCF5\uC0AC\uD558\uC5EC \uC5EC\uAE30\uC5D0 \uBD99\uC5EC\uB123\uC73C\uC138\uC694. (\uC774\uB984, @\uD578\uB4E4, \uCC44\uB110URL \uB4F1 \uC904\uBC14\uAFC8\uC774\uB098 \uC27C\uD45C\uB85C \uC790\uC720\uB86D\uAC8C \uC785\uB825)&#10;\uC608\uC2DC)&#10;@user-abc123&#10;\uD64D\uAE38\uB3D9&#10;https://www.youtube.com/channel/UC1234567890123456789012"></textarea>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap;">
+      <button class="btn btn-primary" id="banMatchBtn" type="button">${icon("search")} \uBA85\uB2E8 \uB300\uC870 \uBD84\uC11D</button>
+      <button class="btn btn-quiet" id="banLoadPermBtn" type="button">${icon("list-numbers")} \uBD07 \uC601\uAD6C \uC228\uAE40 \uC804\uCCB4 \uBAA9\uB85D</button>
+      <button class="btn btn-quiet" id="banMatchClearBtn" type="button">${icon("trash")} \uC785\uB825 \uBE44\uC6B0\uAE30</button>
+      <span id="banMatchStatus" class="card-hint" style="margin-left:auto;"></span>
+    </div>
+
+    <!-- \uBD84\uC11D \uACB0\uACFC \uC694\uC57D \uD1B5\uACC4 -->
+    <div id="banMatchSummaryGrid" style="display:none;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:14px;">
+      <div style="background:var(--c-field);padding:10px;border-radius:10px;text-align:center;">
+        <div style="font-size:11px;color:var(--c-text-3);font-weight:600;">\u{1F7E2} \uC77C\uCE58 (\uC591\uCABD \uBAA8\uB450 \uB4F1\uB85D)</div>
+        <div style="font-size:20px;font-weight:800;color:var(--c-go);margin-top:2px;" id="banMatchMatchedCount">0</div>
+      </div>
+      <div style="background:var(--c-field);padding:10px;border-radius:10px;text-align:center;">
+        <div style="font-size:11px;color:var(--c-text-3);font-weight:600;">\u{1F7E1} \uC720\uD29C\uBE0C \uB2E8\uB3C5 (\uC2A4\uD29C\uB514\uC624 \uC9C1\uC811 \uCC28\uB2E8)</div>
+        <div style="font-size:20px;font-weight:800;color:var(--c-warn);margin-top:2px;" id="banMatchStudioOnlyCount">0</div>
+      </div>
+      <div style="background:var(--c-field);padding:10px;border-radius:10px;text-align:center;">
+        <div style="font-size:11px;color:var(--c-text-3);font-weight:600;">\u{1F534} \uBD07 \uB2E8\uB3C5 (\uC2A4\uD29C\uB514\uC624 \uBBF8\uB4F1\uB85D/\uD574\uC81C)</div>
+        <div style="font-size:20px;font-weight:800;color:var(--c-danger);margin-top:2px;" id="banMatchBotOnlyCount">0</div>
+      </div>
+      <div style="background:var(--c-field);padding:10px;border-radius:10px;text-align:center;">
+        <div style="font-size:11px;color:var(--c-text-3);font-weight:600;">\u{1F4CB} \uBD07 \uC601\uAD6C DB \uCD1D\uC6D0</div>
+        <div style="font-size:20px;font-weight:800;color:var(--c-text);margin-top:2px;" id="banMatchBotTotalCount">0</div>
+      </div>
+    </div>
+
+    <!-- \uD544\uD130 \uBC0F \uAC80\uC0C9 \uBC14 -->
+    <div id="banMatchFilterBar" style="display:none;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap;">
+      <div class="head-btns" style="display:flex;gap:4px;">
+        <button class="btn btn-sm btn-primary" type="button" data-match-filter="all">\uC804\uCCB4</button>
+        <button class="btn btn-sm btn-quiet" type="button" data-match-filter="matched">\u{1F7E2} \uC77C\uCE58\uB9CC</button>
+        <button class="btn btn-sm btn-quiet" type="button" data-match-filter="studio_only">\u{1F7E1} \uC720\uD29C\uBE0C \uB2E8\uB3C5</button>
+        <button class="btn btn-sm btn-quiet" type="button" data-match-filter="bot_only">\u{1F534} \uBD07 \uB2E8\uB3C5</button>
+      </div>
+      <input class="field" type="search" id="banMatchSearch" placeholder="\uB2C9\uB124\uC784, \uCC44\uB110ID, \uC0AC\uC720 \uAC80\uC0C9..." style="flex:1;min-width:180px;height:32px;font-size:12px;">
+      <button class="btn btn-sm btn-quiet" id="banMatchCsvBtn" type="button">${icon("download")} \uACB0\uACFC CSV</button>
+    </div>
+
+    <!-- \uB300\uC870 \uACB0\uACFC \uD14C\uC774\uBE14 -->
+    <div id="banMatchTableContainer" style="margin-top:10px;overflow-x:auto;"></div>
   </section>
 
   <section class="card" data-tab="police">
@@ -17396,14 +17720,29 @@ async function banUser(blob, url, target, kind = "timeout", seconds = 300, reaso
   } catch {
   }
   if (banId) {
+    const banReason = reason || (kind === "permanent" ? "\uCC44\uB110\uC5D0\uC11C \uC0AC\uC6A9\uC790 \uC601\uAD6C \uC228\uAE40 (/ban)" : "\uCC44\uD305 \uAE08\uC9C0");
     await blob.setJSON(YT_BAN_PREFIX + videoId + "_" + channelId, {
       banId,
       kind,
       seconds,
       at: (/* @__PURE__ */ new Date()).toISOString(),
-      displayName: displayName || ""
+      displayName: displayName || "",
+      reason: banReason
     }).catch(() => {
     });
+    if (kind === "permanent") {
+      await savePermanentBan(blob, {
+        channelId,
+        displayName: displayName || "",
+        banId,
+        videoId,
+        at: (/* @__PURE__ */ new Date()).toISOString(),
+        timestamp: Date.now(),
+        reason: banReason,
+        source: reason.includes("telegram") ? "telegram" : reason.includes("\uB3C4\uBC30") ? "spam" : "admin"
+      }).catch(() => {
+      });
+    }
   }
   return {
     ok: true,
@@ -17417,23 +17756,241 @@ async function listSavedBans(blob) {
   const out = [];
   const now = Date.now();
   for (const { key } of await listBlobKeys(blob, YT_BAN_PREFIX)) {
-    const m = key.match(/_(UC[A-Za-z0-9_-]{22})$/);
+    const m = key.match(/_(UC[A-Za-z0-9_-]{20,})$/);
     if (!m) continue;
     const rec = await blob.getJSON(key).catch(() => null);
     const at = Date.parse(String(rec?.at || ""));
     if (typeof rec?.banId !== "string" || !rec.banId || !Number.isFinite(at) || now - at > YT_BAN_TTL_MS) continue;
     const kind = String(rec.kind || "");
     const seconds = Number(rec.seconds) || 0;
+    const reason = typeof rec?.reason === "string" ? rec.reason : "";
     out.push({
       channelId: m[1],
       displayName: typeof rec.displayName === "string" ? rec.displayName : "",
       kind,
       seconds,
       at,
+      reason,
       expired: kind === "timeout" && seconds > 0 && at + seconds * 1e3 < now
     });
   }
   return out.sort((a, b) => b.at - a.at);
+}
+var YT_PERM_BAN_PREFIX = "yt_perm_ban_";
+async function savePermanentBan(blob, rec) {
+  const ts = rec.timestamp || (rec.at ? Date.parse(rec.at) : Date.now()) || Date.now();
+  const atIso = rec.at || new Date(ts).toISOString();
+  const kstTime2 = kstFullNow(ts);
+  const data = {
+    channelId: rec.channelId,
+    displayName: (rec.displayName || "").trim(),
+    banId: rec.banId,
+    videoId: rec.videoId,
+    at: atIso,
+    timestamp: ts,
+    kstTime: kstTime2,
+    reason: (rec.reason || "\uCC44\uB110\uC5D0\uC11C \uC0AC\uC6A9\uC790 \uC601\uAD6C \uC228\uAE40 (/ban)").trim(),
+    source: rec.source || "system"
+  };
+  await blob.setJSON(YT_PERM_BAN_PREFIX + rec.channelId, data).catch(() => {
+  });
+  return data;
+}
+async function deletePermanentBan(blob, channelId) {
+  try {
+    await blob.delete(YT_PERM_BAN_PREFIX + channelId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function listPermanentBans(blob) {
+  const map = /* @__PURE__ */ new Map();
+  for (const { key } of await listBlobKeys(blob, YT_PERM_BAN_PREFIX)) {
+    const cid = key.slice(YT_PERM_BAN_PREFIX.length);
+    if (!cid) continue;
+    const rec = await blob.getJSON(key).catch(() => null);
+    if (!rec) continue;
+    const ts = rec.timestamp || (rec.at ? Date.parse(rec.at) : 0);
+    map.set(cid, {
+      channelId: cid,
+      displayName: String(rec.displayName || ""),
+      banId: typeof rec.banId === "string" ? rec.banId : void 0,
+      videoId: typeof rec.videoId === "string" ? rec.videoId : void 0,
+      at: String(rec.at || new Date(ts || Date.now()).toISOString()),
+      timestamp: ts || Date.now(),
+      kstTime: rec.kstTime || kstFullNow(ts || Date.now()),
+      reason: String(rec.reason || "\uC601\uAD6C \uC228\uAE40 (/ban)"),
+      source: rec.source || "bot"
+    });
+  }
+  for (const { key } of await listBlobKeys(blob, YT_BAN_PREFIX)) {
+    const m = key.match(/_(UC[A-Za-z0-9_-]{20,})$/);
+    if (!m) continue;
+    const cid = m[1];
+    if (map.has(cid)) continue;
+    const rec = await blob.getJSON(key).catch(() => null);
+    if (rec && rec.kind === "permanent") {
+      const ts = Date.parse(String(rec.at || "")) || Date.now();
+      const permRec = {
+        channelId: cid,
+        displayName: typeof rec.displayName === "string" ? rec.displayName : "",
+        banId: typeof rec.banId === "string" ? rec.banId : void 0,
+        at: String(rec.at || new Date(ts).toISOString()),
+        timestamp: ts,
+        kstTime: kstFullNow(ts),
+        reason: typeof rec.reason === "string" && rec.reason ? rec.reason : "\uAE30\uC874 \uC601\uAD6C \uC228\uAE40 \uAE30\uB85D",
+        source: "legacy_migration"
+      };
+      map.set(cid, permRec);
+      await blob.setJSON(YT_PERM_BAN_PREFIX + cid, permRec).catch(() => {
+      });
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => b.timestamp - a.timestamp);
+}
+function parseStudioHiddenInput(raw) {
+  const lines = raw.split(/[\r\n,;]+/);
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (let line of lines) {
+    line = line.trim();
+    if (!line) continue;
+    if (/^[xX×]$/.test(line)) continue;
+    let channelId;
+    let handle;
+    let displayName = line;
+    const urlCid = line.match(/(?:youtube\.com\/channel\/)(UC[A-Za-z0-9_-]{20,})/i);
+    if (urlCid) {
+      channelId = urlCid[1];
+    }
+    const urlHandle = line.match(/(?:youtube\.com\/)(@[A-Za-z0-9._-]+)/i);
+    if (urlHandle) {
+      handle = urlHandle[1];
+    }
+    const directCid = line.match(/\b(UC[A-Za-z0-9_-]{20,})\b/);
+    if (directCid) {
+      channelId = directCid[1];
+    }
+    const directHandle = line.match(/(@[A-Za-z0-9._-]+)/);
+    if (directHandle) {
+      handle = directHandle[1];
+    }
+    const nameWithHandle = line.match(/^([^(]+)\s*\((@[A-Za-z0-9._-]+)\)$/);
+    if (nameWithHandle) {
+      displayName = nameWithHandle[1].trim();
+      handle = nameWithHandle[2].trim();
+    } else if (line.startsWith("https://")) {
+      displayName = handle || channelId || line;
+    }
+    const dedupKey = (channelId || handle || displayName).toLowerCase().replace(/^@/, "");
+    if (seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+    out.push({
+      raw: line,
+      channelId,
+      handle,
+      displayName
+    });
+  }
+  return out;
+}
+async function matchBansWithStudio(blob, studioInput) {
+  const permBans = await listPermanentBans(blob);
+  const savedBans = await listSavedBans(blob);
+  const studioEntries = parseStudioHiddenInput(studioInput);
+  const matchedCids = /* @__PURE__ */ new Set();
+  const items = [];
+  for (const s of studioEntries) {
+    const sNameNorm = s.displayName.replace(/^@/, "").toLowerCase();
+    const sHandleNorm = s.handle ? s.handle.replace(/^@/, "").toLowerCase() : "";
+    const foundPerm = permBans.find((b) => {
+      if (s.channelId && b.channelId === s.channelId) return true;
+      const bNameNorm = b.displayName.replace(/^@/, "").toLowerCase();
+      if (sHandleNorm && bNameNorm === sHandleNorm) return true;
+      if (sNameNorm && bNameNorm === sNameNorm) return true;
+      return false;
+    });
+    if (foundPerm) {
+      matchedCids.add(foundPerm.channelId);
+      items.push({
+        status: "matched",
+        statusLabel: "\u{1F7E2} \uC77C\uCE58",
+        displayName: foundPerm.displayName || s.displayName,
+        channelId: foundPerm.channelId,
+        handle: s.handle,
+        reason: foundPerm.reason || "\uC601\uAD6C \uC228\uAE40 (/ban)",
+        bannedAt: foundPerm.kstTime || kstFullNow(foundPerm.timestamp),
+        timestamp: foundPerm.timestamp,
+        kind: "permanent",
+        source: foundPerm.source
+      });
+      continue;
+    }
+    const foundSaved = savedBans.find((b) => {
+      if (s.channelId && b.channelId === s.channelId) return true;
+      const bNameNorm = b.displayName.replace(/^@/, "").toLowerCase();
+      if (sHandleNorm && bNameNorm === sHandleNorm) return true;
+      if (sNameNorm && bNameNorm === sNameNorm) return true;
+      return false;
+    });
+    if (foundSaved) {
+      matchedCids.add(foundSaved.channelId);
+      items.push({
+        status: "matched",
+        statusLabel: "\u{1F7E2} \uC77C\uCE58 (\uC784\uC2DC\uCC44\uAE08 \uC774\uB825)",
+        displayName: foundSaved.displayName || s.displayName,
+        channelId: foundSaved.channelId,
+        handle: s.handle,
+        reason: foundSaved.reason || `${Math.round(foundSaved.seconds / 60)}\uBD84 \uCC44\uAE08`,
+        bannedAt: kstFullNow(foundSaved.at),
+        timestamp: foundSaved.at,
+        kind: foundSaved.kind === "permanent" ? "permanent" : "timeout"
+      });
+      continue;
+    }
+    items.push({
+      status: "studio_only",
+      statusLabel: "\u{1F7E1} \uC720\uD29C\uBE0C \uB2E8\uB3C5",
+      displayName: s.displayName,
+      channelId: s.channelId || "",
+      handle: s.handle,
+      reason: "\uC720\uD29C\uBE0C \uC2A4\uD29C\uB514\uC624 \uC9C1\uC811 \uB4F1\uB85D (\uBD07 \uAE30\uB85D \uC5C6\uC74C - \uC2A4\uD2B8\uB9AC\uBA38/\uB9E4\uB2C8\uC800 \uC218\uB3D9 \uCC28\uB2E8)",
+      bannedAt: "-",
+      timestamp: 0,
+      kind: "permanent"
+    });
+  }
+  for (const b of permBans) {
+    if (!matchedCids.has(b.channelId)) {
+      items.push({
+        status: "bot_only",
+        statusLabel: "\u{1F534} \uBD07 \uAE30\uB85D \uB2E8\uB3C5",
+        displayName: b.displayName || b.channelId,
+        channelId: b.channelId,
+        reason: b.reason || "\uC601\uAD6C \uC228\uAE40 (/ban)",
+        bannedAt: b.kstTime || kstFullNow(b.timestamp),
+        timestamp: b.timestamp,
+        kind: "permanent",
+        source: b.source
+      });
+    }
+  }
+  const matchedCount = items.filter((x) => x.status === "matched").length;
+  const studioOnlyCount = items.filter((x) => x.status === "studio_only").length;
+  const botOnlyCount = items.filter((x) => x.status === "bot_only").length;
+  return {
+    ok: true,
+    summary: {
+      totalStudio: studioEntries.length,
+      totalBot: permBans.length,
+      matchedCount,
+      studioOnlyCount,
+      botOnlyCount,
+      analyzedAt: kstFullNow()
+    },
+    items
+  };
 }
 async function unbanUser(blob, url, target) {
   const t = target.trim();
@@ -17447,7 +18004,7 @@ async function unbanUser(blob, url, target) {
     if (typeof rec?.banId !== "string" || !rec.banId || !Number.isFinite(at)) {
       continue;
     }
-    if (now - at > YT_BAN_TTL_MS) {
+    if (rec.kind !== "permanent" && now - at > YT_BAN_TTL_MS) {
       await blob.delete(key).catch(() => {
       });
       continue;
@@ -17466,10 +18023,32 @@ async function unbanUser(blob, url, target) {
       };
     }
   }
+  if (!best) {
+    const permBans = await listPermanentBans(blob);
+    const foundPerm = permBans.find((p) => {
+      const byChannel = /^UC/.test(t) && p.channelId === t;
+      const byName = p.displayName && p.displayName.replace(/^@/, "").toLowerCase() === want;
+      const byBanId = p.banId === t;
+      return byChannel || byName || byBanId;
+    });
+    if (foundPerm) {
+      best = {
+        key: YT_PERM_BAN_PREFIX + foundPerm.channelId,
+        banId: foundPerm.banId || "",
+        kind: "permanent",
+        seconds: 0,
+        at: foundPerm.timestamp
+      };
+    }
+  }
+  const cidMatch = best?.key.match(/_(UC[A-Za-z0-9_-]{20,})$/);
+  const bestChannelId = cidMatch ? cidMatch[1] : best?.key.startsWith(YT_PERM_BAN_PREFIX) ? best.key.slice(YT_PERM_BAN_PREFIX.length) : /^UC/.test(t) ? t : "";
   let banId = "";
   if (best) {
     if (best.kind === "timeout" && best.seconds > 0 && best.at + best.seconds * 1e3 < now) {
       await blob.delete(best.key).catch(() => {
+      });
+      if (bestChannelId) await deletePermanentBan(blob, bestChannelId).catch(() => {
       });
       return {
         ok: true,
@@ -17483,6 +18062,16 @@ async function unbanUser(blob, url, target) {
     banId = t;
   } else {
     throw new Error(`\uC800\uC7A5\uB41C \uCC44\uAE08 \uAE30\uB85D\uC5D0\uC11C "${t}"\uB97C \uCC3E\uC9C0 \uBABB\uD588\uC5B4\uC694. \uCC44\uAE08\uD560 \uB54C \uD45C\uC2DC\uB41C \uC774\uB984\uC774\uB098 \uCC44\uB110ID(UC...)\uB85C \uB2E4\uC2DC \uD574 \uC8FC\uC138\uC694. /unban \uB9CC \uBCF4\uB0B4\uBA74 \uC800\uC7A5\uB41C \uBAA9\uB85D\uC744 \uBCFC \uC218 \uC788\uC5B4\uC694.`);
+  }
+  if (!banId) {
+    if (best) await blob.delete(best.key).catch(() => {
+    });
+    if (bestChannelId) await deletePermanentBan(blob, bestChannelId).catch(() => {
+    });
+    return {
+      ok: true,
+      note: "\uBD07 DB\uC5D0\uC11C \uC601\uAD6C \uC228\uAE40 \uAE30\uB85D\uC744 \uD574\uC81C\uD588\uC2B5\uB2C8\uB2E4."
+    };
   }
   const send = async (token) => await fetch("https://www.googleapis.com/youtube/v3/liveChat/bans?" + new URLSearchParams({
     id: banId
@@ -17502,6 +18091,8 @@ async function unbanUser(blob, url, target) {
   if (res.ok || res.status === 204) {
     if (best) await blob.delete(best.key).catch(() => {
     });
+    if (bestChannelId) await deletePermanentBan(blob, bestChannelId).catch(() => {
+    });
     return {
       ok: true
     };
@@ -17509,6 +18100,8 @@ async function unbanUser(blob, url, target) {
   const text = await res.text().catch(() => "");
   if (res.status === 400 || res.status === 404) {
     if (best) await blob.delete(best.key).catch(() => {
+    });
+    if (bestChannelId) await deletePermanentBan(blob, bestChannelId).catch(() => {
     });
     throw new Error("YouTube\uAC00 \uC774 \uCC44\uAE08\uC744 \uCC3E\uC9C0 \uBABB\uD588\uC5B4\uC694. \uC774\uBBF8 \uD480\uB838\uAC70\uB098 \uB05D\uB09C \uBC29\uC1A1\uC758 \uCC44\uAE08\uC77C \uC218 \uC788\uC5B4\uC694. \uC544\uC9C1 \uCC44\uD305\uC744 \uBABB \uD55C\uB2E4\uBA74 YouTube \uC2A4\uD29C\uB514\uC624 \u2192 \uC124\uC815 \u2192 \uCEE4\uBBA4\uB2C8\uD2F0 \u2192 \uC228\uACA8\uC9C4 \uC0AC\uC6A9\uC790\uC5D0\uC11C \uD574\uC81C\uD574 \uC8FC\uC138\uC694.");
   }
@@ -17603,6 +18196,87 @@ async function handleYoutubeUnban(req, url, blob) {
       ok: false,
       error: err instanceof Error ? err.message : String(err)
     }, 400);
+  }
+}
+async function handleYoutubePermanentBans(req, _url, blob) {
+  const adminUser = await getAuthenticatedAdminUser(req);
+  if (!adminUser) return unauthorizedResponse();
+  try {
+    const bans = await listPermanentBans(blob);
+    return jsonResponse({
+      ok: true,
+      bans,
+      total: bans.length
+    });
+  } catch (err) {
+    return jsonResponse({
+      ok: false,
+      error: err instanceof Error ? err.message : String(err)
+    }, 500);
+  }
+}
+async function handleYoutubeMatchBans(req, url, blob) {
+  const adminUser = await getAuthenticatedAdminUser(req);
+  if (!adminUser) return unauthorizedResponse();
+  if (!sameOrigin(req, url)) return forbiddenResponse();
+  let body = {};
+  try {
+    body = await req.json();
+  } catch {
+    return jsonResponse({
+      ok: false,
+      error: "JSON body \uD544\uC694"
+    }, 400);
+  }
+  const input = String(body.input || "");
+  try {
+    const result = await matchBansWithStudio(blob, input);
+    return jsonResponse(result);
+  } catch (err) {
+    return jsonResponse({
+      ok: false,
+      error: err instanceof Error ? err.message : String(err)
+    }, 500);
+  }
+}
+async function handleYoutubePermanentBanSave(req, url, blob) {
+  const adminUser = await getAuthenticatedAdminUser(req);
+  if (!adminUser) return unauthorizedResponse();
+  if (!sameOrigin(req, url)) return forbiddenResponse();
+  let body = {};
+  try {
+    body = await req.json();
+  } catch {
+    return jsonResponse({
+      ok: false,
+      error: "JSON body \uD544\uC694"
+    }, 400);
+  }
+  const channelId = String(body.channelId || "").trim();
+  if (!channelId) {
+    return jsonResponse({
+      ok: false,
+      error: "channelId \uD544\uC694"
+    }, 400);
+  }
+  const displayName = String(body.displayName || "").trim();
+  const reason = String(body.reason || "\uC720\uD29C\uBE0C \uC2A4\uD29C\uB514\uC624 \uC228\uAE40 \uC0AC\uC6A9\uC790 \uB3D9\uAE30\uD654").trim();
+  try {
+    const saved = await savePermanentBan(blob, {
+      channelId,
+      displayName,
+      reason,
+      source: `admin_${adminUser}`
+    });
+    return jsonResponse({
+      ok: true,
+      saved
+    });
+  } catch (err) {
+    return jsonResponse({
+      ok: false,
+      error: err instanceof Error ? err.message : String(err)
+    }, 500);
   }
 }
 var HIDE_DELETE_MAX = 10;
@@ -21469,27 +22143,49 @@ function telegramCommands(blob, url) {
   };
 }
 async function banListReply(blob) {
-  const bans = (await listSavedBans(blob)).filter((b) => !b.expired);
+  const [savedBans, permBans] = await Promise.all([
+    listSavedBans(blob).then((list) => list.filter((b) => !b.expired)).catch(() => []),
+    listPermanentBans(blob).catch(() => [])
+  ]);
+  const map = /* @__PURE__ */ new Map();
+  for (const p of permBans) {
+    map.set(p.channelId, {
+      displayName: p.displayName,
+      channelId: p.channelId,
+      kind: "permanent",
+      seconds: 0,
+      at: p.timestamp,
+      reason: p.reason
+    });
+  }
+  for (const b of savedBans) {
+    map.set(b.channelId, b);
+  }
+  const allBans = Array.from(map.values()).sort((a, b) => b.at - a.at);
   const usage = "\uD574\uC81C: /unban \uC774\uB984 \xB7 /unban UC... (\uC774\uB984\uC774 \uC5C6\uC73C\uBA74 \uCC44\uB110ID\uB85C)";
-  if (!bans.length) {
+  if (!allBans.length) {
     return {
       title: "\uC800\uC7A5\uB41C \uCC44\uAE08 \uAE30\uB85D\uC774 \uC5C6\uC5B4\uC694",
       body: {
         lines: [
           usage
         ],
-        hint: "\uBD07 \uBC16\uC5D0\uC11C \uAC78\uC5C8\uAC70\uB098 7\uC77C\uC774 \uC9C0\uB09C \uCC44\uAE08\uC740 YouTube \uC2A4\uD29C\uB514\uC624 \u2192 \uC124\uC815 \u2192 \uCEE4\uBBA4\uB2C8\uD2F0 \u2192 \uC228\uACA8\uC9C4 \uC0AC\uC6A9\uC790\uC5D0\uC11C \uD574\uC81C\uD574 \uC8FC\uC138\uC694."
+        hint: "\uBD07 \uBC16\uC5D0\uC11C \uAC78\uC5C8\uAC70\uB098 \uC2A4\uD29C\uB514\uC624\uC5D0\uC11C \uC9C1\uC811 \uC124\uC815\uD55C \uCC44\uAE08\uC740 YouTube \uC2A4\uD29C\uB514\uC624 \u2192 \uC124\uC815 \u2192 \uCEE4\uBBA4\uB2C8\uD2F0 \u2192 \uC228\uACA8\uC9C4 \uC0AC\uC6A9\uC790\uC5D0\uC11C \uD574\uC81C\uD574 \uC8FC\uC138\uC694."
       }
     };
   }
-  const shown = bans.slice(0, BAN_LIST_MAX);
+  const shown = allBans.slice(0, BAN_LIST_MAX);
   return {
-    title: "\uC800\uC7A5\uB41C \uCC44\uAE08",
-    suffix: `${bans.length}\uAC74 \xB7 \uCD5C\uADFC 7\uC77C`,
+    title: "\uC800\uC7A5\uB41C \uCC44\uAE08 \uBC0F \uC601\uAD6C \uC228\uAE40 \uBAA9\uB85D",
+    suffix: `${allBans.length}\uAC74 (\uC601\uAD6C ${permBans.length}\uAC74)`,
     body: {
       lines: [
-        ...shown.map((b) => `${b.displayName || "(\uC774\uB984 \uC5C6\uC74C)"} \xB7 ${b.channelId} \xB7 ${b.kind === "permanent" ? "\uC601\uAD6C" : `${b.seconds}\uCD08`} \xB7 ${kstLabel(b.at)}`),
-        bans.length > shown.length ? `\u2026\uC678 ${bans.length - shown.length}\uAC74` : "",
+        ...shown.map((b) => {
+          const kindStr = b.kind === "permanent" ? "\uC601\uAD6C \uC228\uAE40" : `${Math.round(b.seconds / 60)}\uBD84`;
+          const reasonStr = b.reason ? ` \xB7 ${b.reason}` : "";
+          return `\u2022 ${b.displayName || "(\uC774\uB984 \uC5C6\uC74C)"} (${b.channelId}) \xB7 ${kindStr} \xB7 ${kstLabel(b.at)}${reasonStr}`;
+        }),
+        allBans.length > shown.length ? `\u2026\uC678 ${allBans.length - shown.length}\uAC74` : "",
         usage
       ]
     }
@@ -22993,7 +23689,7 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.5",
+        version: "2.4.6",
         latencyMs: Date.now() - start,
         timestamp: kstIso
       });
@@ -23073,6 +23769,15 @@ async function route(req, url, blob) {
   }
   if (url.pathname === "/admin/youtube-unban" && req.method === "POST") {
     return handleYoutubeUnban(req, url, blob);
+  }
+  if (url.pathname === "/admin/youtube-permanent-bans" || url.pathname === "/api/bans/permanent") {
+    return handleYoutubePermanentBans(req, url, blob);
+  }
+  if ((url.pathname === "/admin/youtube-match-bans" || url.pathname === "/api/bans/match") && req.method === "POST") {
+    return handleYoutubeMatchBans(req, url, blob);
+  }
+  if ((url.pathname === "/admin/youtube-permanent-ban-save" || url.pathname === "/api/bans/permanent/save") && req.method === "POST") {
+    return handleYoutubePermanentBanSave(req, url, blob);
   }
   if (url.pathname === "/admin/announce") {
     return handleAdminAnnouncement(req, url, blob);
