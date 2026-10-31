@@ -1,3 +1,4 @@
+// 2026.10.31 Ver. 2.4.11
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -7,7 +8,6 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.23 Ver. 2.0.0
 // nightbot_oauth.ts — Nightbot OAuth 연결(연결·콜백·상태·해제)과 access token 관리.
 // main.ts 가 80,000자 제한을 넘지 않도록 분리했다. 공통 도구는 core.ts 에서 바로 가져온다.
 //

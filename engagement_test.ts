@@ -1,3 +1,4 @@
+// 2026.10.31 Ver. 2.4.11
 import { assertEquals, assertNotEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
   addDrawEntry,
@@ -263,6 +264,10 @@ Deno.test("isNightbotUser: 대소문자, 골뱅이 유무, 한국어/영어 나�
   assertEquals(isNightbotUser("철수"), false);
   assertEquals(isNightbotUser("수혁"), false);
   assertEquals(isNightbotUser("nightbot_fan"), false);
+  assertEquals(isNightbotUser("Nightbot fan", "UC_viewerA"), false);
+  assertEquals(isNightbotUser("나이트봇 팬", "UC_viewerB"), false);
+  assertEquals(isNightbotUser(" nightbot "), true);
+  assertEquals(isNightbotUser("＠Nightbot"), true);
   assertEquals(isNightbotUser("나이트봇팬"), false);
   assertEquals(isNightbotUser(""), false);
   assertEquals(isNightbotUser(undefined, undefined), false);
@@ -333,6 +338,50 @@ Deno.test("!수맘: 나이트봇 제외 시 점유율(%) 및 TOP 5 정상 산정
   const text = `🏆 수맘 TOP 5: ${lines.join(" ")}`;
   assertEquals(text.includes("Nightbot"), false);
   assertEquals(text.includes("50.0%"), true); // 나이트봇 제외로 점유율 50.0% 정확히 산출
+});
+
+
+Deno.test("수맘: 나이트봇 이름으로 시작하는 일반 시청자도 집계한다", () => {
+  const state = { authors: {} };
+  tallyChatActivity(state, [
+    { author: "Nightbot fan", authorId: "UC_viewerA" },
+    { author: "나이트봇 팬", authorId: "UC_viewerB" },
+    { author: "Nightbot fan", authorId: "UC_viewerA" },
+    { author: " Nightbot ", authorId: "UC_bot" },
+    { author: "@나이트봇", authorId: "UC_botKR" },
+  ]);
+  assertEquals(state, { authors: {
+    UC_viewerA: { author: "Nightbot fan", count: 2 },
+    UC_viewerB: { author: "나이트봇 팬", count: 1 },
+  } });
+  assertEquals(getTopChatters(state, 10), [
+    { author: "Nightbot fan", count: 2 },
+    { author: "나이트봇 팬", count: 1 },
+  ]);
+});
+
+Deno.test("수맘: 레거시 이름 접두어 시청자의 총합과 점유율을 보존한다", async () => {
+  const state = { authors: {
+    UC_bot: { author: "Nightbot", count: 100 },
+    UC_viewerA: { author: "Nightbot fan", count: 3 },
+    UC_viewerB: { author: "나이트봇 팬", count: 1 },
+  } };
+  const comment = formatSumamComment(state, 10);
+  const telegram = formatSumamTelegram(state, 10).join("\n");
+  for (const text of [comment, telegram]) {
+    assertEquals(text.includes("Nightbot fan"), true);
+    assertEquals(text.includes("나이트봇 팬"), true);
+    assertEquals(text.includes("75.0%"), true);
+    assertEquals(text.includes("25.0%"), true);
+    assertEquals(text.includes("총 참여 시청자: 2명"), true);
+    assertEquals(text.includes("총 채팅: 4개"), true);
+    assertEquals(text.includes("100회"), false);
+  }
+  const hook = telegramCommands(memoryBlob({ [CHAT_ACTIVITY_KEY]: state }),
+    new URL("https://example.val.run"));
+  const reply = await hook("수맘", "", "steven");
+  assertEquals(reply?.suffix, "총 2명 (4채팅)");
+  assertEquals((reply?.body as { lines: string[] }).lines.join("\n"), telegram);
 });
 
 Deno.test("오늘의 수맘 TOP 10: 텔레그램 /chatters 및 /수맘 명령어 응답 검증", async () => {

@@ -1,3 +1,4 @@
+// 2026.10.31 Ver. 2.4.11
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -7,7 +8,6 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// 2026.10.23 Ver. 2.1.0
 // engagement.ts — 시청자 참여 및 호응 유도 모듈 (스피드 퀴즈, 출석체크 & 채팅 활력왕, OBS 즉석 룰렛 추첨)
 //
 // 1. 스피드 퀴즈:
@@ -406,9 +406,7 @@ export function isNightbotUser(author?: string | null, authorId?: string | null)
     normName === "nightbot" ||
     normName === "나이트봇" ||
     normId === "nightbot" ||
-    normId === "나이트봇" ||
-    normName.startsWith("nightbot ") ||
-    normName.startsWith("나이트봇 ")
+    normId === "나이트봇"
   );
 }
 
