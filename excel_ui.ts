@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.12
+// 2026.10.31 Ver. 2.4.13
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *

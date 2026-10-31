@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.12
+// 2026.10.31 Ver. 2.4.13
 import { assertEquals, assertNotEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
   addDrawEntry,

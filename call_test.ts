@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.12
+// 2026.10.31 Ver. 2.4.13
 // call_test.ts — "!호출" 동시 요청 시 알림이 한 번만 가는지 회귀 테스트.
 import { handleCall } from "./call.ts";
 import type { BlobStore } from "./core.ts";

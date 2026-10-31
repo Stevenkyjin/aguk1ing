@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.12
+// 2026.10.31 Ver. 2.4.13
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -57,6 +57,7 @@ import { type DonationToday, readDonationToday } from "./donation.ts";
 import { countYouTube } from "./usage.ts";
 import { banUser, listSavedBans, pollLiveChat, postVodComment } from "./youtube_mod.ts";
 import {
+  type ChatActivityState,
   formatMention,
   formatSumamComment,
   getTopChatters,
@@ -68,6 +69,7 @@ import {
   formatHighlightComment,
   formatModHits,
   formatReportAlert,
+  type Highlight,
   ingestChatConsumers,
   moderationEnabled,
   readChatState,
@@ -1340,7 +1342,22 @@ async function notifyStreamSettlement(
   }
 }
 
-// 방송이 끝난 뒤(종료 알림까지 나간 방송) 하이라이트 타임라인을 VOD 댓글로 1회 작성한다.
+/**
+ * 방송 종료 후 VOD에 등록할 하이라이트 타임라인 댓글과 수맘 TOP 10 댓글을 개별 분리하여 생성한다.
+ */
+export function prepareVodComments(
+  highlights: Highlight[] | undefined | null,
+  chatAct: ChatActivityState | undefined | null,
+): { highlightComment: string | null; sumamComment: string | null } {
+  const hl = (highlights && highlights.length) ? formatHighlightComment(highlights).trim() : null;
+  const sm = chatAct ? formatSumamComment(chatAct, 10).trim() : null;
+  return {
+    highlightComment: hl || null,
+    sumamComment: sm || null,
+  };
+}
+
+// 방송이 끝난 뒤(종료 알림까지 나간 방송) 하이라이트 타임라인과 수맘 TOP 10을 각각 독립된 VOD 댓글로 1회 작성한다.
 // 스패너(모더레이터) 계정으로 commentThreads.insert — 영상 주인이 아니어도 된다. YT_VOD_COMMENT=1 전용.
 async function maybePostVodHighlightComment(blob: BlobStore, url: URL): Promise<void> {
   const state = await getJSONOr<StreamReminderState | null>(
@@ -1358,35 +1375,58 @@ async function maybePostVodHighlightComment(blob: BlobStore, url: URL): Promise<
   if (chat.commentedVideoId === videoId) return; // 이미 처리함
   const highlights = chat.highlights ?? [];
 
-  // 채팅 활력 집계 (수맘 TOP 10) — 하이라이트와 함께 VOD 댓글에 붙인다
+  // 채팅 활력 집계 (수맘 TOP 10) 및 하이라이트 분리 댓글 생성
   const chatAct = await readChatActivityState(blob).catch(() => ({ authors: {} }));
-  const sumamSection = formatSumamComment(chatAct, 10);
+  const { highlightComment, sumamComment } = prepareVodComments(highlights, chatAct);
 
   // 먼저 "처리함" 으로 표시해 매분 재시도·중복 댓글을 막는다. (실패 시 수동으로 다시 올리면 됨)
   chat.commentedVideoId = videoId;
   await blob.setJSON(YT_CHAT_STATE_KEY, chat);
-  if (!highlights.length && !sumamSection) return; // 하이라이트도 수맘도 없으면 조용히 넘긴다
+  if (!highlightComment && !sumamComment) return; // 하이라이트도 수맘도 없으면 조용히 넘긴다
 
-  const parts: string[] = [];
-  if (highlights.length) parts.push(formatHighlightComment(highlights));
-  if (sumamSection) parts.push(sumamSection);
-  const text = parts.join("\n");
-  try {
-    const r = await postVodComment(blob, url, videoId, text);
-    await notifyAlert(blob, "info", "📺 VOD 하이라이트·수맘 댓글 작성", {
+  const posted: string[] = [];
+  const errors: string[] = [];
+
+  // 1. 하이라이트 타임라인 독립 댓글 등록
+  if (highlightComment) {
+    try {
+      await postVodComment(blob, url, videoId, highlightComment);
+      posted.push(`방송 하이라이트 ${highlights.length}개`);
+    } catch (err) {
+      console.error("VOD 하이라이트 댓글 실패:", String(err));
+      errors.push(`하이라이트 댓글: ${String(err).slice(0, 150)}`);
+    }
+  }
+
+  // 2. 수맘 TOP 10 개별 분리 댓글 등록 (유튜브 API 연속 요청 완충을 위해 1초 대기)
+  if (sumamComment) {
+    if (highlightComment) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+    try {
+      await postVodComment(blob, url, videoId, sumamComment);
+      posted.push("수맘 TOP 10");
+    } catch (err) {
+      console.error("VOD 수맘 댓글 실패:", String(err));
+      errors.push(`수맘 TOP 10 댓글: ${String(err).slice(0, 150)}`);
+    }
+  }
+
+  if (posted.length > 0) {
+    await notifyAlert(blob, "info", "📺 VOD 댓글 작성 완료 (개별 분리)", {
       lines: [
-        highlights.length
-          ? `방송 하이라이트 ${highlights.length}개를 다시보기 댓글로 올렸어요.`
-          : "하이라이트 없이 수맘 TOP 10만 다시보기 댓글로 올렸어요.",
+        `${posted.join(" 및 ")} 댓글을 각각 별도 댓글로 다시보기에 올렸어요.`,
         `https://youtu.be/${videoId}`,
-        r.commentId ? "댓글 속 시각을 누르면 그 장면으로 이동합니다." : "",
+        highlightComment ? "댓글 속 시각을 누르면 그 장면으로 이동합니다." : "",
       ].filter(Boolean),
     });
-  } catch (err) {
-    await notifyAlert(blob, "warning", "VOD 하이라이트 댓글 실패", {
+  }
+
+  if (errors.length > 0) {
+    await notifyAlert(blob, "warning", "VOD 댓글 작성 실패", {
       lines: [
         `방송: https://youtu.be/${videoId}`,
-        `사유: ${String(err).slice(0, 160)}`,
+        ...errors.map((e) => `사유: ${e}`),
         "영상에 댓글이 허용돼 있는지, 스패너 계정 토큰이 유효한지 확인해주세요.",
       ],
     });
