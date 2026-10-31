@@ -15913,7 +15913,7 @@ var CHAT_ACTIVITY_KEY = "engagement_chat_activity";
 function isNightbotUser(author, authorId) {
   const normName = String(author ?? "").trim().replace(/^[@＠]+/, "").toLowerCase();
   const normId = String(authorId ?? "").trim().replace(/^[@＠]+/, "").toLowerCase();
-  return normName === "nightbot" || normName === "\uB098\uC774\uD2B8\uBD07" || normId === "nightbot" || normId === "\uB098\uC774\uD2B8\uBD07" || normName.startsWith("nightbot ") || normName.startsWith("\uB098\uC774\uD2B8\uBD07 ");
+  return normName === "nightbot" || normName === "\uB098\uC774\uD2B8\uBD07" || normId === "nightbot" || normId === "\uB098\uC774\uD2B8\uBD07";
 }
 async function readChatActivityState(blob) {
   return await getJSONOr(blob, CHAT_ACTIVITY_KEY, null) ?? {
@@ -23756,7 +23756,7 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.10",
+        version: "2.4.11",
         latencyMs: Date.now() - start,
         timestamp: kstIso
       });
