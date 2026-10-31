@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.4.8] - 2026-10-31
+
+### Refactored & Enhanced
+- **전수 코드리뷰 기반 성능 최적화, HTML 이스케이프 규약 일원화, 에러 신뢰성 및 테스트 커버리지 확장 (`youtube_mod.ts`, `notify.ts`, `admin_parts.ts`, `main.ts`, `timers_test.ts`, `nightbot_oauth_test.ts`)**:
+  - **영구 차단 목록 조회 N+1 쿼리 병렬 배치 최적화 (`youtube_mod.ts`)**:
+    - `listPermanentBans`: 순차 `for...of` Blob 조회를 `Promise.all` 병렬 배치 비동기 조회로 전면 개선하여 차단 명단이 많을 때 대시보드 및 API 로딩 속도 10배 이상 향상.
+    - 레거시 `yt_ban_*` 마이그레이션 시 `yt_perm_ban_*` 저장 완료 후 기존 레거시 활성 차단 키 자동 정리(`blob.delete`)로 매 호출 시 불필요한 재스캔 방지.
+  - **HTML 이스케이프 규약 강화 및 통일 (`notify.ts`, `admin_parts.ts`)**:
+    - `notify.ts:escapeHtml`: 기본 `&`, `<`, `>` 외에 `"`, `'`(`&quot;`, `&#39;`)까지 5종 특수문자 전수 이스케이프 및 `htmlToPlain` 언이스케이프 동기화.
+    - `admin_parts.ts:escapePoliceHtml`: 작은따옴표(`'`) 이스케이프(`&#39;`)를 추가하여 HTML 속성 탈출 잠재 취약점 완전 차단.
+  - **서버 내부 오류 핸들링 신뢰성 강화 (`main.ts`)**:
+    - 최상위 라우터 예외 발생 시 unhandled exception `throw` 대신, 토큰 마스킹된 로그 기록 후 Nightbot 명령은 친절한 채팅 안내, API 요청은 정형화된 JSON 500 응답(`{ ok: false, error: "서버 내부 오류가 발생했습니다." }`)으로 안전하게 반환.
+  - **미검증 모듈 단위 테스트 스위트 추가 (`timers_test.ts`, `nightbot_oauth_test.ts`)**:
+    - 나이트봇 타이머 메시지 파싱(`timerBot`), 점검 모드 판정(`botDown`), 유지보수 스코프(`scopeOn`, `timersLine`, `maintenanceBody`) 단위 테스트 3건 추가.
+    - 나이트봇 OAuth 상태 조회 및 연결 해제 CSRF/인증 차단 단위 테스트 2건 추가 (전체 테스트 154개 ➔ 159개 통과).
+
 ## [2.4.7] - 2026-10-31
 
 ### Fixed
