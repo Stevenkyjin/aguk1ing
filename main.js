@@ -7142,11 +7142,11 @@ function buildChannelCommands() {
     { label: "!\uCC38\uC5EC \uBA85\uB839\uC5B4", kind: "command", name: "!\uCC38\uC5EC", needsKey: true, coolDown: 3,
       text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uCC38\uC5EC%20$(querystring)&key=" + key + ")" },
     // !\uC218\uB9D8 \u2192 \uC624\uB298\uC758 \uC218\uB9D8 TOP 10 \uC2E4\uC2DC\uAC04 \uCC44\uD305 \uC21C\uC704 (engagement.ts, 2.2.0)
-    { label: "!\uC218\uB9D8 \uBA85\uB839\uC5B4", kind: "command", name: "!\uC218\uB9D8", needsKey: true, coolDown: 5,
-      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uC218\uB9D8&key=" + key + ")" },
+    { label: "!\uC218\uB9D8 \uBA85\uB839\uC5B4", kind: "command", name: "!\uC218\uB9D8", needsKey: false, coolDown: 5,
+      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uC218\uB9D8" + (key ? "&key=" + key : "") + ")" },
     // !\uC694\uC57D \u2192 \uC2E4\uC2DC\uAC04 \uBC29\uC1A1 \uC0C1\uD669 AI/\uB370\uC774\uD130 \uC694\uC57D (summary.ts, 2.2.0)
-    { label: "!\uC694\uC57D \uBA85\uB839\uC5B4", kind: "command", name: "!\uC694\uC57D", needsKey: true, coolDown: 5,
-      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uC694\uC57D&key=" + key + ")" }
+    { label: "!\uC694\uC57D \uBA85\uB839\uC5B4", kind: "command", name: "!\uC694\uC57D", needsKey: false, coolDown: 5,
+      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uC694\uC57D" + (key ? "&key=" + key : "") + ")" }
   ];
 }
 function renderChannelCommands() {
@@ -22353,7 +22353,8 @@ async function handleNightbotRequest(req, url, blob) {
   const requestedQuery = toNfc((url.searchParams.get("q") || "").trim());
   const channel = getValidatedChannel(url.searchParams.get("ch"));
   if (!channel) return textResponse("\uCC44\uB110\uBA85\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694.", 200);
-  if (requestedQuery && !checkNightbotApiKey(req) && !await checkChannelKey(req, channel, blob)) return forbiddenResponse();
+  const isReadOnlyViewerQuery = /^(수맘|요약)(\s|$)/.test(requestedQuery);
+  if (requestedQuery && !isReadOnlyViewerQuery && !checkNightbotApiKey(req) && !await checkChannelKey(req, channel, blob)) return forbiddenResponse();
   if (/^호출(\s|$)/.test(requestedQuery)) {
     if (isNightbotTimer(req)) return textResponse("");
     if ((await getMaintenanceState(blob)).full) {
