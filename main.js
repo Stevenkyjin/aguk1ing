@@ -16626,7 +16626,7 @@ function checkSpamMessages(state, messages, now = Date.now()) {
   const ignore = reportIgnore();
   const windowMs = spamWindowMs();
   const threshold = spamThreshold();
-  const durSec = spamTimeoutSeconds();
+  const baseDurSec = spamTimeoutSeconds();
   for (const m of messages) {
     if (!m.text || !m.authorId) continue;
     if (isSpamExempt(m.text)) continue;
@@ -16638,11 +16638,18 @@ function checkSpamMessages(state, messages, now = Date.now()) {
     }
     const entry = state.authors[authorId] = state.authors[authorId] ?? {
       author: authorName,
-      messages: []
+      messages: [],
+      step: 0
     };
     if (authorName) entry.author = authorName;
+    if (entry.banApplied) {
+      continue;
+    }
     let at = m.publishedAt ? Date.parse(m.publishedAt) : now;
     if (!Number.isFinite(at)) at = now;
+    if (entry.timeoutUntil && at < entry.timeoutUntil) {
+      continue;
+    }
     if (entry.lastTimeoutAt && at - entry.lastTimeoutAt < windowMs) {
       continue;
     }
@@ -16653,25 +16660,64 @@ function checkSpamMessages(state, messages, now = Date.now()) {
     });
     const matching = entry.messages.filter((prev) => isDuplicateOrSimilar(prev.text, m.text));
     if (matching.length >= threshold) {
+      const nextStep = (entry.step ?? 0) + 1;
+      entry.step = nextStep;
       entry.lastTimeoutAt = at;
       entry.messages = entry.messages.filter((prev) => !matching.includes(prev));
-      const mins = Math.round(durSec / 60);
-      timeouts.push({
-        target: authorId,
-        author: authorName,
-        count: matching.length,
-        durationSeconds: durSec,
-        step: 1,
-        reason: `\uB2E8\uC2DC\uAC04 \uB3D9\uC77C/\uC720\uC0AC \uBB38\uC7A5 \uB3C4\uBC30 (${matching.length}\uD68C \uBC18\uBCF5): "${m.text.slice(0, 30)}"`,
-        alertTitle: "\u26D4 \uC790\uB3D9 \uCC44\uAE08 (\uB3C4\uBC30 \uAC10\uC9C0)",
-        alertDetail: `1\uBD84 \uB0B4 \uB3D9\uC77C/\uC720\uC0AC \uBB38\uC7A5 ${matching.length}\uD68C \uBC18\uBCF5 \uB3C4\uBC30 \u2192 **${mins}\uBD84 \uCC44\uD305 \uAE08\uC9C0** \uC801\uC6A9
+      if (nextStep >= 3) {
+        entry.banApplied = true;
+        delete entry.timeoutUntil;
+        timeouts.push({
+          target: authorId,
+          author: authorName,
+          count: matching.length,
+          durationSeconds: 0,
+          step: nextStep,
+          kind: "permanent",
+          reason: `\uB2E8\uC2DC\uAC04 \uB3D9\uC77C/\uC720\uC0AC \uBB38\uC7A5 \uB3C4\uBC30 3\uCC28 \uB204\uC801 (${matching.length}\uD68C \uBC18\uBCF5\uC73C\uB85C \uC601\uAD6C \uC228\uAE40): "${m.text.slice(0, 30)}"`,
+          alertTitle: "\u{1F6A8} \uC790\uB3D9 \uC601\uAD6C \uC228\uAE40 (\uB3C4\uBC30 3\uCC28 \uB204\uC801)",
+          alertDetail: `1\uBD84 \uB0B4 \uB3D9\uC77C/\uC720\uC0AC \uBB38\uC7A5 ${matching.length}\uD68C \uBC18\uBCF5 \uB3C4\uBC30 (3\uCC28) \u2192 **\uCC44\uB110\uC5D0\uC11C \uC0AC\uC6A9\uC790 \uC601\uAD6C \uC228\uAE40(/ban)** \uC801\uC6A9
 \u2022 \uB3C4\uBC30 \uB0B4\uC6A9: \`${m.text.slice(0, 60)}\``
-      });
+        });
+      } else if (nextStep === 2) {
+        const durSec = 10800;
+        entry.timeoutUntil = at + durSec * 1e3;
+        timeouts.push({
+          target: authorId,
+          author: authorName,
+          count: matching.length,
+          durationSeconds: durSec,
+          step: nextStep,
+          kind: "timeout",
+          reason: `\uB2E8\uC2DC\uAC04 \uB3D9\uC77C/\uC720\uC0AC \uBB38\uC7A5 \uB3C4\uBC30 2\uCC28 \uB204\uC801 (${matching.length}\uD68C \uBC18\uBCF5, 3\uC2DC\uAC04 \uCC44\uAE08): "${m.text.slice(0, 30)}"`,
+          alertTitle: "\u26D4 \uC790\uB3D9 \uCC44\uAE08 (\uB3C4\uBC30 \uAC10\uC9C0 2\uCC28)",
+          alertDetail: `1\uBD84 \uB0B4 \uB3D9\uC77C/\uC720\uC0AC \uBB38\uC7A5 ${matching.length}\uD68C \uBC18\uBCF5 \uB3C4\uBC30 (2\uCC28) \u2192 **3\uC2DC\uAC04(180\uBD84) \uCC44\uD305 \uAE08\uC9C0** \uC801\uC6A9
+\u2022 \uB3C4\uBC30 \uB0B4\uC6A9: \`${m.text.slice(0, 60)}\``
+        });
+      } else {
+        const durSec = baseDurSec;
+        const mins = Math.round(durSec / 60);
+        entry.timeoutUntil = at + durSec * 1e3;
+        timeouts.push({
+          target: authorId,
+          author: authorName,
+          count: matching.length,
+          durationSeconds: durSec,
+          step: nextStep,
+          kind: "timeout",
+          reason: `\uB2E8\uC2DC\uAC04 \uB3D9\uC77C/\uC720\uC0AC \uBB38\uC7A5 \uB3C4\uBC30 1\uCC28 (${matching.length}\uD68C \uBC18\uBCF5): "${m.text.slice(0, 30)}"`,
+          alertTitle: "\u26D4 \uC790\uB3D9 \uCC44\uAE08 (\uB3C4\uBC30 \uAC10\uC9C0 1\uCC28)",
+          alertDetail: `1\uBD84 \uB0B4 \uB3D9\uC77C/\uC720\uC0AC \uBB38\uC7A5 ${matching.length}\uD68C \uBC18\uBCF5 \uB3C4\uBC30 (1\uCC28) \u2192 **${mins}\uBD84(1\uC2DC\uAC04) \uCC44\uD305 \uAE08\uC9C0** \uC801\uC6A9
+\u2022 \uB3C4\uBC30 \uB0B4\uC6A9: \`${m.text.slice(0, 60)}\``
+        });
+      }
     }
   }
   for (const [k, v] of Object.entries(state.authors)) {
+    if (v.banApplied) continue;
+    if (v.timeoutUntil && now < v.timeoutUntil) continue;
     v.messages = v.messages.filter((m) => now - m.at <= windowMs);
-    if (v.messages.length === 0 && (!v.lastTimeoutAt || now - v.lastTimeoutAt > 6e5)) {
+    if (v.messages.length === 0 && (!v.lastTimeoutAt || now - v.lastTimeoutAt > 432e5)) {
       delete state.authors[k];
     }
   }
@@ -22964,7 +23010,7 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.3",
+        version: "2.4.4",
         latencyMs: Date.now() - start,
         timestamp: kstIso
       });
