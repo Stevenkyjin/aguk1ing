@@ -24,6 +24,7 @@ import {
   stopQuiz,
   tallyChatActivity,
 } from "./engagement.ts";
+import { broadcastDay } from "./core.ts";
 import { telegramCommands } from "./tg_commands.ts";
 
 function memoryBlob(seed: Record<string, unknown> = {}) {
@@ -163,7 +164,7 @@ Deno.test("출석체크: 나이트봇과 유튜브 실시간 채팅 크론 간 �
 Deno.test("출석체크: 기존 중복 출석 데이터(14건->7건) 자동 정제 및 순번 연속 재부여", async () => {
   // 실제 라이브에서 발생했던 14건의 중복 데이터 시뮬레이션
   const dirtyState = {
-    dayKey: "2026-10-31",
+    dayKey: broadcastDay(),
     total: 14,
     entries: {
       "@jin_ky_00": { seq: 1, author: "@JiN_KY_00", authorId: "@jin_ky_00", at: "2026-10-31T03:52:16.262Z" },
