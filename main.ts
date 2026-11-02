@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.02 Ver. 2.4.14
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -208,7 +208,13 @@ import {
 import {
   addDrawEntry,
   checkAndClaimQuiz,
+  findChatterRecord,
+  formatDurationKst,
+  formatSumamWatchRanking,
+  formatUserWatchRecord,
+  getChatterDurationMs,
   getTopChatters,
+  getTopWatchers,
   isNightbotUser,
   readAttendanceState,
   readChatActivityState,
@@ -832,8 +838,8 @@ async function handleNightbotRequest(
   const channel = getValidatedChannel(url.searchParams.get("ch"));
 
   if (!channel) return textResponse("채널명을 입력해주세요.", 200);
-  // 시청자 조회용 읽기 전용 쿼리(!수맘, !요약, !출석명단)는 API Key 없이도 안전하게 허용
-  const isReadOnlyViewerQuery = /^(수맘|요약|출석명단|출석\s+명단)(\s|$)/.test(
+  // 시청자 조회용 읽기 전용 쿼리(!수맘, !수맘시청, !내시청, !요약, !출석명단)는 API Key 없이도 안전하게 허용
+  const isReadOnlyViewerQuery = /^(수맘|수맘시청|내시청|내기록|요약|출석명단|출석\s+명단)(\s|$)/.test(
     requestedQuery,
   );
   if (
@@ -961,6 +967,45 @@ async function handleNightbotRequest(
       return `${medal}${c.author}(${c.count}회,${pct}%)`;
     });
     return textResponse(`🏆 수맘 TOP 5: ${lines.join(" ")}`);
+  }
+
+  // !수맘시청 : 오늘의 수맘 체류 시간 TOP 5 또는 시청자별 시청기록 조회 (engagement.ts, 2.4.14)
+  if (/^수맘시청(\s|$)/.test(requestedQuery)) {
+    if (isNightbotTimer(req)) return textResponse("");
+    const chatAct = await readChatActivityState(blob).catch(() => ({
+      authors: {},
+    }));
+    const rawArg = requestedQuery.replace(/^수맘시청\s*/, "").trim();
+    const callerUser = (url.searchParams.get("user") ?? "").trim();
+
+    let target = "";
+    if (rawArg && rawArg !== "$(query)" && rawArg !== "$(querystring)" && rawArg !== "null") {
+      if (rawArg === "내기록" || rawArg === "내" || rawArg === "나") {
+        target = callerUser;
+      } else {
+        target = rawArg;
+      }
+    }
+
+    if (target) {
+      return textResponse(formatUserWatchRecord(chatAct, target));
+    }
+    return textResponse(formatSumamWatchRanking(chatAct, 5));
+  }
+
+  // !내시청 / !내기록 : 본인 시청 기록 직통 조회 (engagement.ts, 2.4.14)
+  if (/^(내시청|내기록)(\s|$)/.test(requestedQuery)) {
+    if (isNightbotTimer(req)) return textResponse("");
+    const chatAct = await readChatActivityState(blob).catch(() => ({
+      authors: {},
+    }));
+    const rawArg = requestedQuery.replace(/^(내시청|내기록)\s*/, "").trim();
+    const callerUser = (url.searchParams.get("user") ?? "").trim();
+    const target = (rawArg && rawArg !== "$(query)" && rawArg !== "$(querystring)") ? rawArg : callerUser;
+    if (!target || target === "$(user)") {
+      return textResponse("⏱️ 시청자 이름을 확인할 수 없어요. '!수맘시청 닉네임' 형태로 입력해보세요.");
+    }
+    return textResponse(formatUserWatchRecord(chatAct, target));
   }
 
   // !요약 : Gemini AI 방송 요약 — 방송시작~현재 요약본 (summary.ts, 쿨다운 10분)
@@ -1424,7 +1469,19 @@ async function route(
       videoId: undefined,
       authors: {},
     }));
-    const topChatters = getTopChatters(chatAct, 20);
+    const topChatters = getTopChatters(chatAct, 20).map((c) => ({
+      ...c,
+      durationMs: getChatterDurationMs(c),
+      durationText: formatDurationKst(getChatterDurationMs(c)),
+    }));
+    const topWatchers = getTopWatchers(chatAct, 20).map((w) => ({
+      author: w.author,
+      count: w.count,
+      durationMs: w.durationMs,
+      durationText: formatDurationKst(w.durationMs),
+      firstAt: w.firstAt,
+      lastAt: w.lastAt,
+    }));
     const validAuthors = Object.entries(chatAct.authors)
       .filter(([id, a]) => !isNightbotUser(a.author, id))
       .map(([_, a]) => a);
@@ -1435,6 +1492,7 @@ async function route(
       totalChatters: validAuthors.length,
       totalMessages: totalCount,
       topChatters,
+      topWatchers,
     });
   }
 
@@ -1606,7 +1664,7 @@ async function route(
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.13",
+        version: "2.4.14",
         latencyMs: Date.now() - start,
         timestamp: kstIso,
       });

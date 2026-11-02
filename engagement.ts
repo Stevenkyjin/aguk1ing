@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.02 Ver. 2.4.14
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -419,9 +419,16 @@ export async function recordAttendance(
 
 export const CHAT_ACTIVITY_KEY = "engagement_chat_activity";
 
+export type ChatterEntry = {
+  author: string;
+  count: number;
+  firstAt?: string;
+  lastAt?: string;
+};
+
 export type ChatActivityState = {
   videoId?: string;
-  authors: Record<string, { author: string; count: number }>;
+  authors: Record<string, ChatterEntry>;
 };
 
 /**
@@ -465,7 +472,8 @@ export async function readChatActivityState(
 
 export function tallyChatActivity(
   state: ChatActivityState,
-  messages: { author?: string; authorId: string }[],
+  messages: { author?: string; authorId: string; publishedAt?: string }[],
+  fallbackNow?: string,
 ): void {
   for (const m of messages) {
     if (isNightbotUser(m.author, m.authorId)) continue;
@@ -475,19 +483,204 @@ export function tallyChatActivity(
     const cur = state.authors[id] ?? { author: name, count: 0 };
     cur.count++;
     if (name) cur.author = name;
+
+    const at = m.publishedAt || fallbackNow;
+    if (at) {
+      const atMs = Date.parse(at);
+      if (!isNaN(atMs)) {
+        if (!cur.firstAt || atMs < Date.parse(cur.firstAt)) {
+          cur.firstAt = at;
+        }
+        if (!cur.lastAt || atMs > Date.parse(cur.lastAt)) {
+          cur.lastAt = at;
+        }
+      }
+    }
     state.authors[id] = cur;
   }
+}
+
+/**
+ * 시청자의 첫 활동~최근 활동 간 체류 시간(ms)을 계산한다.
+ */
+export function getChatterDurationMs(
+  entry?: { firstAt?: string; lastAt?: string } | null,
+): number {
+  if (!entry?.firstAt || !entry?.lastAt) return 0;
+  const start = Date.parse(entry.firstAt);
+  const end = Date.parse(entry.lastAt);
+  if (isNaN(start) || isNaN(end) || end < start) return 0;
+  return end - start;
+}
+
+/**
+ * 밀리초(ms) 단위 체류 시간을 사람이 읽기 쉬운 한국어("9시간 15분", "45분", "1분 미만")로 포맷한다.
+ */
+export function formatDurationKst(ms: number): string {
+  if (ms <= 0) return "1분 미만";
+  const totalMinutes = Math.floor(ms / 60000);
+  if (totalMinutes < 1) return "1분 미만";
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours === 0) return `${minutes}분`;
+  if (minutes === 0) return `${hours}시간`;
+  return `${hours}시간 ${minutes}분`;
+}
+
+/**
+ * ISO 시각 문자열을 KST 기준 HH:MM 으로 변환한다.
+ */
+export function formatTimeKst(iso?: string): string {
+  if (!iso) return "-";
+  const date = new Date(Date.parse(iso) + 9 * 3600000);
+  if (isNaN(date.getTime())) return "-";
+  const h = String(date.getUTCHours()).padStart(2, "0");
+  const m = String(date.getUTCMinutes()).padStart(2, "0");
+  return `${h}:${m}`;
 }
 
 export function getTopChatters(
   state: ChatActivityState,
   limit = 3,
-): { author: string; count: number }[] {
+): { author: string; count: number; firstAt?: string; lastAt?: string }[] {
   return Object.entries(state.authors)
     .filter(([id, a]) => a.count > 0 && !isNightbotUser(a.author, id))
-    .map(([_, a]) => a)
+    .map(([_, a]) => ({
+      author: a.author,
+      count: a.count,
+      ...(a.firstAt ? { firstAt: a.firstAt } : {}),
+      ...(a.lastAt ? { lastAt: a.lastAt } : {}),
+    }))
     .sort((a, b) => b.count - a.count)
     .slice(0, limit);
+}
+
+/**
+ * 체류(시청) 시간 기준 상위 시청자 목록을 추출한다.
+ * 동률 시 작성 채팅 수 기준 내림차순 정렬.
+ */
+export function getTopWatchers(
+  state: ChatActivityState,
+  limit = 5,
+): { author: string; authorId: string; count: number; durationMs: number; firstAt?: string; lastAt?: string }[] {
+  return Object.entries(state.authors)
+    .filter(([id, a]) => a.count > 0 && !isNightbotUser(a.author, id))
+    .map(([id, a]) => ({
+      author: a.author,
+      authorId: id,
+      count: a.count,
+      durationMs: getChatterDurationMs(a),
+      firstAt: a.firstAt,
+      lastAt: a.lastAt,
+    }))
+    .sort((a, b) => {
+      if (b.durationMs !== a.durationMs) {
+        return b.durationMs - a.durationMs;
+      }
+      return b.count - a.count;
+    })
+    .slice(0, limit);
+}
+
+/**
+ * !수맘시청 랭킹 응답 메시지 포맷 (시청 시간 TOP 5)
+ */
+export function formatSumamWatchRanking(
+  state: ChatActivityState,
+  limit = 5,
+): string {
+  const top = getTopWatchers(state, limit);
+  if (!top.length) return "⏱️ 아직 집계된 시청 기록이 없어요.";
+  const medals = ["🥇", "🥈", "🥉"];
+  const lines = top.map((w, i) => {
+    const medal = medals[i] ?? `${i + 1}위`;
+    const dur = formatDurationKst(w.durationMs);
+    const authorName = formatMention(w.author).replace(/^@/, "");
+    return `${medal}@${authorName}(${dur},${w.count}회)`;
+  });
+  return `⏱️ 수맘 시청 TOP ${top.length}: ${lines.join(" ")}`;
+}
+
+/**
+ * 닉네임 또는 채널 ID로 시청자의 기록을 조회한다.
+ */
+export function findChatterRecord(
+  state: ChatActivityState,
+  query: string,
+): { author: string; authorId: string; count: number; durationMs: number; firstAt?: string; lastAt?: string; rank: number; totalChatters: number; pct: string } | null {
+  const qClean = query.trim().replace(/^[!@＠]+/, "").toLowerCase();
+  if (!qClean) return null;
+
+  const validEntries = Object.entries(state.authors)
+    .filter(([id, a]) => a.count > 0 && !isNightbotUser(a.author, id))
+    .map(([id, a]) => ({ id, ...a }));
+
+  if (!validEntries.length) return null;
+
+  const totalMessages = validEntries.reduce((s, a) => s + a.count, 0);
+
+  // 1. 정확한 일치
+  let found = validEntries.find((e) => {
+    const normAuthor = e.author.trim().replace(/^[!@＠]+/, "").toLowerCase();
+    const normId = e.id.trim().replace(/^[!@＠]+/, "").toLowerCase();
+    return normAuthor === qClean || normId === qClean;
+  });
+
+  // 2. 부분 일치
+  if (!found) {
+    found = validEntries.find((e) => {
+      const normAuthor = e.author.trim().replace(/^[!@＠]+/, "").toLowerCase();
+      return normAuthor.includes(qClean);
+    });
+  }
+
+  if (!found) return null;
+
+  const sortedByCount = [...validEntries].sort((a, b) => b.count - a.count);
+  const rank = sortedByCount.findIndex((e) => e.id === found!.id) + 1;
+  const pct = totalMessages > 0 ? ((found.count / totalMessages) * 100).toFixed(1) : "0.0";
+  const durationMs = getChatterDurationMs(found);
+
+  return {
+    author: found.author,
+    authorId: found.id,
+    count: found.count,
+    durationMs,
+    firstAt: found.firstAt,
+    lastAt: found.lastAt,
+    rank,
+    totalChatters: validEntries.length,
+    pct,
+  };
+}
+
+/**
+ * 특정 시청자의 개인 시청 기록 메시지 포맷
+ */
+export function formatUserWatchRecord(
+  state: ChatActivityState,
+  query: string,
+): string {
+  const record = findChatterRecord(state, query);
+  if (!record) {
+    const cleanQ = query.trim().replace(/^[!@＠]+/, "");
+    return `⏱️ '${cleanQ}'님의 시청/채팅 기록을 찾을 수 없어요.`;
+  }
+
+  const name = formatMention(record.author);
+  const dur = formatDurationKst(record.durationMs);
+  const first = formatTimeKst(record.firstAt);
+  const last = formatTimeKst(record.lastAt);
+
+  if (!record.firstAt) {
+    return `⏱️ ${name}님의 기록: 총 ${record.count}회 (채팅 ${record.rank}위, ${record.pct}%) | 💡 다음 채팅 시 체류시간이 자동 누적됩니다.`;
+  }
+
+  if (record.durationMs < 60000) {
+    return `⏱️ ${name}님의 시청기록: 최근 ${last} (체류 1분 미만) | 총 ${record.count}회 (채팅 ${record.rank}위, ${record.pct}%)`;
+  }
+
+  return `⏱️ ${name}님의 시청기록: 첫 활동 ${first} ~ 최근 ${last} (체류 ${dur}) | 총 ${record.count}회 (채팅 ${record.rank}위, ${record.pct}%)`;
 }
 
 // 오늘의 수맘 TOP 10 포맷 (VOD 댓글용 — 일반 텍스트, 마크다운 없음)
@@ -506,9 +699,11 @@ export function formatSumamComment(
   const lines = top.map((c, i) => {
     const pct = total > 0 ? ((c.count / total) * 100).toFixed(1) : "0.0";
     const medal = medals[i] ?? `${i + 1}위`;
+    const durMs = getChatterDurationMs(c);
+    const durStr = durMs >= 60000 ? ` (체류 ${formatDurationKst(durMs)})` : "";
     return `${medal} ${
       formatMention(c.author).replace(/^@/, "")
-    }: ${c.count}회 (${pct}%)`;
+    }: ${c.count}회 (${pct}%)${durStr}`;
   });
   return [
     "🏆 오늘의 수맘 TOP 10",
@@ -538,7 +733,9 @@ export function formatSumamTelegram(
     ...top.map((c, i) => {
       const pct = total > 0 ? ((c.count / total) * 100).toFixed(1) : "0.0";
       const medal = medals[i] ?? `${i + 1}위.`;
-      return `${medal} ${formatMention(c.author)}: **${c.count}회** (${pct}%)`;
+      const durMs = getChatterDurationMs(c);
+      const durStr = durMs >= 60000 ? ` · ⏱️ 체류 ${formatDurationKst(durMs)}` : "";
+      return `${medal} ${formatMention(c.author)}: **${c.count}회** (${pct}%)${durStr}`;
     }),
     "",
     `총 참여 시청자: ${totalChatters}명 · 총 채팅: ${total}개`,

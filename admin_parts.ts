@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.02 Ver. 2.4.14
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -198,6 +198,9 @@ function buildChannelCommands() {
     // !수맘 → 오늘의 수맘 TOP 10 실시간 채팅 순위 (engagement.ts, 2.2.0)
     { label: "!수맘 명령어", kind: "command", name: "!수맘", needsKey: false, coolDown: 5,
       text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=수맘" + (key ? "&key=" + key : "") + ")" },
+    // !수맘시청 → 오늘의 수맘 체류시간 순위 및 개인 시청기록 조회 (engagement.ts, 2.4.14)
+    { label: "!수맘시청 명령어", kind: "command", name: "!수맘시청", needsKey: false, coolDown: 5,
+      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=수맘시청%20$(querystring)&user=$(user)" + (key ? "&key=" + key : "") + ")" },
     // !요약 → 실시간 방송 상황 AI/데이터 요약 (summary.ts, 2.2.0)
     { label: "!요약 명령어", kind: "command", name: "!요약", needsKey: false, coolDown: 5,
       text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=요약" + (key ? "&key=" + key : "") + ")" }
