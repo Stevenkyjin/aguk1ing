@@ -1,13 +1,20 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.02 Ver. 2.4.14
 import { assertEquals, assertNotEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
   addDrawEntry,
   CHAT_ACTIVITY_KEY,
   checkAndClaimQuiz,
+  findChatterRecord,
+  formatDurationKst,
   formatMention,
   formatSumamComment,
   formatSumamTelegram,
+  formatSumamWatchRanking,
+  formatTimeKst,
+  formatUserWatchRecord,
+  getChatterDurationMs,
   getTopChatters,
+  getTopWatchers,
   isNightbotUser,
   matchUserIdentity,
   normalizeQuizAnswer,
@@ -449,4 +456,114 @@ Deno.test("renderDrawOverlay: OBS 브라우저 소스 오버레이 HTML 생성",
   assertEquals(html.includes("<!doctype html>"), true);
   assertEquals(html.includes("confetti"), true);
   assertEquals(html.includes("/api/draw"), true);
+});
+
+Deno.test("tallyChatActivity: 첫 활동 시각(firstAt)과 최근 활동 시각(lastAt) 누적 및 체류 시간 계산", () => {
+  const state = { authors: {} };
+  const msgs = [
+    { author: "유저A", authorId: "u1", publishedAt: "2026-11-02T01:00:00.000Z" }, // 10:00 KST
+    { author: "유저B", authorId: "u2", publishedAt: "2026-11-02T02:00:00.000Z" }, // 11:00 KST
+    { author: "유저A", authorId: "u1", publishedAt: "2026-11-02T03:30:00.000Z" }, // 12:30 KST
+    { author: "Nightbot", authorId: "nb", publishedAt: "2026-11-02T03:31:00.000Z" },
+  ];
+
+  tallyChatActivity(state, msgs);
+
+  // Nightbot 제외 확인
+  assertEquals(state.authors["nb"], undefined);
+
+  // 유저A: firstAt = 01:00, lastAt = 03:30 (2시간 30분 = 150분 = 9,000,000ms)
+  const userA = state.authors["u1"];
+  assertEquals(userA.count, 2);
+  assertEquals(userA.firstAt, "2026-11-02T01:00:00.000Z");
+  assertEquals(userA.lastAt, "2026-11-02T03:30:00.000Z");
+
+  const durA = getChatterDurationMs(userA);
+  assertEquals(durA, 2.5 * 3600 * 1000);
+  assertEquals(formatDurationKst(durA), "2시간 30분");
+
+  // 유저B: firstAt === lastAt (체류 1분 미만)
+  const userB = state.authors["u2"];
+  assertEquals(userB.count, 1);
+  assertEquals(getChatterDurationMs(userB), 0);
+  assertEquals(formatDurationKst(0), "1분 미만");
+});
+
+Deno.test("getTopWatchers: 체류 시간 내림차순 및 채팅 수 동률 처리 정렬", () => {
+  const state = {
+    authors: {
+      u1: { author: "짧게침", count: 100, firstAt: "2026-11-02T01:00:00Z", lastAt: "2026-11-02T01:30:00Z" }, // 30분 체류
+      u2: { author: "오래봄", count: 10, firstAt: "2026-11-02T01:00:00Z", lastAt: "2026-11-02T06:00:00Z" },  // 5시간 체류
+      u3: { author: "중간봄A", count: 50, firstAt: "2026-11-02T01:00:00Z", lastAt: "2026-11-02T03:00:00Z" }, // 2시간 체류
+      u4: { author: "중간봄B", count: 20, firstAt: "2026-11-02T01:00:00Z", lastAt: "2026-11-02T03:00:00Z" }, // 2시간 체류 (채팅 적음)
+      nb: { author: "나이트봇", count: 500, firstAt: "2026-11-02T00:00:00Z", lastAt: "2026-11-02T10:00:00Z" },
+    },
+  };
+
+  const watchers = getTopWatchers(state, 5);
+  assertEquals(watchers.length, 4); // 나이트봇 제외
+  assertEquals(watchers[0].author, "오래봄");   // 5시간 체류로 1위
+  assertEquals(watchers[1].author, "중간봄A"); // 2시간 체류 중 채팅 50회로 2위
+  assertEquals(watchers[2].author, "중간봄B"); // 2시간 체류 중 채팅 20회로 3위
+  assertEquals(watchers[3].author, "짧게침");  // 30분 체류로 4위
+});
+
+Deno.test("formatSumamWatchRanking: !수맘시청 TOP 5 포맷 검증", () => {
+  const state = {
+    authors: {
+      u1: { author: "시청자1", count: 50, firstAt: "2026-11-02T01:00:00Z", lastAt: "2026-11-02T05:00:00Z" },
+      u2: { author: "@시청자2", count: 30, firstAt: "2026-11-02T01:00:00Z", lastAt: "2026-11-02T03:30:00Z" },
+    },
+  };
+
+  const text = formatSumamWatchRanking(state, 5);
+  assertEquals(text.startsWith("⏱️ 수맘 시청 TOP 2:"), true);
+  assertEquals(text.includes("🥇@시청자1(4시간,50회)"), true);
+  assertEquals(text.includes("🥈@시청자2(2시간 30분,30회)"), true);
+});
+
+Deno.test("findChatterRecord & formatUserWatchRecord: 개인 시청 기록 상세 조회", () => {
+  const state = {
+    authors: {
+      u1: { author: "@석이-s1n", count: 261, firstAt: "2026-11-02T00:00:00.000Z", lastAt: "2026-11-02T09:34:00.000Z" }, // 09:00 ~ 18:34 KST (9시간 34분)
+      u2: { author: "@신규유저", count: 1, firstAt: "2026-11-02T09:30:00.000Z", lastAt: "2026-11-02T09:30:00.000Z" },   // 18:30 KST (1분 미만)
+    },
+  };
+
+  // 1. @ 유무 무관 정확 매칭
+  const rec1 = findChatterRecord(state, "석이-s1n");
+  assertNotEquals(rec1, null);
+  assertEquals(rec1!.count, 261);
+  assertEquals(rec1!.rank, 1);
+  assertEquals(formatDurationKst(rec1!.durationMs), "9시간 34분");
+
+  // 포맷 확인
+  const msg1 = formatUserWatchRecord(state, "@석이-s1n");
+  assertEquals(msg1.includes("첫 활동 09:00 ~ 최근 18:34 (체류 9시간 34분)"), true);
+  assertEquals(msg1.includes("총 261회 (채팅 1위"), true);
+
+  // 2. 1분 미만 체류자 포맷
+  const msg2 = formatUserWatchRecord(state, "신규유저");
+  assertEquals(msg2.includes("최근 18:30 (체류 1분 미만)"), true);
+  assertEquals(msg2.includes("총 1회 (채팅 2위"), true);
+
+  // 3. 존재하지 않는 시청자
+  const msg3 = formatUserWatchRecord(state, "없는사람");
+  assertEquals(msg3, "⏱️ '없는사람'님의 시청/채팅 기록을 찾을 수 없어요.");
+});
+
+Deno.test("formatSumamComment & formatSumamTelegram: 체류 시간(duration) 병기 검증", () => {
+  const state = {
+    authors: {
+      u1: { author: "유저A", count: 10, firstAt: "2026-11-02T01:00:00Z", lastAt: "2026-11-02T03:00:00Z" }, // 2시간
+      u2: { author: "유저B", count: 5, firstAt: "2026-11-02T01:00:00Z", lastAt: "2026-11-02T01:00:30Z" },  // 30초
+    },
+  };
+
+  const comment = formatSumamComment(state, 10);
+  assertEquals(comment.includes("유저A: 10회 (66.7%) (체류 2시간)"), true);
+  assertEquals(comment.includes("유저B: 5회 (33.3%)"), true); // 1분 미만은 깔끔하게 미표기
+
+  const tgLines = formatSumamTelegram(state, 10).join("\n");
+  assertEquals(tgLines.includes("유저A: **10회** (66.7%) · ⏱️ 체류 2시간"), true);
 });

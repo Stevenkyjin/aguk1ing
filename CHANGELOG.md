@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.4.14] - 2026-11-02
+
+### Added
+- **수맘 시청기록 및 체류 시간 집계 기능 (`!수맘시청`, `!내시청`) (`engagement.ts`, `main.ts`, `tg_commands.ts`, `admin_parts.ts`, `engagement_test.ts`)**:
+  - `tallyChatActivity`: 채팅 수집 시 메시지 타임스탬프(`publishedAt`)를 기반으로 각 시청자의 첫 활동 시각(`firstAt`) 및 최근 활동 시각(`lastAt`)을 자동 누적.
+  - 체류 시간 산출(`getChatterDurationMs` / `formatDurationKst` / `formatTimeKst`): 첫 활동 시각부터 최근 활동 시각까지의 경과 시간을 "X시간 Y분" 형태로 자동 환산.
+  - `!수맘시청` 명령어:
+    - 인자 없이 호출 시: 시청 체류시간 기준 `TOP 5 랭킹` 출력 (`⏱️ 수맘 시청 TOP 5: 🥇@유저(9시간 19분,489회) ...`).
+    - 닉네임 입력 시(`!수맘시청 @닉네임` 또는 `!수맘시청 닉네임`): 해당 시청자의 첫 활동 시각, 최근 활동 시각, 총 체류 시간, 작성 채팅 수, 채팅 순위 출력.
+    - `!내시청` / `!내기록` 직통 별칭 지원.
+  - VOD 댓글 및 텔레그램 카드 연동: `formatSumamComment` 및 `formatSumamTelegram`에 1분 이상 체류한 시청자의 체류 시간 정보 자동 병기.
+  - 텔레그램 명령어 `/수맘시청`, `/시청순위`, `/시청시간` 지원.
+  - `GET /api/chat-activity` 엔드포인트에 `topWatchers` 및 각 시청자별 체류 시간(`durationMs`, `durationText`) 필드 추가.
+  - 관리자 화면(`/admin` 채널 설정)에 `!수맘시청` Nightbot 등록 UI 추가.
+  - 단위 테스트 스위트 5건 추가 (총 185개 전원 통과).
+
 ## [2.4.13] - 2026-10-31
 
 ### Fixed
