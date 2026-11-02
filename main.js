@@ -7200,6 +7200,9 @@ function buildChannelCommands() {
     // !\uC218\uB9D8 \u2192 \uC624\uB298\uC758 \uC218\uB9D8 TOP 10 \uC2E4\uC2DC\uAC04 \uCC44\uD305 \uC21C\uC704 (engagement.ts, 2.2.0)
     { label: "!\uC218\uB9D8 \uBA85\uB839\uC5B4", kind: "command", name: "!\uC218\uB9D8", needsKey: false, coolDown: 5,
       text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uC218\uB9D8" + (key ? "&key=" + key : "") + ")" },
+    // !\uC218\uB9D8\uC2DC\uCCAD \u2192 \uC624\uB298\uC758 \uC218\uB9D8 \uCCB4\uB958\uC2DC\uAC04 \uC21C\uC704 \uBC0F \uAC1C\uC778 \uC2DC\uCCAD\uAE30\uB85D \uC870\uD68C (engagement.ts, 2.4.14)
+    { label: "!\uC218\uB9D8\uC2DC\uCCAD \uBA85\uB839\uC5B4", kind: "command", name: "!\uC218\uB9D8\uC2DC\uCCAD", needsKey: false, coolDown: 5,
+      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uC218\uB9D8\uC2DC\uCCAD%20$(querystring)&user=$(user)" + (key ? "&key=" + key : "") + ")" },
     // !\uC694\uC57D \u2192 \uC2E4\uC2DC\uAC04 \uBC29\uC1A1 \uC0C1\uD669 AI/\uB370\uC774\uD130 \uC694\uC57D (summary.ts, 2.2.0)
     { label: "!\uC694\uC57D \uBA85\uB839\uC5B4", kind: "command", name: "!\uC694\uC57D", needsKey: false, coolDown: 5,
       text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uC694\uC57D" + (key ? "&key=" + key : "") + ")" }
@@ -15999,7 +16002,7 @@ async function readChatActivityState(blob) {
     authors: {}
   };
 }
-function tallyChatActivity(state, messages) {
+function tallyChatActivity(state, messages, fallbackNow) {
   for (const m of messages) {
     if (isNightbotUser(m.author, m.authorId)) continue;
     const id = (m.authorId || m.author || "").trim();
@@ -16011,11 +16014,145 @@ function tallyChatActivity(state, messages) {
     };
     cur.count++;
     if (name) cur.author = name;
+    const at = m.publishedAt || fallbackNow;
+    if (at) {
+      const atMs = Date.parse(at);
+      if (!isNaN(atMs)) {
+        if (!cur.firstAt || atMs < Date.parse(cur.firstAt)) {
+          cur.firstAt = at;
+        }
+        if (!cur.lastAt || atMs > Date.parse(cur.lastAt)) {
+          cur.lastAt = at;
+        }
+      }
+    }
     state.authors[id] = cur;
   }
 }
+function getChatterDurationMs(entry) {
+  if (!entry?.firstAt || !entry?.lastAt) return 0;
+  const start = Date.parse(entry.firstAt);
+  const end = Date.parse(entry.lastAt);
+  if (isNaN(start) || isNaN(end) || end < start) return 0;
+  return end - start;
+}
+function formatDurationKst(ms) {
+  if (ms <= 0) return "1\uBD84 \uBBF8\uB9CC";
+  const totalMinutes = Math.floor(ms / 6e4);
+  if (totalMinutes < 1) return "1\uBD84 \uBBF8\uB9CC";
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours === 0) return `${minutes}\uBD84`;
+  if (minutes === 0) return `${hours}\uC2DC\uAC04`;
+  return `${hours}\uC2DC\uAC04 ${minutes}\uBD84`;
+}
+function formatTimeKst(iso) {
+  if (!iso) return "-";
+  const date = new Date(Date.parse(iso) + 9 * 36e5);
+  if (isNaN(date.getTime())) return "-";
+  const h = String(date.getUTCHours()).padStart(2, "0");
+  const m = String(date.getUTCMinutes()).padStart(2, "0");
+  return `${h}:${m}`;
+}
 function getTopChatters(state, limit = 3) {
-  return Object.entries(state.authors).filter(([id, a]) => a.count > 0 && !isNightbotUser(a.author, id)).map(([_, a]) => a).sort((a, b) => b.count - a.count).slice(0, limit);
+  return Object.entries(state.authors).filter(([id, a]) => a.count > 0 && !isNightbotUser(a.author, id)).map(([_, a]) => ({
+    author: a.author,
+    count: a.count,
+    ...a.firstAt ? {
+      firstAt: a.firstAt
+    } : {},
+    ...a.lastAt ? {
+      lastAt: a.lastAt
+    } : {}
+  })).sort((a, b) => b.count - a.count).slice(0, limit);
+}
+function getTopWatchers(state, limit = 5) {
+  return Object.entries(state.authors).filter(([id, a]) => a.count > 0 && !isNightbotUser(a.author, id)).map(([id, a]) => ({
+    author: a.author,
+    authorId: id,
+    count: a.count,
+    durationMs: getChatterDurationMs(a),
+    firstAt: a.firstAt,
+    lastAt: a.lastAt
+  })).sort((a, b) => {
+    if (b.durationMs !== a.durationMs) {
+      return b.durationMs - a.durationMs;
+    }
+    return b.count - a.count;
+  }).slice(0, limit);
+}
+function formatSumamWatchRanking(state, limit = 5) {
+  const top = getTopWatchers(state, limit);
+  if (!top.length) return "\u23F1\uFE0F \uC544\uC9C1 \uC9D1\uACC4\uB41C \uC2DC\uCCAD \uAE30\uB85D\uC774 \uC5C6\uC5B4\uC694.";
+  const medals = [
+    "\u{1F947}",
+    "\u{1F948}",
+    "\u{1F949}"
+  ];
+  const lines = top.map((w, i) => {
+    const medal = medals[i] ?? `${i + 1}\uC704`;
+    const dur = formatDurationKst(w.durationMs);
+    const authorName = formatMention(w.author).replace(/^@/, "");
+    return `${medal}@${authorName}(${dur},${w.count}\uD68C)`;
+  });
+  return `\u23F1\uFE0F \uC218\uB9D8 \uC2DC\uCCAD TOP ${top.length}: ${lines.join(" ")}`;
+}
+function findChatterRecord(state, query) {
+  const qClean = query.trim().replace(/^[!@＠]+/, "").toLowerCase();
+  if (!qClean) return null;
+  const validEntries = Object.entries(state.authors).filter(([id, a]) => a.count > 0 && !isNightbotUser(a.author, id)).map(([id, a]) => ({
+    id,
+    ...a
+  }));
+  if (!validEntries.length) return null;
+  const totalMessages = validEntries.reduce((s, a) => s + a.count, 0);
+  let found = validEntries.find((e) => {
+    const normAuthor = e.author.trim().replace(/^[!@＠]+/, "").toLowerCase();
+    const normId = e.id.trim().replace(/^[!@＠]+/, "").toLowerCase();
+    return normAuthor === qClean || normId === qClean;
+  });
+  if (!found) {
+    found = validEntries.find((e) => {
+      const normAuthor = e.author.trim().replace(/^[!@＠]+/, "").toLowerCase();
+      return normAuthor.includes(qClean);
+    });
+  }
+  if (!found) return null;
+  const sortedByCount = [
+    ...validEntries
+  ].sort((a, b) => b.count - a.count);
+  const rank = sortedByCount.findIndex((e) => e.id === found.id) + 1;
+  const pct = totalMessages > 0 ? (found.count / totalMessages * 100).toFixed(1) : "0.0";
+  const durationMs = getChatterDurationMs(found);
+  return {
+    author: found.author,
+    authorId: found.id,
+    count: found.count,
+    durationMs,
+    firstAt: found.firstAt,
+    lastAt: found.lastAt,
+    rank,
+    totalChatters: validEntries.length,
+    pct
+  };
+}
+function formatUserWatchRecord(state, query) {
+  const record = findChatterRecord(state, query);
+  if (!record) {
+    const cleanQ = query.trim().replace(/^[!@＠]+/, "");
+    return `\u23F1\uFE0F '${cleanQ}'\uB2D8\uC758 \uC2DC\uCCAD/\uCC44\uD305 \uAE30\uB85D\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC5B4\uC694.`;
+  }
+  const name = formatMention(record.author);
+  const dur = formatDurationKst(record.durationMs);
+  const first = formatTimeKst(record.firstAt);
+  const last = formatTimeKst(record.lastAt);
+  if (!record.firstAt) {
+    return `\u23F1\uFE0F ${name}\uB2D8\uC758 \uAE30\uB85D: \uCD1D ${record.count}\uD68C (\uCC44\uD305 ${record.rank}\uC704, ${record.pct}%) | \u{1F4A1} \uB2E4\uC74C \uCC44\uD305 \uC2DC \uCCB4\uB958\uC2DC\uAC04\uC774 \uC790\uB3D9 \uB204\uC801\uB429\uB2C8\uB2E4.`;
+  }
+  if (record.durationMs < 6e4) {
+    return `\u23F1\uFE0F ${name}\uB2D8\uC758 \uC2DC\uCCAD\uAE30\uB85D: \uCD5C\uADFC ${last} (\uCCB4\uB958 1\uBD84 \uBBF8\uB9CC) | \uCD1D ${record.count}\uD68C (\uCC44\uD305 ${record.rank}\uC704, ${record.pct}%)`;
+  }
+  return `\u23F1\uFE0F ${name}\uB2D8\uC758 \uC2DC\uCCAD\uAE30\uB85D: \uCCAB \uD65C\uB3D9 ${first} ~ \uCD5C\uADFC ${last} (\uCCB4\uB958 ${dur}) | \uCD1D ${record.count}\uD68C (\uCC44\uD305 ${record.rank}\uC704, ${record.pct}%)`;
 }
 function formatSumamComment(state, limit = 10) {
   const top = getTopChatters(state, limit);
@@ -16031,7 +16168,9 @@ function formatSumamComment(state, limit = 10) {
   const lines = top.map((c, i) => {
     const pct = total > 0 ? (c.count / total * 100).toFixed(1) : "0.0";
     const medal = medals[i] ?? `${i + 1}\uC704`;
-    return `${medal} ${formatMention(c.author).replace(/^@/, "")}: ${c.count}\uD68C (${pct}%)`;
+    const durMs = getChatterDurationMs(c);
+    const durStr = durMs >= 6e4 ? ` (\uCCB4\uB958 ${formatDurationKst(durMs)})` : "";
+    return `${medal} ${formatMention(c.author).replace(/^@/, "")}: ${c.count}\uD68C (${pct}%)${durStr}`;
   });
   return [
     "\u{1F3C6} \uC624\uB298\uC758 \uC218\uB9D8 TOP 10",
@@ -16060,7 +16199,9 @@ function formatSumamTelegram(state, limit = 10) {
     ...top.map((c, i) => {
       const pct = total > 0 ? (c.count / total * 100).toFixed(1) : "0.0";
       const medal = medals[i] ?? `${i + 1}\uC704.`;
-      return `${medal} ${formatMention(c.author)}: **${c.count}\uD68C** (${pct}%)`;
+      const durMs = getChatterDurationMs(c);
+      const durStr = durMs >= 6e4 ? ` \xB7 \u23F1\uFE0F \uCCB4\uB958 ${formatDurationKst(durMs)}` : "";
+      return `${medal} ${formatMention(c.author)}: **${c.count}\uD68C** (${pct}%)${durStr}`;
     }),
     "",
     `\uCD1D \uCC38\uC5EC \uC2DC\uCCAD\uC790: ${totalChatters}\uBA85 \xB7 \uCD1D \uCC44\uD305: ${total}\uAC1C`
@@ -22016,6 +22157,36 @@ function telegramCommands(blob, url) {
           }
         };
       }
+      case "\uC218\uB9D8\uC2DC\uCCAD":
+      case "\uC2DC\uCCAD\uC21C\uC704":
+      case "\uC2DC\uCCAD\uC2DC\uAC04": {
+        const chatAct = await readChatActivityState(blob).catch(() => ({
+          authors: {}
+        }));
+        const top = getTopWatchers(chatAct, 10);
+        const medals = [
+          "\u{1F947}",
+          "\u{1F948}",
+          "\u{1F949}"
+        ];
+        const lines = top.map((w, i) => {
+          const medal = medals[i] ?? `${i + 1}\uC704.`;
+          const dur = formatDurationKst(w.durationMs);
+          const first = formatTimeKst(w.firstAt);
+          const last = formatTimeKst(w.lastAt);
+          return `${medal} ${formatMention(w.author)}: **${dur} \uCCB4\uB958** (${w.count}\uD68C, ${first}~${last})`;
+        });
+        return {
+          level: "log",
+          title: "\u23F1\uFE0F \uC624\uB298\uC758 \uC218\uB9D8 \uC2DC\uCCAD\uC2DC\uAC04 TOP 10",
+          suffix: top.length ? `\uC0C1\uC704 ${top.length}\uBA85` : "\uC9D1\uACC4 \uC5C6\uC74C",
+          body: {
+            lines: lines.length ? lines : [
+              "\uC9D1\uACC4\uB41C \uC2DC\uCCAD \uAE30\uB85D\uC774 \uC5C6\uC2B5\uB2C8\uB2E4."
+            ]
+          }
+        };
+      }
       case "summary":
       case "\uC694\uC57D": {
         const text = await generateStreamSummary(blob);
@@ -23418,7 +23589,7 @@ async function handleNightbotRequest(req, url, blob) {
   const requestedQuery = toNfc((url.searchParams.get("q") || "").trim());
   const channel = getValidatedChannel(url.searchParams.get("ch"));
   if (!channel) return textResponse("\uCC44\uB110\uBA85\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694.", 200);
-  const isReadOnlyViewerQuery = /^(수맘|요약|출석명단|출석\s+명단)(\s|$)/.test(requestedQuery);
+  const isReadOnlyViewerQuery = /^(수맘|수맘시청|내시청|내기록|요약|출석명단|출석\s+명단)(\s|$)/.test(requestedQuery);
   if (requestedQuery && !isReadOnlyViewerQuery && !checkNightbotApiKey(req) && !await checkChannelKey(req, channel, blob)) return forbiddenResponse();
   if (/^호출(\s|$)/.test(requestedQuery)) {
     if (isNightbotTimer(req)) return textResponse("");
@@ -23493,6 +23664,39 @@ async function handleNightbotRequest(req, url, blob) {
       return `${medal}${c.author}(${c.count}\uD68C,${pct}%)`;
     });
     return textResponse(`\u{1F3C6} \uC218\uB9D8 TOP 5: ${lines.join(" ")}`);
+  }
+  if (/^수맘시청(\s|$)/.test(requestedQuery)) {
+    if (isNightbotTimer(req)) return textResponse("");
+    const chatAct = await readChatActivityState(blob).catch(() => ({
+      authors: {}
+    }));
+    const rawArg = requestedQuery.replace(/^수맘시청\s*/, "").trim();
+    const callerUser = (url.searchParams.get("user") ?? "").trim();
+    let target = "";
+    if (rawArg && rawArg !== "$(query)" && rawArg !== "$(querystring)" && rawArg !== "null") {
+      if (rawArg === "\uB0B4\uAE30\uB85D" || rawArg === "\uB0B4" || rawArg === "\uB098") {
+        target = callerUser;
+      } else {
+        target = rawArg;
+      }
+    }
+    if (target) {
+      return textResponse(formatUserWatchRecord(chatAct, target));
+    }
+    return textResponse(formatSumamWatchRanking(chatAct, 5));
+  }
+  if (/^(내시청|내기록)(\s|$)/.test(requestedQuery)) {
+    if (isNightbotTimer(req)) return textResponse("");
+    const chatAct = await readChatActivityState(blob).catch(() => ({
+      authors: {}
+    }));
+    const rawArg = requestedQuery.replace(/^(내시청|내기록)\s*/, "").trim();
+    const callerUser = (url.searchParams.get("user") ?? "").trim();
+    const target = rawArg && rawArg !== "$(query)" && rawArg !== "$(querystring)" ? rawArg : callerUser;
+    if (!target || target === "$(user)") {
+      return textResponse("\u23F1\uFE0F \uC2DC\uCCAD\uC790 \uC774\uB984\uC744 \uD655\uC778\uD560 \uC218 \uC5C6\uC5B4\uC694. '!\uC218\uB9D8\uC2DC\uCCAD \uB2C9\uB124\uC784' \uD615\uD0DC\uB85C \uC785\uB825\uD574\uBCF4\uC138\uC694.");
+    }
+    return textResponse(formatUserWatchRecord(chatAct, target));
   }
   if (/^요약(\s|$)/.test(requestedQuery)) {
     if (isNightbotTimer(req)) return textResponse("");
@@ -23755,7 +23959,19 @@ async function route(req, url, blob) {
       videoId: void 0,
       authors: {}
     }));
-    const topChatters = getTopChatters(chatAct, 20);
+    const topChatters = getTopChatters(chatAct, 20).map((c) => ({
+      ...c,
+      durationMs: getChatterDurationMs(c),
+      durationText: formatDurationKst(getChatterDurationMs(c))
+    }));
+    const topWatchers = getTopWatchers(chatAct, 20).map((w) => ({
+      author: w.author,
+      count: w.count,
+      durationMs: w.durationMs,
+      durationText: formatDurationKst(w.durationMs),
+      firstAt: w.firstAt,
+      lastAt: w.lastAt
+    }));
     const validAuthors = Object.entries(chatAct.authors).filter(([id, a]) => !isNightbotUser(a.author, id)).map(([_, a]) => a);
     const totalCount = validAuthors.reduce((sum, a) => sum + a.count, 0);
     return jsonResponse({
@@ -23763,7 +23979,8 @@ async function route(req, url, blob) {
       videoId: chatAct.videoId,
       totalChatters: validAuthors.length,
       totalMessages: totalCount,
-      topChatters
+      topChatters,
+      topWatchers
     });
   }
   if (url.pathname === "/api/summary") {
@@ -23882,7 +24099,7 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.13",
+        version: "2.4.14",
         latencyMs: Date.now() - start,
         timestamp: kstIso
       });
