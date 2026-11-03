@@ -16083,16 +16083,23 @@ function getTopWatchers(state, limit = 5) {
     return b.count - a.count;
   }).slice(0, limit);
 }
+var RANK_MEDALS = [
+  "\u{1F947}",
+  "\u{1F948}",
+  "\u{1F949}",
+  "\u{1F3C5}",
+  "\u{1F396}\uFE0F",
+  "\u{1F48E}",
+  "\u{1F52E}",
+  "\u{1F31F}",
+  "\u2B50",
+  "\u2728"
+];
 function formatSumamWatchRanking(state, limit = 5) {
   const top = getTopWatchers(state, limit);
   if (!top.length) return "\u23F1\uFE0F \uC544\uC9C1 \uC9D1\uACC4\uB41C \uC2DC\uCCAD \uAE30\uB85D\uC774 \uC5C6\uC5B4\uC694.";
-  const medals = [
-    "\u{1F947}",
-    "\u{1F948}",
-    "\u{1F949}"
-  ];
   const lines = top.map((w, i) => {
-    const medal = medals[i] ?? `${i + 1}\uC704`;
+    const medal = RANK_MEDALS[i] ?? `${i + 1}\uC704`;
     const dur = formatDurationKst(w.durationMs);
     const authorName = formatMention(w.author).replace(/^@/, "");
     return `${medal}@${authorName}(${dur},${w.count}\uD68C)`;
@@ -16162,14 +16169,9 @@ function formatSumamComment(state, limit = 10) {
   const validAuthors = Object.entries(state.authors).filter(([id, a]) => !isNightbotUser(a.author, id)).map(([_, a]) => a);
   const total = validAuthors.reduce((s, a) => s + a.count, 0);
   const totalChatters = validAuthors.length;
-  const medals = [
-    "\u{1F947}",
-    "\u{1F948}",
-    "\u{1F949}"
-  ];
   const lines = top.map((c, i) => {
     const pct = total > 0 ? (c.count / total * 100).toFixed(1) : "0.0";
-    const medal = medals[i] ?? `${i + 1}\uC704`;
+    const medal = RANK_MEDALS[i] ?? `${i + 1}\uC704`;
     const durMs = getChatterDurationMs(c);
     const durStr = durMs >= 6e4 ? ` (\uCCB4\uB958 ${formatDurationKst(durMs)})` : "";
     return `${medal} ${formatMention(c.author).replace(/^@/, "")}: ${c.count}\uD68C (${pct}%)${durStr}`;
@@ -16190,17 +16192,12 @@ function formatSumamTelegram(state, limit = 10) {
   const validAuthors = Object.entries(state.authors).filter(([id, a]) => !isNightbotUser(a.author, id)).map(([_, a]) => a);
   const total = validAuthors.reduce((s, a) => s + a.count, 0);
   const totalChatters = validAuthors.length;
-  const medals = [
-    "\u{1F947}",
-    "\u{1F948}",
-    "\u{1F949}"
-  ];
   return [
     `\uD604\uC7AC \uBC29\uC1A1 \uC2E4\uC2DC\uAC04 \uC218\uB9D8 \uC21C\uC704 (Top ${top.length})`,
     "",
     ...top.map((c, i) => {
       const pct = total > 0 ? (c.count / total * 100).toFixed(1) : "0.0";
-      const medal = medals[i] ?? `${i + 1}\uC704.`;
+      const medal = RANK_MEDALS[i] ?? `${i + 1}\uC704.`;
       const durMs = getChatterDurationMs(c);
       const durStr = durMs >= 6e4 ? ` \xB7 \u23F1\uFE0F \uCCB4\uB958 ${formatDurationKst(durMs)}` : "";
       return `${medal} ${formatMention(c.author)}: **${c.count}\uD68C** (${pct}%)${durStr}`;
@@ -21210,7 +21207,8 @@ function buildStreamSettlement(s, endIso, donation, stack, engagement) {
     const total = engagement.topChatters.reduce((s2, c) => s2 + c.count, 0) || 1;
     const chattersText = engagement.topChatters.map((c, i) => {
       const pct = (c.count / total * 100).toFixed(1);
-      return `${i + 1}\uC704 ${formatMention(c.author)}(${c.count}\uD68C, ${pct}%)`;
+      const medal = RANK_MEDALS[i] ?? `${i + 1}\uC704`;
+      return `${medal} ${formatMention(c.author)}(${c.count}\uD68C, ${pct}%)`;
     }).join(" \xB7 ");
     lines.push(`\u{1F3C6} \uC624\uB298\uC758 \uC218\uB9D8 TOP ${engagement.topChatters.length}: ${chattersText}`);
   }
@@ -22166,13 +22164,8 @@ function telegramCommands(blob, url) {
           authors: {}
         }));
         const top = getTopWatchers(chatAct, 10);
-        const medals = [
-          "\u{1F947}",
-          "\u{1F948}",
-          "\u{1F949}"
-        ];
         const lines = top.map((w, i) => {
-          const medal = medals[i] ?? `${i + 1}\uC704.`;
+          const medal = RANK_MEDALS[i] ?? `${i + 1}\uC704.`;
           const dur = formatDurationKst(w.durationMs);
           const first = formatTimeKst(w.firstAt);
           const last = formatTimeKst(w.lastAt);
@@ -23656,14 +23649,9 @@ async function handleNightbotRequest(req, url, blob) {
     if (!top.length) return textResponse("\u{1F3C6} \uC544\uC9C1 \uC9D1\uACC4\uB41C \uCC44\uD305 \uB0B4\uC5ED\uC774 \uC5C6\uC5B4\uC694.");
     const validAuthors = Object.entries(chatAct.authors).filter(([id, a]) => !isNightbotUser(a.author, id)).map(([_, a]) => a);
     const total = validAuthors.reduce((s, a) => s + a.count, 0);
-    const medals = [
-      "\u{1F947}",
-      "\u{1F948}",
-      "\u{1F949}"
-    ];
     const lines = top.slice(0, 5).map((c, i) => {
       const pct = total > 0 ? (c.count / total * 100).toFixed(1) : "0.0";
-      const medal = medals[i] ?? `${i + 1}\uC704`;
+      const medal = RANK_MEDALS[i] ?? `${i + 1}\uC704`;
       return `${medal}${c.author}(${c.count}\uD68C,${pct}%)`;
     });
     return textResponse(`\u{1F3C6} \uC218\uB9D8 TOP 5: ${lines.join(" ")}`);
@@ -24102,7 +24090,7 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.15",
+        version: "2.4.16",
         latencyMs: Date.now() - start,
         timestamp: kstIso
       });
