@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.4.15] - 2026-11-03
+
+### Fixed
+- **채널 잠금(Channel-Lock) '아구' 및 '아구이뽀' 채널 파라미터 허용 (`integrity.ts`, `integrity_test.ts`, `review_regression_test.ts`)**:
+  - 나이트봇 명령어 URL에서 `ch=아구` 또는 `ch=아구이뽀`를 사용하는 경우 타 채널 도용으로 오인되어 `채널 잠금(Channel-Lock)` 차단이 발생하던 문제 수정.
+  - 제어 흐름 평탄화 상태 머신(`verifyDeploymentAuthorization`)의 채널 화이트리스트에 `아구` 및 `아구이뽀` 추가.
+- **나이트봇 쿼리 선행 느낌표(`!`) 호환성 개선 (`main.ts`)**:
+  - `q=!수맘`, `q=!수맘시청`, `q=!내시청`, `q=!스택` 등 선행 느낌표(`!`)가 포함된 호출에서도 `isReadOnlyViewerQuery` 및 명령어 라우팅이 정상 매칭되도록 정규화.
+  - 회귀 테스트 2건 추가 (총 186개 전원 통과).
+
 ## [2.4.14] - 2026-11-02
 
 ### Added
