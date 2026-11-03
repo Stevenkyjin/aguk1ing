@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.03 Ver. 2.4.15
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -244,6 +244,8 @@ const _0xsec_data: readonly string[] = [
   "XVtJV1VSWw==",
   "0Kmo14+E0KGI0LSk0aS9XVtJV1VSWw==",
   "0I2417isHNCinNaEtBR/VF1SUllQEXBTX1cVBhzXj4Qc0Leg0LaY0bmg0KG8HG9IWUpZUldFVlVSHNCcuNCmlRzQurDRqLjRtoTQp5TQqojXnaAc0b+8HNCNuNe4rBzXkIjXt5Qc0L6Q0KaV0KGIHNaEtNCbvNespNCqiBzQorTQtonXt7TXt5gS",
+  "0Km41omQ",
+  "0Km41omQ0KGI14G8",
 ];
 
 function _0xsec(index: number): string {
@@ -346,7 +348,9 @@ export function verifyDeploymentAuthorization(
         const valid = ch === PRIMARY_CHANNEL ||
           ch === _0xsec(9) ||
           ch === _0xsec(10) ||
-          ch === _0xsec(11);
+          ch === _0xsec(11) ||
+          ch === _0xsec(13) ||
+          ch === _0xsec(14);
         if (!valid) {
           _0xauth = false;
           _0xreason = _0xsec(12);

@@ -1,4 +1,4 @@
-// 2026.11.02 Ver. 2.4.14
+// 2026.11.03 Ver. 2.4.15
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -834,7 +834,8 @@ async function handleNightbotRequest(
   url: URL,
   blob: BlobStore,
 ): Promise<Response> {
-  const requestedQuery = toNfc((url.searchParams.get("q") || "").trim());
+  const rawQ = (url.searchParams.get("q") || "").trim();
+  const requestedQuery = toNfc(rawQ.replace(/^!\s*/, ""));
   const channel = getValidatedChannel(url.searchParams.get("ch"));
 
   if (!channel) return textResponse("채널명을 입력해주세요.", 200);
@@ -1076,7 +1077,7 @@ async function handleNightbotRequest(
   };
 
   // 조회는 blob 읽기 한 번이라 잠금 없이 처리하고, 바꾸는 명령만 스택 잠금 안에서 처리한다.
-  if (!requestedQuery) {
+  if (!requestedQuery || requestedQuery === "스택") {
     return textResponse(formatStackForChat(await readStack(blob, channel)));
   }
   {
@@ -1664,7 +1665,7 @@ async function route(
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.14",
+        version: "2.4.15",
         latencyMs: Date.now() - start,
         timestamp: kstIso,
       });

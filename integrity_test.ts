@@ -131,6 +131,18 @@ Deno.test("verifyDeploymentAuthorization: 정품 승인 환경에서는 정상 �
     const res = verifyDeploymentAuthorization(officialUrl, req);
     assertEquals(res.authorized, true);
 
+    // 1-1. 공식 호스트 + '아구' 채널명 지원 (2.4.15)
+    const agukUrl = new URL("https://aguking-stack.val.run/?ch=아구");
+    const agukReq = new Request(agukUrl.href);
+    const agukRes = verifyDeploymentAuthorization(agukUrl, agukReq);
+    assertEquals(agukRes.authorized, true);
+
+    // 1-2. 공식 호스트 + '아구이뽀' 채널명 지원 (2.4.15)
+    const agukibboUrl = new URL("https://aguking-stack.val.run/?ch=아구이뽀");
+    const agukibboReq = new Request(agukibboUrl.href);
+    const agukibboRes = verifyDeploymentAuthorization(agukibboUrl, agukibboReq);
+    assertEquals(agukibboRes.authorized, true);
+
     // 2. 로컬 테스트 환경
     const localUrl = new URL("http://localhost:8000/?ch=아구킹");
     const localReq = new Request(localUrl.href);

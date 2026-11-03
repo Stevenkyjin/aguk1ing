@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.03 Ver. 2.4.15
 import {
   assert,
   assertEquals,
@@ -11,6 +11,7 @@ import { SUMMARY_COOLDOWN_KEY } from "./summary.ts";
 import {
   addDrawEntry,
   ATTENDANCE_KEY,
+  CHAT_ACTIVITY_KEY,
   pickDrawWinner,
   readDrawState,
   startDraw,
@@ -231,5 +232,60 @@ Deno.test("서버 key로 인증한 요약 force는 캐시를 갱신한다", asyn
     else Deno.env.set("STACK_API_SECRET", previousStack);
     if (previousGemini === undefined) Deno.env.delete("GEMINI_API_KEY");
     else Deno.env.set("GEMINI_API_KEY", previousGemini);
+  }
+});
+
+Deno.test("채널 잠금(Channel-Lock): '아구' 및 '아구이뽀' 채널 허용과 '!수맘' 선행 느낌표 지원", async () => {
+  resetRateLimits();
+  const { blob } = memoryBlob({
+    [CHAT_ACTIVITY_KEY]: {
+      authors: {
+        viewer1: { author: "시청자1", count: 10, firstAt: "2026-11-03T01:00:00Z", lastAt: "2026-11-03T01:30:00Z" },
+      },
+    },
+  });
+
+  // 1. ch=아구 & q=수맘
+  const res1 = await handleRequest(
+    new Request("http://localhost/?ch=" + encodeURIComponent("아구") + "&q=수맘"),
+    blob,
+  );
+  assertEquals(res1.status, 200);
+  const text1 = await res1.text();
+  assert(text1.includes("수맘 TOP"));
+  assert(!text1.includes("채널 잠금"));
+
+  // 2. ch=아구 & q=!수맘 (선행 느낌표 허용)
+  const res2 = await handleRequest(
+    new Request("http://localhost/?ch=" + encodeURIComponent("아구") + "&q=!수맘"),
+    blob,
+  );
+  assertEquals(res2.status, 200);
+  const text2 = await res2.text();
+  assert(text2.includes("수맘 TOP"));
+
+  // 3. ch=아구이뽀 & q=!수맘시청
+  const res3 = await handleRequest(
+    new Request("http://localhost/?ch=" + encodeURIComponent("아구이뽀") + "&q=!수맘시청"),
+    blob,
+  );
+  assertEquals(res3.status, 200);
+  const text3 = await res3.text();
+  assert(text3.includes("수맘 시청 TOP"));
+
+  // 4. 비인가 타 채널은 여전히 채널 잠금 차단
+  const origSecret = Deno.env.get("STACK_API_SECRET");
+  Deno.env.set("STACK_API_SECRET", "mock_secret");
+  try {
+    const res4 = await handleRequest(
+      new Request("https://aguking-stack.val.run/?ch=unauthorized_streamer&q=수맘"),
+      blob,
+    );
+    assertEquals(res4.status, 200);
+    const text4 = await res4.text();
+    assert(text4.includes("채널 잠금"));
+  } finally {
+    if (origSecret) Deno.env.set("STACK_API_SECRET", origSecret);
+    else Deno.env.delete("STACK_API_SECRET");
   }
 });
