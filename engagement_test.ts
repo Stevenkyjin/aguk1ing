@@ -1,4 +1,4 @@
-// 2026.11.02 Ver. 2.4.14
+// 2026.11.03 Ver. 2.4.16
 import { assertEquals, assertNotEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
   addDrawEntry,
@@ -19,6 +19,7 @@ import {
   matchUserIdentity,
   normalizeQuizAnswer,
   pickDrawWinner,
+  RANK_MEDALS,
   readAttendanceState,
   readDrawState,
   readQuizState,
@@ -566,4 +567,55 @@ Deno.test("formatSumamComment & formatSumamTelegram: 체류 시간(duration) 병
 
   const tgLines = formatSumamTelegram(state, 10).join("\n");
   assertEquals(tgLines.includes("유저A: **10회** (66.7%) · ⏱️ 체류 2시간"), true);
+});
+
+Deno.test("RANK_MEDALS: 1위~10위 왕관 및 메달·보석·스타 10개 뱃지 전수 적용 검증", () => {
+  assertEquals(RANK_MEDALS.length, 10);
+  assertEquals(RANK_MEDALS, [
+    "🥇", // 1위 (금메달)
+    "🥈", // 2위 (은메달)
+    "🥉", // 3위 (동메달)
+    "🏅", // 4위 (메달)
+    "🎖️", // 5위 (훈장)
+    "💎", // 6위 (다이아몬드)
+    "🔮", // 7위 (수정구)
+    "🌟", // 8위 (빛나는 별)
+    "⭐", // 9위 (스타)
+    "✨", // 10위 (반짝이)
+  ]);
+
+  // 11명 시청자 생성
+  const authors: Record<string, { author: string; count: number; firstAt?: string; lastAt?: string }> = {};
+  for (let i = 1; i <= 11; i++) {
+    authors[`u${i}`] = {
+      author: `시청자${i}`,
+      count: 100 - i * 5,
+      firstAt: "2026-11-03T01:00:00Z",
+      lastAt: `2026-11-03T0${Math.min(9, i)}:00:00Z`,
+    };
+  }
+  const state = { authors };
+
+  // 1. VOD 댓글에서 1위~10위 각각에 해당하는 메달 적용 확인
+  const comment = formatSumamComment(state, 11);
+  for (let i = 0; i < 10; i++) {
+    const expectedBadge = RANK_MEDALS[i];
+    assertEquals(comment.includes(`${expectedBadge} 시청자${i + 1}:`), true);
+  }
+  // 11위는 "11위" 텍스트 폴백
+  assertEquals(comment.includes("11위 시청자11:"), true);
+
+  // 2. 텔레그램 카드에서 1위~10위 각각 적용 확인
+  const tgLines = formatSumamTelegram(state, 10).join("\n");
+  for (let i = 0; i < 10; i++) {
+    const expectedBadge = RANK_MEDALS[i];
+    assertEquals(tgLines.includes(`${expectedBadge} @시청자${i + 1}:`), true);
+  }
+
+  // 3. 시청 시간 TOP 랭킹 포맷에서 1위~5위 메달 적용 확인
+  const watchRanking = formatSumamWatchRanking(state, 5);
+  for (let i = 0; i < 5; i++) {
+    const expectedBadge = RANK_MEDALS[i];
+    assertEquals(watchRanking.includes(`${expectedBadge}@시청자`), true);
+  }
 });

@@ -1,4 +1,4 @@
-// 2026.11.02 Ver. 2.4.14
+// 2026.11.03 Ver. 2.4.16
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -583,6 +583,23 @@ export function getTopWatchers(
 }
 
 /**
+ * 수맘 랭킹 1위~10위 아이콘 (메달, 훈장, 보석, 스타)
+ * 1~3위 올림픽 메달, 4~5위 명예 훈장, 6~7위 보석, 8~10위 스타/반짝이
+ */
+export const RANK_MEDALS: readonly string[] = [
+  "🥇", // 1위 (금메달)
+  "🥈", // 2위 (은메달)
+  "🥉", // 3위 (동메달)
+  "🏅", // 4위 (메달)
+  "🎖️", // 5위 (훈장)
+  "💎", // 6위 (다이아몬드)
+  "🔮", // 7위 (수정구)
+  "🌟", // 8위 (빛나는 별)
+  "⭐", // 9위 (스타)
+  "✨", // 10위 (반짝이)
+];
+
+/**
  * !수맘시청 랭킹 응답 메시지 포맷 (시청 시간 TOP 5)
  */
 export function formatSumamWatchRanking(
@@ -591,9 +608,8 @@ export function formatSumamWatchRanking(
 ): string {
   const top = getTopWatchers(state, limit);
   if (!top.length) return "⏱️ 아직 집계된 시청 기록이 없어요.";
-  const medals = ["🥇", "🥈", "🥉"];
   const lines = top.map((w, i) => {
-    const medal = medals[i] ?? `${i + 1}위`;
+    const medal = RANK_MEDALS[i] ?? `${i + 1}위`;
     const dur = formatDurationKst(w.durationMs);
     const authorName = formatMention(w.author).replace(/^@/, "");
     return `${medal}@${authorName}(${dur},${w.count}회)`;
@@ -695,10 +711,9 @@ export function formatSumamComment(
     .map(([_, a]) => a);
   const total = validAuthors.reduce((s, a) => s + a.count, 0);
   const totalChatters = validAuthors.length;
-  const medals = ["🥇", "🥈", "🥉"];
   const lines = top.map((c, i) => {
     const pct = total > 0 ? ((c.count / total) * 100).toFixed(1) : "0.0";
-    const medal = medals[i] ?? `${i + 1}위`;
+    const medal = RANK_MEDALS[i] ?? `${i + 1}위`;
     const durMs = getChatterDurationMs(c);
     const durStr = durMs >= 60000 ? ` (체류 ${formatDurationKst(durMs)})` : "";
     return `${medal} ${
@@ -726,13 +741,12 @@ export function formatSumamTelegram(
     .map(([_, a]) => a);
   const total = validAuthors.reduce((s, a) => s + a.count, 0);
   const totalChatters = validAuthors.length;
-  const medals = ["🥇", "🥈", "🥉"];
   return [
     `현재 방송 실시간 수맘 순위 (Top ${top.length})`,
     "",
     ...top.map((c, i) => {
       const pct = total > 0 ? ((c.count / total) * 100).toFixed(1) : "0.0";
-      const medal = medals[i] ?? `${i + 1}위.`;
+      const medal = RANK_MEDALS[i] ?? `${i + 1}위.`;
       const durMs = getChatterDurationMs(c);
       const durStr = durMs >= 60000 ? ` · ⏱️ 체류 ${formatDurationKst(durMs)}` : "";
       return `${medal} ${formatMention(c.author)}: **${c.count}회** (${pct}%)${durStr}`;

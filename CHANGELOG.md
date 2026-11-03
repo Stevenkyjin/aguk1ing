@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.4.16] - 2026-11-03
+
+### Added
+- **수맘 랭킹 1위~10위 아이콘 뱃지 전수 적용 (`engagement.ts`, `main.ts`, `announce.ts`, `tg_commands.ts`, `engagement_test.ts`)**:
+  - 기존 1~3위에만 표출되던 메달/왕관 아이콘(`🥇`, `🥈`, `🥉`)을 10위까지 확장하여 전용 뱃지 세트(`RANK_MEDALS`) 구축:
+    - 🥇 1위 (금메달)
+    - 🥈 2위 (은메달)
+    - 🥉 3위 (동메달)
+    - 🏅 4위 (메달)
+    - 🎖️ 5위 (훈장)
+    - 💎 6위 (다이아몬드)
+    - 🔮 7위 (수정구)
+    - 🌟 8위 (빛나는 별)
+    - ⭐ 9위 (스타)
+    - ✨ 10위 (반짝이)
+  - VOD 댓글(`formatSumamComment`), 텔레그램 카드(`formatSumamTelegram`), 실시간 나이트봇 명령어(`!수맘`, `!수맘시청`), 텔레그램 명령어(`/시청순위`, `/시청시간`), 방송 결산 카드(`buildStreamSettlement`)에 일관되게 전수 반영.
+  - 단위 테스트 추가 완료 (총 187개 전원 통과).
+
 ## [2.4.15] - 2026-11-03
 
 ### Fixed
