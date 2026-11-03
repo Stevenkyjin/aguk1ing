@@ -14256,7 +14256,9 @@ var _0xsec_data = [
   "0Km41omQ0b6F",
   "XVtJV1VSWw==",
   "0Kmo14+E0KGI0LSk0aS9XVtJV1VSWw==",
-  "0I2417isHNCinNaEtBR/VF1SUllQEXBTX1cVBhzXj4Qc0Leg0LaY0bmg0KG8HG9IWUpZUldFVlVSHNCcuNCmlRzQurDRqLjRtoTQp5TQqojXnaAc0b+8HNCNuNe4rBzXkIjXt5Qc0L6Q0KaV0KGIHNaEtNCbvNespNCqiBzQorTQtonXt7TXt5gS"
+  "0I2417isHNCinNaEtBR/VF1SUllQEXBTX1cVBhzXj4Qc0Leg0LaY0bmg0KG8HG9IWUpZUldFVlVSHNCcuNCmlRzQurDRqLjRtoTQp5TQqojXnaAc0b+8HNCNuNe4rBzXkIjXt5Qc0L6Q0KaV0KGIHNaEtNCbvNespNCqiBzQorTQtonXt7TXt5gS",
+  "0Km41omQ",
+  "0Km41omQ0KGI14G8"
 ];
 function _0xsec(index) {
   const enc = _0xsec_data[index];
@@ -14342,7 +14344,7 @@ function verifyDeploymentAuthorization(url, req) {
       }
       case 50: {
         const ch = (url.searchParams.get(_0xsec(8)) || "").trim();
-        const valid = ch === PRIMARY_CHANNEL || ch === _0xsec(9) || ch === _0xsec(10) || ch === _0xsec(11);
+        const valid = ch === PRIMARY_CHANNEL || ch === _0xsec(9) || ch === _0xsec(10) || ch === _0xsec(11) || ch === _0xsec(13) || ch === _0xsec(14);
         if (!valid) {
           _0xauth = false;
           _0xreason = _0xsec(12);
@@ -23586,7 +23588,8 @@ async function handleAdminSendStack(req, url, blob) {
   });
 }
 async function handleNightbotRequest(req, url, blob) {
-  const requestedQuery = toNfc((url.searchParams.get("q") || "").trim());
+  const rawQ = (url.searchParams.get("q") || "").trim();
+  const requestedQuery = toNfc(rawQ.replace(/^!\s*/, ""));
   const channel = getValidatedChannel(url.searchParams.get("ch"));
   if (!channel) return textResponse("\uCC44\uB110\uBA85\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694.", 200);
   const isReadOnlyViewerQuery = /^(수맘|수맘시청|내시청|내기록|요약|출석명단|출석\s+명단)(\s|$)/.test(requestedQuery);
@@ -23730,7 +23733,7 @@ async function handleNightbotRequest(req, url, blob) {
     source: "nightbot",
     actor: chatUser || "nightbot"
   };
-  if (!requestedQuery) {
+  if (!requestedQuery || requestedQuery === "\uC2A4\uD0DD") {
     return textResponse(formatStackForChat(await readStack(blob, channel)));
   }
   {
@@ -24099,7 +24102,7 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.14",
+        version: "2.4.15",
         latencyMs: Date.now() - start,
         timestamp: kstIso
       });
