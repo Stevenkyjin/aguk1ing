@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.03 Ver. 2.4.16
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -61,6 +61,7 @@ import {
   formatMention,
   formatSumamComment,
   getTopChatters,
+  RANK_MEDALS,
   readAttendanceState,
   readChatActivityState,
 } from "./engagement.ts";
@@ -1301,7 +1302,8 @@ export function buildStreamSettlement(
     const chattersText = engagement.topChatters
       .map((c, i) => {
         const pct = ((c.count / total) * 100).toFixed(1);
-        return `${i + 1}위 ${formatMention(c.author)}(${c.count}회, ${pct}%)`;
+        const medal = RANK_MEDALS[i] ?? `${i + 1}위`;
+        return `${medal} ${formatMention(c.author)}(${c.count}회, ${pct}%)`;
       })
       .join(" · ");
     lines.push(`🏆 오늘의 수맘 TOP ${engagement.topChatters.length}: ${chattersText}`);

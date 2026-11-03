@@ -1,4 +1,4 @@
-// 2026.11.02 Ver. 2.4.14
+// 2026.11.03 Ver. 2.4.16
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -61,6 +61,7 @@ import {
   getTopWatchers,
   isNightbotUser,
   pickDrawWinner,
+  RANK_MEDALS,
   readAttendanceState,
   readChatActivityState,
   readDrawState,
@@ -593,9 +594,8 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
           authors: {},
         }));
         const top = getTopWatchers(chatAct, 10);
-        const medals = ["🥇", "🥈", "🥉"];
         const lines = top.map((w, i) => {
-          const medal = medals[i] ?? `${i + 1}위.`;
+          const medal = RANK_MEDALS[i] ?? `${i + 1}위.`;
           const dur = formatDurationKst(w.durationMs);
           const first = formatTimeKst(w.firstAt);
           const last = formatTimeKst(w.lastAt);

@@ -1,4 +1,4 @@
-// 2026.11.03 Ver. 2.4.15
+// 2026.11.03 Ver. 2.4.16
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -216,6 +216,7 @@ import {
   getTopChatters,
   getTopWatchers,
   isNightbotUser,
+  RANK_MEDALS,
   readAttendanceState,
   readChatActivityState,
   readDrawState,
@@ -961,10 +962,9 @@ async function handleNightbotRequest(
       .filter(([id, a]) => !isNightbotUser(a.author, id))
       .map(([_, a]) => a);
     const total = validAuthors.reduce((s, a) => s + a.count, 0);
-    const medals = ["🥇", "🥈", "🥉"];
     const lines = top.slice(0, 5).map((c, i) => {
       const pct = total > 0 ? ((c.count / total) * 100).toFixed(1) : "0.0";
-      const medal = medals[i] ?? `${i + 1}위`;
+      const medal = RANK_MEDALS[i] ?? `${i + 1}위`;
       return `${medal}${c.author}(${c.count}회,${pct}%)`;
     });
     return textResponse(`🏆 수맘 TOP 5: ${lines.join(" ")}`);
@@ -1665,7 +1665,7 @@ async function route(
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.15",
+        version: "2.4.16",
         latencyMs: Date.now() - start,
         timestamp: kstIso,
       });
