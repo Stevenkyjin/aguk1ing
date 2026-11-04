@@ -23949,7 +23949,7 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.21",
+        version: "2.4.22",
         latencyMs: Date.now() - start,
         timestamp: kstIso
       });
@@ -23969,6 +23969,13 @@ async function route(req, url, blob) {
     return withMonitorPos(req, url, blob, await handleStackJsonApi(req, url, blob));
   }
   if (url.pathname === "/api/donation") {
+    const DONATION_API_ENABLED = false;
+    if (!DONATION_API_ENABLED) {
+      return jsonResponse({
+        ok: false,
+        message: "\uD6C4\uC6D0 \uC801\uB9BD \uAE30\uB2A5\uC774 \uC804\uBA74 \uBE44\uD65C\uC131\uD654(OFF)\uB418\uC5B4 \uC788\uC2B5\uB2C8\uB2E4."
+      }, 200);
+    }
     const res = await handleDonationApi(req, url, blob);
     if (req.method === "POST" && res.status !== 401 && res.status !== 403) {
       const body = await res.clone().json().catch(() => null);
@@ -24055,6 +24062,13 @@ async function route(req, url, blob) {
     return handleAnnouncementSchedule(req, url, blob);
   }
   if (url.pathname === "/admin/announcement-run-due") {
+    const RUN_DUE_ENABLED = false;
+    if (!RUN_DUE_ENABLED) {
+      return jsonResponse({
+        ok: false,
+        message: "\uC608\uC57D \uACF5\uC9C0 \uBC0F \uD06C\uB860 \uBC1C\uC1A1\uAE30\uAC00 \uC804\uBA74 \uBE44\uD65C\uC131\uD654(OFF)\uB418\uC5B4 \uC788\uC2B5\uB2C8\uB2E4."
+      }, 200);
+    }
     const res = await handleAnnouncementRunDue(req, url, blob);
     if (res.status === 401 || res.status === 403) {
       reportSecurityIncident(blob, url, req, "\uD06C\uB860 \uC1A1\uCD9C API \uBE44\uBC00\uD0A4 \uBD88\uC77C\uCE58 (\uBE44\uC778\uAC00 \uC694\uCCAD \uCC28\uB2E8)").catch(() => {

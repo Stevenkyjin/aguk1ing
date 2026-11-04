@@ -2217,7 +2217,17 @@ async function resetChannel(channel) {
     detail
   };
 }
+var CRON_RESET_DEFAULT = false;
+function cronResetEnabled() {
+  const env3 = typeof Deno !== "undefined" ? Deno.env.get("CRON_RESET_ENABLED") : void 0;
+  if (env3 !== void 0) return env3.trim() === "1";
+  return CRON_RESET_DEFAULT;
+}
 async function cron_default(_interval) {
+  if (!cronResetEnabled()) {
+    console.log("[cron] \uC2A4\uD0DD \uC790\uB3D9 \uCD08\uAE30\uD654 \uD06C\uB860\uC774 \uC804\uBA74 \uBE44\uD65C\uC131\uD654(OFF)\uB418\uC5B4 \uC989\uC2DC \uC885\uB8CC\uD569\uB2C8\uB2E4.");
+    return;
+  }
   if (!isKst06Hour()) {
     const kstH = new Date(Date.now() + 9 * 36e5).getUTCHours();
     console.log(`[cron] \uD604\uC7AC \uC2DC\uAC01(${kstH}\uC2DC KST)\uC740 \uC2A4\uD0DD \uC790\uB3D9 \uCD08\uAE30\uD654 \uC2DC\uAC01(06\uC2DC KST)\uC774 \uC544\uB2C8\uBBC0\uB85C \uC548\uC804\uD558\uAC8C \uAC74\uB108\uB701\uB2C8\uB2E4.`);
@@ -2270,5 +2280,7 @@ async function cron_default(_interval) {
   if (blob) await checkHealth(blob);
 }
 export {
+  CRON_RESET_DEFAULT,
+  cronResetEnabled,
   cron_default as default
 };
