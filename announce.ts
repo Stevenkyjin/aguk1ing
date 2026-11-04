@@ -1,4 +1,4 @@
-// 2026.11.04 Ver. 2.4.19
+// 2026.11.04 Ver. 2.4.20
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -1306,12 +1306,16 @@ export function buildStreamSettlement(
   };
 }
 
+// ── [기능 OFF] 방송 종료 후 정산/결산 카드 알림 비활성화 (2.4.20) ──
+// 다시 켤 때는 아래 SETTLEMENT_CARD_ENABLED = true 로 변경
+export const SETTLEMENT_CARD_ENABLED = false;
 // 방송이 끝나면 오늘(방송일) 후원·스택을 모아 결산 카드를 텔레그램으로 보낸다.
 async function notifyStreamSettlement(
   blob: BlobStore,
   s: StreamReminderState,
   endIso: string,
 ): Promise<void> {
+  if (!SETTLEMENT_CARD_ENABLED) return;
   try {
     const [donation, stack, attendance, chatAct] = await Promise.all([
       readDonationToday(blob, PRIMARY_CHANNEL),
@@ -1332,14 +1336,22 @@ async function notifyStreamSettlement(
 }
 
 /**
- * 방송 종료 후 VOD에 등록할 하이라이트 타임라인 댓글을 생성한다. (수맘 랭킹은 비활성화)
+ * 방송 종료 후 VOD에 등록할 하이라이트 타임라인 및 수맘 댓글 생성
+ * [기능 OFF] VOD 댓글 작성 기능 전면 비활성화 (2.4.20)
+ * 다시 켤 때는 아래 VOD_COMMENTS_ENABLED = true 로 변경
  */
+export const VOD_COMMENTS_ENABLED = false;
 export function prepareVodComments(
   highlights: Highlight[] | undefined | null,
   _chatAct?: ChatActivityState | undefined | null,
 ): { highlightComment: string | null; sumamComment: string | null } {
+  if (!VOD_COMMENTS_ENABLED) {
+    return {
+      highlightComment: null,
+      sumamComment: null,
+    };
+  }
   const hl = (highlights && highlights.length) ? formatHighlightComment(highlights).trim() : null;
-  // 수맘 랭킹 기능 전면 비활성화(OFF)로 VOD 댓글 작성 제외 (2.4.19)
   return {
     highlightComment: hl || null,
     sumamComment: null,

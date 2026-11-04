@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.04 Ver. 2.4.20
 // 2026.10.19 stream_test.ts — 방송 시작/종료 감지 최적화 단위 테스트
 import { assertEquals, assertNotEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
@@ -105,7 +105,7 @@ Deno.test("buildStreamSettlement: 후원이 없어도 안전하게 결산한다"
   if (!text.includes("적립한 것 없음")) throw new Error("빈 적립 안내 없음");
 });
 
-Deno.test("prepareVodComments: 하이라이트 타임라인 유지 및 수맘 TOP 10 댓글 비활성화(null) 검증 (2.4.19)", () => {
+Deno.test("prepareVodComments: VOD 댓글 전면 비활성화(null) 검증 (2.4.20)", () => {
   const highlights = [
     { atMs: 120_000, msgs: 35, laughPct: 70, kind: "super" as const, score: 90 },
   ];
@@ -116,18 +116,17 @@ Deno.test("prepareVodComments: 하이라이트 타임라인 유지 및 수맘 TO
     },
   };
 
-  // 1. 하이라이트가 있을 때: 하이라이트 댓글만 생성되고 수맘 댓글은 비활성화(null)
+  // 1. 하이라이트와 수맘 데이터가 모두 있어도 VOD 댓글 비활성화로 둘 다 null
   const both = prepareVodComments(highlights, chatAct);
-  assertNotEquals(both.highlightComment, null);
+  assertEquals(both.highlightComment, null);
   assertEquals(both.sumamComment, null);
-  assertEquals(both.highlightComment?.includes("오늘 방송 하이라이트 타임라인"), true);
 
-  // 2. 하이라이트만 있을 때: 수맘 댓글은 null
+  // 2. 하이라이트만 있을 때도 null
   const onlyHl = prepareVodComments(highlights, null);
-  assertNotEquals(onlyHl.highlightComment, null);
+  assertEquals(onlyHl.highlightComment, null);
   assertEquals(onlyHl.sumamComment, null);
 
-  // 3. 수맘 데이터만 있을 때도: 수맘 기능 비활성화로 둘 다 null
+  // 3. 수맘 데이터만 있을 때도 null
   const onlySm = prepareVodComments([], chatAct);
   assertEquals(onlySm.highlightComment, null);
   assertEquals(onlySm.sumamComment, null);

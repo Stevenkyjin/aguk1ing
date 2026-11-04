@@ -1,4 +1,4 @@
-// 2026.11.04 Ver. 2.4.19
+// 2026.11.04 Ver. 2.4.20
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -837,6 +837,14 @@ async function handleNightbotRequest(
   const channel = getValidatedChannel(url.searchParams.get("ch"));
 
   if (!channel) return textResponse("채널명을 입력해주세요.", 200);
+
+  // ── [기능 OFF] 나이트봇 실시간 채팅 명령어 전면 비활성화 및 완전 무음 처리 (2.4.20) ──
+  // 채널 잠금(Channel-Lock) 통과 후 모든 나이트봇 쿼리에 대해 빈 문자열 200 OK 반환 (어떠한 에러나 정보도 채팅창 송출 안 됨)
+  // 다시 켤 때는 아래 NIGHTBOT_CHAT_COMMANDS_ENABLED = true 로 변경
+  const NIGHTBOT_CHAT_COMMANDS_ENABLED = false;
+  if (!NIGHTBOT_CHAT_COMMANDS_ENABLED) {
+    return textResponse("");
+  }
   // 시청자 조회 및 참여용 공개 쿼리는 API Key 없이도 안전하게 허용:
   // 1) 순위/기록 조회: 수맘, 수맘시청, 내시청, 내기록, 요약, 출석명단
   // 2) 현재 스택 단순 조회: '스택', '현재스택', '스택조회', '스택 조회/현황'
@@ -1313,10 +1321,17 @@ async function route(
     if (!adminUser) return adminLoginPage(url.searchParams.has("loggedout"));
     return htmlResponse(renderAdminHtml(), 200, NO_FRAME_HEADERS);
   }
+  // ── 방송 화면 배지 (monitor.ts / monitor_drag.ts) ─────────────
+  // [기능 OFF] OBS 방송 화면 배지 오버레이 비활성화 (2.4.20)
+  // 다시 켤 때는 아래 MONITOR_OVERLAY_ENABLED = true 로 변경
+  const MONITOR_OVERLAY_ENABLED = false;
   if (url.pathname === "/monitor") {
     // 방송 화면은 저장된 모양과 지금 숫자를 페이지에 같이 넣어 보낸다.
     // 그래서 주소를 넣자마자(숫자를 따로 받아 오기 전에) 바로 그려진다.
     if (url.searchParams.get("ch")?.trim()) {
+      if (!MONITOR_OVERLAY_ENABLED) {
+        return htmlResponse("<!-- OBS Monitor Badge Disabled (2.4.20) -->", 200);
+      }
       const channel = getValidatedChannel(url.searchParams.get("ch"));
       const [look, stack] = channel
         ? await Promise.all([
@@ -1341,8 +1356,14 @@ async function route(
   }
 
   // ── 후원 목표 바 (goal.ts) ──────────────────────────────────
+  // [기능 OFF] OBS 후원 목표 바 오버레이 비활성화 (2.4.20)
+  // 다시 켤 때는 아래 GOAL_OVERLAY_ENABLED = true 로 변경
+  const GOAL_OVERLAY_ENABLED = false;
   // /goal?ch= : OBS 방송 화면용 투명 오버레이 (공개). 채널이 없거나 잘못되면 빈 페이지.
   if (url.pathname === "/goal") {
+    if (!GOAL_OVERLAY_ENABLED) {
+      return htmlResponse("<!-- OBS Goal Overlay Disabled (2.4.20) -->", 200);
+    }
     const channel = getValidatedChannel(url.searchParams.get("ch"));
     if (!channel) {
       return htmlResponse("<!doctype html><title>후원 목표</title>", 200);
@@ -1404,7 +1425,13 @@ async function route(
   }
 
   // ── 시청자 참여: 즉석 추첨기 오버레이 & API (engagement.ts) ────────
+  // [기능 OFF] OBS 즉석 추첨기 오버레이 비활성화 (2.4.20)
+  // 다시 켤 때는 아래 DRAW_OVERLAY_ENABLED = true 로 변경
+  const DRAW_OVERLAY_ENABLED = false;
   if (url.pathname === "/draw" || url.pathname === "/overlay/draw") {
+    if (!DRAW_OVERLAY_ENABLED) {
+      return htmlResponse("<!-- OBS Draw Overlay Disabled (2.4.20) -->", 200);
+    }
     return htmlResponse(renderDrawOverlay());
   }
   if (url.pathname === "/api/draw") {
@@ -1612,7 +1639,7 @@ async function route(
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.19",
+        version: "2.4.20",
         latencyMs: Date.now() - start,
         timestamp: kstIso,
       });

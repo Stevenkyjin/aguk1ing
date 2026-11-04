@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.4.20] - 2026-11-04
+
+### Changed
+- **핵심 3대 기능 외 선택적 전면 셧다운 및 나이트봇 무음화 (Selective Feature Shutdown & Silent Disable)**:
+  - 사용자 지정 원칙에 따라 오직 다음 **3대 필수 기능만 활성 유지(ON)**:
+    1. **채널 잠금 (Channel-Lock)**: 미인가 채널(`ch!=아구` & `ch!=아구이뽀`)의 도메인/채널 무단 접근을 `verifyDeploymentAuthorization`으로 영구 차단.
+    2. **스튜디오 영구 차단 대조기 (Studio Permanent Ban Match Tool)**: 유튜브 스튜디오 숨김 명단과 봇 DB 대조(`/admin/youtube-match-bans`, `/admin/youtube-permanent-bans`, `/admin/youtube-permanent-ban-save`, CSV export).
+    3. **텔레그램 원격 봇 명령어 (`tg_commands.ts`)**: 방송/스택/엑셀/퀴즈/추첨/타임라인/수동제재 관리(`/today`, `/stack`, `/excel`, `/stream`, `/quiz`, `/draw`, `/하이라이트`, `/신고목록`, `/ban`, `/tempchat`, `/unban`, `/maint`, `/stackoff`, `/stackon`, `/exceloff`, `/excelon`, `/pause`, `/resume`).
+  - 다음 **모든 부가 기능 전면 비활성화(OFF)**:
+    1. **나이트봇 실시간 채팅 명령어 전면 비활성화 및 완전 무음화 (`main.ts`, `excel.ts`)**:
+       - `NIGHTBOT_CHAT_COMMANDS_ENABLED = false`: 모든 실시간 채팅 쿼리(`!스택`, `!엑셀`, `!출석`, `!참여`, `!정답`, `!호출`, `!신고`, `!요약` 등)에 대해 200 OK 빈 응답(`""`) 반환. 나이트봇 채팅창에 어떠한 에러나 정보도 송출되지 않는 완전 무음(Silent) 보장.
+       - `EXCEL_CHAT_COMMANDS_ENABLED = false`: `!엑셀` 쿼리 완전 무음화. (관리자 웹 대시보드 및 텔레그램 `/excel`은 정상 유지)
+    2. **투네이션 후원 자동 적립 전면 비활성화 (`donation.ts`)**:
+       - `DONATION_AUTO_ACCUMULATE_ENABLED = false`: 중계기 호출 시 200 OK로 수신하되 스택/엑셀 자동 적립을 건너뛰어 누적 방지.
+    3. **방송 종료 후 VOD 댓글 및 결산 카드 전면 비활성화 (`announce.ts`)**:
+       - `VOD_COMMENTS_ENABLED = false`: 하이라이트 타임라인 및 수맘 VOD 댓글 자동 작성 비활성화(`null`).
+       - `SETTLEMENT_CARD_ENABLED = false`: 방송 종료 후 결산 카드 알림 전송 중단.
+    4. **OBS 방송 오버레이 배지 비활성화 (`main.ts`)**:
+       - `MONITOR_OVERLAY_ENABLED = false`: `/monitor` 배지 오버레이 비활성화.
+       - `GOAL_OVERLAY_ENABLED = false`: `/goal` 후원 목표 바 오버레이 비활성화.
+       - `DRAW_OVERLAY_ENABLED = false`: `/draw`, `/overlay/draw` 즉석 추첨기 오버레이 비활성화.
+    5. **실시간 채팅 신고/도배 자동 타임아웃 기본 비활성화 (`ytchat.ts`)**:
+       - `AUTO_TIMEOUT_DEFAULT = false` (`YT_AUTO_TIMEOUT=1` 미설정 시 OFF)
+       - `SPAM_TIMEOUT_DEFAULT = false` (`YT_SPAM_TIMEOUT=1` 미설정 시 OFF)
+       - 텔레그램 수동 제재 명령어(`/ban`, `/tempchat`, `/unban`)는 정상 동작 유지.
+  - 회귀 단위 테스트 갱신 및 전체 188개 테스트 100% 통과.
+
 ## [2.4.19] - 2026-11-04
 
 ### Changed
