@@ -7198,9 +7198,6 @@ function buildChannelCommands() {
     // !\uCC38\uC5EC \u2192 \uC2DC\uCCAD\uC790 \uC989\uC11D \uCD94\uCCA8/\uB8F0\uB81B \uC751\uBAA8 (engagement.ts, 2.2.0)
     { label: "!\uCC38\uC5EC \uBA85\uB839\uC5B4", kind: "command", name: "!\uCC38\uC5EC", needsKey: false, coolDown: 3,
       text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uCC38\uC5EC%20$(querystring)&user=$(user)" + keyParam + ")" },
-    // !\uC218\uB9D8 \u2192 \uC624\uB298\uC758 \uC218\uB9D8 TOP 10 \uC2E4\uC2DC\uAC04 \uCC44\uD305 \uC21C\uC704 (engagement.ts, 2.2.0)
-    { label: "!\uC218\uB9D8 \uBA85\uB839\uC5B4", kind: "command", name: "!\uC218\uB9D8", needsKey: false, coolDown: 5,
-      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uC218\uB9D8" + keyParam + ")" },
     // !\uC694\uC57D \u2192 \uC2E4\uC2DC\uAC04 \uBC29\uC1A1 \uC0C1\uD669 AI/\uB370\uC774\uD130 \uC694\uC57D (summary.ts, 2.2.0)
     { label: "!\uC694\uC57D \uBA85\uB839\uC5B4", kind: "command", name: "!\uC694\uC57D", needsKey: false, coolDown: 5,
       text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uC694\uC57D" + keyParam + ")" }
@@ -16073,57 +16070,6 @@ function getTopWatchers(state, limit = 5) {
     return b.count - a.count;
   }).slice(0, limit);
 }
-var RANK_MEDALS = [
-  "\u{1F947}",
-  "\u{1F948}",
-  "\u{1F949}",
-  "\u{1F3C5}",
-  "\u{1F396}\uFE0F",
-  "\u{1F48E}",
-  "\u{1F52E}",
-  "\u{1F31F}",
-  "\u2B50",
-  "\u2728"
-];
-function formatSumamComment(state, limit = 10) {
-  const top = getTopChatters(state, limit);
-  if (!top.length) return "";
-  const validAuthors = Object.entries(state.authors).filter(([id, a]) => !isNightbotUser(a.author, id)).map(([_, a]) => a);
-  const total = validAuthors.reduce((s, a) => s + a.count, 0);
-  const totalChatters = validAuthors.length;
-  const lines = top.map((c, i) => {
-    const pct = total > 0 ? (c.count / total * 100).toFixed(1) : "0.0";
-    const medal = RANK_MEDALS[i] ?? `${i + 1}\uC704`;
-    return `${medal} ${formatMention(c.author).replace(/^@/, "")}: ${c.count}\uD68C (${pct}%)`;
-  });
-  return [
-    "\u{1F3C6} \uC624\uB298\uC758 \uC218\uB9D8 TOP 10",
-    "",
-    ...lines,
-    "",
-    `\u{1F4CA} \uCD1D \uCC38\uC5EC \uC2DC\uCCAD\uC790: ${totalChatters}\uBA85 \xB7 \uCD1D \uCC44\uD305: ${total}\uAC1C`
-  ].join("\n");
-}
-function formatSumamTelegram(state, limit = 10) {
-  const top = getTopChatters(state, limit);
-  if (!top.length) return [
-    "\uD604\uC7AC \uC9D1\uACC4\uB41C \uC2E4\uC2DC\uAC04 \uCC44\uD305 \uB0B4\uC5ED\uC774 \uC5C6\uC2B5\uB2C8\uB2E4."
-  ];
-  const validAuthors = Object.entries(state.authors).filter(([id, a]) => !isNightbotUser(a.author, id)).map(([_, a]) => a);
-  const total = validAuthors.reduce((s, a) => s + a.count, 0);
-  const totalChatters = validAuthors.length;
-  return [
-    `\uD604\uC7AC \uBC29\uC1A1 \uC2E4\uC2DC\uAC04 \uC218\uB9D8 \uC21C\uC704 (Top ${top.length})`,
-    "",
-    ...top.map((c, i) => {
-      const pct = total > 0 ? (c.count / total * 100).toFixed(1) : "0.0";
-      const medal = RANK_MEDALS[i] ?? `${i + 1}\uC704.`;
-      return `${medal} ${formatMention(c.author)}: **${c.count}\uD68C** (${pct}%)`;
-    }),
-    "",
-    `\uCD1D \uCC38\uC5EC \uC2DC\uCCAD\uC790: ${totalChatters}\uBA85 \xB7 \uCD1D \uCC44\uD305: ${total}\uAC1C`
-  ];
-}
 var DRAW_STATE_KEY = "engagement_draw";
 async function readDrawState(blob) {
   return await getJSONOr(blob, DRAW_STATE_KEY, null) ?? {
@@ -21121,15 +21067,6 @@ function buildStreamSettlement(s, endIso, donation, stack, engagement) {
   if (engagement?.attendanceFirst) {
     lines.push(`\u{1F947} \uC624\uB298 \uCD9C\uC11D 1\uB4F1: ${formatMention(engagement.attendanceFirst)}`);
   }
-  if (engagement?.topChatters?.length) {
-    const total = engagement.topChatters.reduce((s2, c) => s2 + c.count, 0) || 1;
-    const chattersText = engagement.topChatters.map((c, i) => {
-      const pct = (c.count / total * 100).toFixed(1);
-      const medal = RANK_MEDALS[i] ?? `${i + 1}\uC704`;
-      return `${medal} ${formatMention(c.author)}(${c.count}\uD68C, ${pct}%)`;
-    }).join(" \xB7 ");
-    lines.push(`\u{1F3C6} \uC624\uB298\uC758 \uC218\uB9D8 TOP ${engagement.topChatters.length}: ${chattersText}`);
-  }
   lines.push("\uC624\uB298\uB3C4 \uBC29\uC1A1 \uC218\uACE0 \uB9CE\uC73C\uC168\uC2B5\uB2C8\uB2E4! \u{1F389}");
   return {
     title: "\uBC29\uC1A1 \uACB0\uC0B0",
@@ -21170,12 +21107,11 @@ async function notifyStreamSettlement(blob, s, endIso) {
     console.error("\uBC29\uC1A1 \uACB0\uC0B0 \uC804\uC1A1 \uC2E4\uD328:", String(err));
   }
 }
-function prepareVodComments(highlights, chatAct) {
+function prepareVodComments(highlights, _chatAct) {
   const hl = highlights && highlights.length ? formatHighlightComment(highlights).trim() : null;
-  const sm = chatAct ? formatSumamComment(chatAct, 10).trim() : null;
   return {
     highlightComment: hl || null,
-    sumamComment: sm || null
+    sumamComment: null
   };
 }
 async function maybePostVodHighlightComment(blob, url) {
@@ -21502,9 +21438,6 @@ function buildFactSummary(elapsedLabel, highlights, topChatters, stackText) {
     const { tag } = highlightTag(latest);
     parts.push(`\uCD5C\uADFC ${tag} \uAD6C\uAC04: ${clockFromMs(latest.atMs)}`);
   }
-  if (topChatters.length) {
-    parts.push(`\uC218\uB9D8 1\uC704: ${topChatters[0].author}(${topChatters[0].count}\uD68C)`);
-  }
   if (stackText) {
     parts.push(stackText);
   }
@@ -21551,7 +21484,6 @@ async function generateStreamSummary(blob, force = false) {
         const { tag } = highlightTag(h);
         return `${clockFromMs(h.atMs)} ${tag} (\uCC44\uD305 ${h.msgs}\uAC1C${h.laughPct ? `, \u314B\uBE44\uC728 ${h.laughPct}%` : ""})`;
       });
-      const chatterLines = topChatters.map((c, i) => `${i + 1}\uC704 ${c.author}: ${c.count}\uD68C`);
       const prompt = isLive ? [
         "\uB2F9\uC2E0\uC740 \uC720\uD29C\uBE0C \uB77C\uC774\uBE0C \uBC29\uC1A1\uC758 \uC2E4\uC2DC\uAC04 \uC694\uC57D \uBD07\uC785\uB2C8\uB2E4.",
         "\uC544\uB798 \uB370\uC774\uD130\uB97C \uBC14\uD0D5\uC73C\uB85C '\uD604\uC7AC \uBC29\uC1A1 \uC0C1\uD669'\uC744 \uD55C\uAD6D\uC5B4 2~3\uBB38\uC7A5(\uCD5C\uB300 180\uC790)\uC73C\uB85C \uC790\uC5F0\uC2A4\uB7FD\uAC8C \uC694\uC57D\uD574\uC8FC\uC138\uC694.",
@@ -21565,9 +21497,6 @@ async function generateStreamSummary(blob, force = false) {
         "",
         highlightLines.length ? `[\uCC44\uD305 \uD3ED\uBC1C \uAD6C\uAC04]
 ${highlightLines.join("\n")}` : "[\uCC44\uD305 \uD3ED\uBC1C \uAD6C\uAC04] \uC544\uC9C1 \uC5C6\uC74C",
-        "",
-        chatterLines.length ? `[\uCC44\uD305 \uC21C\uC704]
-${chatterLines.join("\n")}` : "[\uCC44\uD305 \uC21C\uC704] \uB370\uC774\uD130 \uC5C6\uC74C",
         "",
         `[\uD604\uC7AC \uC2A4\uD0DD] ${stackText}`,
         "",
@@ -21586,9 +21515,6 @@ ${chatterLines.join("\n")}` : "[\uCC44\uD305 \uC21C\uC704] \uB370\uC774\uD130 \u
         "",
         highlightLines.length ? `[\uC8FC\uC694 \uBA85\uC7A5\uBA74 \uAD6C\uAC04]
 ${highlightLines.join("\n")}` : "[\uC8FC\uC694 \uBA85\uC7A5\uBA74 \uAD6C\uAC04] \uC5C6\uC74C",
-        "",
-        chatterLines.length ? `[\uCC44\uD305 \uC21C\uC704]
-${chatterLines.join("\n")}` : "[\uCC44\uD305 \uC21C\uC704] \uB370\uC774\uD130 \uC5C6\uC74C",
         "",
         `[\uCD5C\uC885 \uC2A4\uD0DD] ${stackText}`,
         "",
@@ -22061,17 +21987,14 @@ function telegramCommands(blob, url) {
       case "\uD65C\uB825\uC655":
       case "\uC218\uB9D8":
       case "\uC218\uB9D8top10": {
-        const chatAct = await readChatActivityState(blob).catch(() => ({
-          authors: {}
-        }));
-        const validAuthors = Object.entries(chatAct.authors).filter(([id, a]) => !isNightbotUser(a.author, id)).map(([_, a]) => a);
-        const totalCount = validAuthors.reduce((sum, a) => sum + a.count, 0);
         return {
           level: "log",
           title: "\u{1F3C6} \uC624\uB298\uC758 \uC218\uB9D8 TOP 10",
-          suffix: validAuthors.length ? `\uCD1D ${validAuthors.length}\uBA85 (${totalCount}\uCC44\uD305)` : "\uC9D1\uACC4 \uC5C6\uC74C",
+          suffix: "\uBE44\uD65C\uC131\uD654",
           body: {
-            lines: formatSumamTelegram(chatAct, 10)
+            lines: [
+              "\uD604\uC7AC \uC218\uB9D8 \uB7AD\uD0B9 \uAE30\uB2A5\uC740 \uBE44\uD65C\uC131\uD654(OFF)\uB418\uC5B4 \uC788\uC2B5\uB2C8\uB2E4."
+            ]
           }
         };
       }
@@ -23547,23 +23470,7 @@ async function handleNightbotRequest(req, url, blob) {
     }
     return textResponse("");
   }
-  if (/^수맘(\s|$)/.test(requestedQuery)) {
-    if (isNightbotTimer(req)) return textResponse("");
-    const chatAct = await readChatActivityState(blob).catch(() => ({
-      authors: {}
-    }));
-    const top = getTopChatters(chatAct, 10);
-    if (!top.length) return textResponse("\u{1F3C6} \uC544\uC9C1 \uC9D1\uACC4\uB41C \uCC44\uD305 \uB0B4\uC5ED\uC774 \uC5C6\uC5B4\uC694.");
-    const validAuthors = Object.entries(chatAct.authors).filter(([id, a]) => !isNightbotUser(a.author, id)).map(([_, a]) => a);
-    const total = validAuthors.reduce((s, a) => s + a.count, 0);
-    const lines = top.slice(0, 5).map((c, i) => {
-      const pct = total > 0 ? (c.count / total * 100).toFixed(1) : "0.0";
-      const medal = RANK_MEDALS[i] ?? `${i + 1}\uC704`;
-      return `${medal}${c.author}(${c.count}\uD68C,${pct}%)`;
-    });
-    return textResponse(`\u{1F3C6} \uC218\uB9D8 TOP 5: ${lines.join(" ")}`);
-  }
-  if (/^(수맘시청|내시청|내기록)(\s|$)/.test(requestedQuery)) {
+  if (/^(수맘|수맘시청|내시청|내기록)(\s|$)/.test(requestedQuery)) {
     return textResponse("");
   }
   if (/^요약(\s|$)/.test(requestedQuery)) {
@@ -23967,7 +23874,7 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.18",
+        version: "2.4.19",
         latencyMs: Date.now() - start,
         timestamp: kstIso
       });
