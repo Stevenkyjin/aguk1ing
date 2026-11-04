@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.04 Ver. 2.4.20
 // ytchat_test.ts — YouTube 채팅 하이라이트(ytchat.ts) 순수 로직 테스트.
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
@@ -677,7 +677,7 @@ Deno.test("checkSpamMessages: 서로 다른 사용자, 단순 웃음, 명령어�
   assertEquals(timeouts.length, 0);
 });
 
-Deno.test("ingestChatConsumers: 9자 이상 긴 문장 5회 도배 시 60분 자동 채금 전달", async () => {
+Deno.test("ingestChatConsumers: 자동 채금 기본 비활성화 검증 (2.4.20)", async () => {
   const store = new Map<string, unknown>();
   const blob = {
     getJSON: (k: string) => Promise.resolve(store.has(k) ? JSON.parse(JSON.stringify(store.get(k))) : undefined),
@@ -693,10 +693,36 @@ Deno.test("ingestChatConsumers: 9자 이상 긴 문장 5회 도배 시 60분 자
     { publishedAt: "2026-10-25T12:00:20.000Z", text: "링크 홍보합니다 도배글입니다^^", authorId: "UC_spammer_test", author: "도배꾼" },
   ];
 
+  // 환경 변수 설정 없을 시(기본값 OFF) 자동 채금은 발생하지 않음
   const res = await ingestChatConsumers(blob as never, "vid_spam_test", msgs);
-  assertEquals(res.timeouts.length, 1);
-  assertEquals(res.timeouts[0].target, "UC_spammer_test");
-  assertEquals(res.timeouts[0].durationSeconds, 3600); // 60분
-  assertEquals(res.timeouts[0].count, 5);
-  assert(res.timeouts[0].reason?.includes("도배"));
+  assertEquals(res.timeouts.length, 0);
+});
+
+Deno.test("ingestChatConsumers: 9자 이상 긴 문장 5회 도배 시 60분 자동 채금 전달 (YT_SPAM_TIMEOUT=1 활성화 시)", async () => {
+  const store = new Map<string, unknown>();
+  const blob = {
+    getJSON: (k: string) => Promise.resolve(store.has(k) ? JSON.parse(JSON.stringify(store.get(k))) : undefined),
+    setJSON: (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); return Promise.resolve(); },
+    delete: (k: string) => { store.delete(k); return Promise.resolve(); },
+  };
+
+  const msgs = [
+    { publishedAt: "2026-10-25T12:00:00.000Z", text: "링크 홍보합니다 도배글입니다", authorId: "UC_spammer_test", author: "도배꾼" },
+    { publishedAt: "2026-10-25T12:00:05.000Z", text: "링크 홍보합니다 도배글입니다!", authorId: "UC_spammer_test", author: "도배꾼" },
+    { publishedAt: "2026-10-25T12:00:10.000Z", text: "링크 홍보합니다 도배글입니다~", authorId: "UC_spammer_test", author: "도배꾼" },
+    { publishedAt: "2026-10-25T12:00:15.000Z", text: "링크 홍보합니다 도배글입니다..", authorId: "UC_spammer_test", author: "도배꾼" },
+    { publishedAt: "2026-10-25T12:00:20.000Z", text: "링크 홍보합니다 도배글입니다^^", authorId: "UC_spammer_test", author: "도배꾼" },
+  ];
+
+  Deno.env.set("YT_SPAM_TIMEOUT", "1");
+  try {
+    const res = await ingestChatConsumers(blob as never, "vid_spam_test", msgs);
+    assertEquals(res.timeouts.length, 1);
+    assertEquals(res.timeouts[0].target, "UC_spammer_test");
+    assertEquals(res.timeouts[0].durationSeconds, 3600); // 60분
+    assertEquals(res.timeouts[0].count, 5);
+    assert(res.timeouts[0].reason?.includes("도배"));
+  } finally {
+    Deno.env.delete("YT_SPAM_TIMEOUT");
+  }
 });

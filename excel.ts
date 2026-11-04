@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.04 Ver. 2.4.20
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -2022,6 +2022,13 @@ async function handleExcelRequest(req: Request): Promise<Response> {
     }
 
     if (q !== null) {
+      // ── [기능 OFF] 나이트봇 실시간 !엑셀 명령어 전면 비활성화 및 무음 처리 (2.4.20) ──
+      // 다시 켤 때는 아래 EXCEL_CHAT_COMMANDS_ENABLED = true 로 변경
+      const EXCEL_CHAT_COMMANDS_ENABLED = false;
+      if (!EXCEL_CHAT_COMMANDS_ENABLED && !isAdminPath) {
+        return textResponse("");
+      }
+
       // 명령 실행 조건: API Key, 또는 관리자 화면에서 보낸 POST 요청.
       const byKey = admin
         ? checkExcelApiKey(req) || await checkExcelChannelKey(req, channel)

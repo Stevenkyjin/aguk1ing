@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.04 Ver. 2.4.20
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -1686,6 +1686,19 @@ export async function handleDonationApi(
   }
   reportResolved(blob, "donation_secret").catch(() => {});
   if (!checkDonationApiKey(req)) return forbiddenResponse();
+
+  // ── [기능 OFF] 투네이션 후원 자동 적립 전면 비활성화 (2.4.20) ──
+  // 중계기가 503/403 재시도로 루프를 돌지 않도록 200 OK 로 정상 응답하되 적립 로직을 건너뜀
+  // 다시 켤 때는 아래 DONATION_AUTO_ACCUMULATE_ENABLED = true 로 변경
+  const DONATION_AUTO_ACCUMULATE_ENABLED = false;
+  if (!DONATION_AUTO_ACCUMULATE_ENABLED) {
+    return jsonResponse({
+      ok: true,
+      status: "disabled",
+      message: "후원 자동 적립 기능이 현재 비활성화되어 있습니다.",
+    }, 200);
+  }
+
   // toonation-listener 같은 서버 간 중계는 x-donation-key 헤더 권장. ?key= 는 호환용.
   const queryKeyWarn: Record<string, string> =
     usedQueryKey(req, ["x-donation-key", "x-stack-key"])

@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.04 Ver. 2.4.20
 // ytchat.ts — YouTube 라이브 채팅 리더 (기반) + #2 "채팅 폭발(ㅋㅋㅋ)" 하이라이트 타임라인.
 //
 // 설계
@@ -390,12 +390,14 @@ export function reportMaxPerUser(): number {
   return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 10;
 }
 
-// 자동 채금: 기본 켜짐 (YT_AUTO_TIMEOUT=0 이면 꺼짐). 신고 YT_REPORT_TIMEOUT_AT명(기본 3) 누적 시
-// YT_REPORT_TIMEOUT_SEC초(기본 600=10분)씩 10분 단위로 계속 누적 (1차 10분, 2차 20분, 3차 30분, 4차 40분, 5차 50분...).
+// ── [기능 OFF] 유튜브 실시간 채팅 신고/스팸 자동 타임아웃 기본 비활성화 (2.4.20) ──
+// 텔레그램 수동 관리자 명령어(/ban, /tempchat, /unban)와 영구 차단 대조기는 정상 유지됨
+// 다시 켤 때는 환경변수 YT_AUTO_TIMEOUT=1 로 설정하거나 아래 AUTO_TIMEOUT_DEFAULT = true 로 변경
+export const AUTO_TIMEOUT_DEFAULT = false;
 export function autoTimeoutEnabled(): boolean {
   const env = typeof Deno !== "undefined" ? Deno.env.get("YT_AUTO_TIMEOUT") : undefined;
-  if (env !== undefined) return env.trim() !== "0";
-  return true;
+  if (env !== undefined) return env.trim() === "1";
+  return AUTO_TIMEOUT_DEFAULT;
 }
 export function autoTimeoutAt(): number {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_TIMEOUT_AT") : "") || "");
@@ -811,10 +813,13 @@ export type SpamTracker = {
   >;
 };
 
+// ── [기능 OFF] 유튜브 실시간 채팅 도배 자동 타임아웃 기본 비활성화 (2.4.20) ──
+// 다시 켤 때는 환경변수 YT_SPAM_TIMEOUT=1 로 설정하거나 아래 SPAM_TIMEOUT_DEFAULT = true 로 변경
+export const SPAM_TIMEOUT_DEFAULT = false;
 export function spamTimeoutEnabled(): boolean {
   const env = typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_TIMEOUT") : undefined;
-  if (env !== undefined) return env.trim() !== "0";
-  return true;
+  if (env !== undefined) return env.trim() === "1";
+  return SPAM_TIMEOUT_DEFAULT;
 }
 
 export function spamWindowMs(): number {
