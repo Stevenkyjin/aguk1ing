@@ -1,4 +1,4 @@
-// 2026.11.04 Ver. 2.4.19
+// 2026.11.04 Ver. 2.4.21
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -76,6 +76,7 @@ import {
   readSecurityAuditLogs,
   reportProblem,
   reportResolved,
+  telegramCommandsEnabled,
   type TgCommandHook,
   type TgReply,
   won,
@@ -153,6 +154,21 @@ async function excelText(
 
 export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
   return async (name, args, who) => {
+    // ── [기능 OFF] 텔레그램 원격 봇 명령어 전면 비활성화 및 완전 셧다운 (2.4.21) ──
+    // 다시 켤 때는 환경변수 TG_COMMANDS_ENABLED=1 로 설정하거나 notify.ts 의 TELEGRAM_COMMANDS_DEFAULT = true 로 변경
+    if (!telegramCommandsEnabled()) {
+      return {
+        level: "warning",
+        title: "⛔ 명령어 비활성화 (완전 셧다운)",
+        body: {
+          lines: [
+            "현재 봇의 모든 텔레그램 원격 명령어가 전면 비활성화(OFF) 상태입니다.",
+            "관리 화면 웹 대시보드(/admin)에서만 설정 및 조작이 가능합니다.",
+          ],
+        },
+      };
+    }
+
     switch (name) {
       case "stack": {
         const ch = pickChannel(args);

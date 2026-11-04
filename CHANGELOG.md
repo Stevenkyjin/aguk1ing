@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.4.21] - 2026-11-04
+
+### Changed
+- **텔레그램 원격 봇 명령어 전면 비활성화 및 완전 셧다운 (Complete Remote Command Shutdown)**:
+  - 텔레그램 메신저를 통해 유입되는 모든 원격 명령어(`/today`, `/stack`, `/excel`, `/stream`, `/quiz`, `/draw`, `/ban`, `/tempchat`, `/unban`, `/maint`, `/pause`, `/status`, `/help`, `/alerts` 등)를 전면 비활성화(OFF).
+  - 웹훅 메시지 수신 시 명령어 실행을 즉시 차단하고, `⛔ 명령어 비활성화 (완전 셧다운)` 안내 카드를 응답(`notify.ts`, `tg_commands.ts`).
+  - `TELEGRAM_COMMANDS_DEFAULT = false` 기본값 적용 (필요 시 환경변수 `TG_COMMANDS_ENABLED=1` 또는 상수 변경으로 재활성화 가능).
+  - 회귀 단위 테스트 추가 및 전체 189개 테스트 100% 통과.
+
 ## [2.4.20] - 2026-11-04
 
 ### Changed

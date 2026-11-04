@@ -35,6 +35,8 @@ import {
 import { broadcastDay } from "./core.ts";
 import { telegramCommands } from "./tg_commands.ts";
 
+Deno.env.set("TG_COMMANDS_ENABLED", "1");
+
 function memoryBlob(seed: Record<string, unknown> = {}) {
   const store = new Map<string, unknown>(Object.entries(seed));
   return {

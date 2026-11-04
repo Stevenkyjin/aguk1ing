@@ -1,4 +1,4 @@
-// 2026.11.04 Ver. 2.4.20
+// 2026.11.04 Ver. 2.4.21
 import {
   assert,
   assertEquals,
@@ -18,6 +18,8 @@ import {
 } from "./engagement.ts";
 import { restoreBackup } from "./ops.ts";
 import { applyStackAction, readStack } from "./stack.ts";
+import { telegramCommandsEnabled } from "./notify.ts";
+import { telegramCommands } from "./tg_commands.ts";
 
 function memoryBlob(seed: Record<string, unknown> = {}) {
   const data = new Map(Object.entries(seed));
@@ -329,4 +331,29 @@ Deno.test("채널 잠금(Channel-Lock): '아구' 및 '아구이뽀' 채널 허�
   );
   assertEquals(resStackEdit.status, 200);
   assertEquals(await resStackEdit.text(), "");
+});
+
+Deno.test("텔레그램 원격 봇 명령어 전면 비활성화(완전 셧다운) 검증 (2.4.21)", async () => {
+  const origEnv = Deno.env.get("TG_COMMANDS_ENABLED");
+  Deno.env.delete("TG_COMMANDS_ENABLED");
+  try {
+    // 1. 기본값은 비활성화(false)
+    assertEquals(telegramCommandsEnabled(), false);
+
+    // 2. telegramCommands 호출 시 안내 경고 카드 반환
+    const { blob } = memoryBlob();
+    const hook = telegramCommands(blob, new URL("https://aguking-stack.val.run"));
+    const reply = await hook("stack", "", "관리자");
+    assertEquals(reply?.title, "⛔ 명령어 비활성화 (완전 셧다운)");
+    assert(String(reply?.body?.lines?.[0]).includes("비활성화(OFF)"));
+
+    // 3. TG_COMMANDS_ENABLED=1 로 설정 시 활성화
+    Deno.env.set("TG_COMMANDS_ENABLED", "1");
+    assertEquals(telegramCommandsEnabled(), true);
+    const replyEnabled = await hook("stack", "", "관리자");
+    assertEquals(replyEnabled?.title, "현재 스택");
+  } finally {
+    if (origEnv !== undefined) Deno.env.set("TG_COMMANDS_ENABLED", origEnv);
+    else Deno.env.delete("TG_COMMANDS_ENABLED");
+  }
 });

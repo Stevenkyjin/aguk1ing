@@ -27,6 +27,8 @@ import { readReports, REPORTS_KEY } from "./ytchat.ts";
 
 import { PRIMARY_CHANNEL } from "./shared.ts";
 
+Deno.env.set("TG_COMMANDS_ENABLED", "1");
+
 const CHANNEL = PRIMARY_CHANNEL;
 
 function memoryBlob(init: Record<string, unknown> = {}): BlobStore & { data: Record<string, unknown> } {

@@ -15,6 +15,8 @@ import {
 import { telegramCommands } from "./tg_commands.ts";
 import { type BlobStore } from "./core.ts";
 
+Deno.env.set("TG_COMMANDS_ENABLED", "1");
+
 function createMockBlob(): BlobStore {
   const store = new Map<string, string>();
   return {
