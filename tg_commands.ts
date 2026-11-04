@@ -1,4 +1,4 @@
-// 2026.11.04 Ver. 2.4.18
+// 2026.11.04 Ver. 2.4.19
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -54,11 +54,8 @@ import {
 import {
   checkAndClaimQuiz,
   formatMention,
-  formatSumamTelegram,
-  getTopChatters,
   isNightbotUser,
   pickDrawWinner,
-  RANK_MEDALS,
   readAttendanceState,
   readChatActivityState,
   readDrawState,
@@ -566,21 +563,12 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
       case "활력왕":
       case "수맘":
       case "수맘top10": {
-        const chatAct = await readChatActivityState(blob).catch(() => ({
-          authors: {},
-        }));
-        const validAuthors = Object.entries(chatAct.authors)
-          .filter(([id, a]) => !isNightbotUser(a.author, id))
-          .map(([_, a]) => a);
-        const totalCount = validAuthors.reduce((sum, a) => sum + a.count, 0);
         return {
           level: "log",
           title: "🏆 오늘의 수맘 TOP 10",
-          suffix: validAuthors.length
-            ? `총 ${validAuthors.length}명 (${totalCount}채팅)`
-            : "집계 없음",
+          suffix: "비활성화",
           body: {
-            lines: formatSumamTelegram(chatAct, 10),
+            lines: ["현재 수맘 랭킹 기능은 비활성화(OFF)되어 있습니다."],
           },
         };
       }

@@ -105,7 +105,7 @@ Deno.test("buildStreamSettlement: 후원이 없어도 안전하게 결산한다"
   if (!text.includes("적립한 것 없음")) throw new Error("빈 적립 안내 없음");
 });
 
-Deno.test("prepareVodComments: 하이라이트 타임라인과 수맘 TOP 10을 각각 독립 댓글로 분리", () => {
+Deno.test("prepareVodComments: 하이라이트 타임라인 유지 및 수맘 TOP 10 댓글 비활성화(null) 검증 (2.4.19)", () => {
   const highlights = [
     { atMs: 120_000, msgs: 35, laughPct: 70, kind: "super" as const, score: 90 },
   ];
@@ -116,29 +116,21 @@ Deno.test("prepareVodComments: 하이라이트 타임라인과 수맘 TOP 10을 
     },
   };
 
-  // 1. 둘 다 있을 때: 각각 분리된 2개의 독립 댓글 생성
+  // 1. 하이라이트가 있을 때: 하이라이트 댓글만 생성되고 수맘 댓글은 비활성화(null)
   const both = prepareVodComments(highlights, chatAct);
   assertNotEquals(both.highlightComment, null);
-  assertNotEquals(both.sumamComment, null);
-
-  // 하이라이트 댓글에는 수맘 내용이 포함되지 않음
+  assertEquals(both.sumamComment, null);
   assertEquals(both.highlightComment?.includes("오늘 방송 하이라이트 타임라인"), true);
-  assertEquals(both.highlightComment?.includes("수맘 TOP 10"), false);
-
-  // 수맘 댓글에는 하이라이트 내용이 포함되지 않음
-  assertEquals(both.sumamComment?.includes("오늘의 수맘 TOP 10"), true);
-  assertEquals(both.sumamComment?.includes("시청자A: 10회"), true);
-  assertEquals(both.sumamComment?.includes("하이라이트 타임라인"), false);
 
   // 2. 하이라이트만 있을 때: 수맘 댓글은 null
   const onlyHl = prepareVodComments(highlights, null);
   assertNotEquals(onlyHl.highlightComment, null);
   assertEquals(onlyHl.sumamComment, null);
 
-  // 3. 수맘만 있을 때: 하이라이트 댓글은 null
+  // 3. 수맘 데이터만 있을 때도: 수맘 기능 비활성화로 둘 다 null
   const onlySm = prepareVodComments([], chatAct);
   assertEquals(onlySm.highlightComment, null);
-  assertNotEquals(onlySm.sumamComment, null);
+  assertEquals(onlySm.sumamComment, null);
 
   // 4. 둘 다 없을 때: 둘 다 null
   const neither = prepareVodComments([], { authors: {} });

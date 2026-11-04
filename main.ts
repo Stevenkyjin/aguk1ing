@@ -1,4 +1,4 @@
-// 2026.11.04 Ver. 2.4.18
+// 2026.11.04 Ver. 2.4.19
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -214,7 +214,6 @@ import {
   getTopChatters,
   getTopWatchers,
   isNightbotUser,
-  RANK_MEDALS,
   readAttendanceState,
   readChatActivityState,
   readDrawState,
@@ -952,28 +951,8 @@ async function handleNightbotRequest(
     return textResponse("");
   }
 
-  // !수맘 : 오늘의 수맘 TOP 10 — 실시간 채팅 순위 (engagement.ts, 나이트봇 제외)
-  if (/^수맘(\s|$)/.test(requestedQuery)) {
-    if (isNightbotTimer(req)) return textResponse("");
-    const chatAct = await readChatActivityState(blob).catch(() => ({
-      authors: {},
-    }));
-    const top = getTopChatters(chatAct, 10);
-    if (!top.length) return textResponse("🏆 아직 집계된 채팅 내역이 없어요.");
-    const validAuthors = Object.entries(chatAct.authors)
-      .filter(([id, a]) => !isNightbotUser(a.author, id))
-      .map(([_, a]) => a);
-    const total = validAuthors.reduce((s, a) => s + a.count, 0);
-    const lines = top.slice(0, 5).map((c, i) => {
-      const pct = total > 0 ? ((c.count / total) * 100).toFixed(1) : "0.0";
-      const medal = RANK_MEDALS[i] ?? `${i + 1}위`;
-      return `${medal}${c.author}(${c.count}회,${pct}%)`;
-    });
-    return textResponse(`🏆 수맘 TOP 5: ${lines.join(" ")}`);
-  }
-
-  // !수맘시청 / !내시청 / !내기록 : 시청기록 및 체류시간 집계 기능 비활성화 (2.4.18)
-  if (/^(수맘시청|내시청|내기록)(\s|$)/.test(requestedQuery)) {
+  // !수맘 / !수맘시청 / !내시청 / !내기록 : 수맘 랭킹 및 시청기록 집계 기능 전면 비활성화 (2.4.19)
+  if (/^(수맘|수맘시청|내시청|내기록)(\s|$)/.test(requestedQuery)) {
     return textResponse("");
   }
 
@@ -1633,7 +1612,7 @@ async function route(
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.18",
+        version: "2.4.19",
         latencyMs: Date.now() - start,
         timestamp: kstIso,
       });

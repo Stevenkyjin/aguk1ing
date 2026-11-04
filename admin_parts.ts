@@ -1,4 +1,4 @@
-// 2026.11.04 Ver. 2.4.18
+// 2026.11.04 Ver. 2.4.19
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -196,9 +196,6 @@ function buildChannelCommands() {
     // !참여 → 시청자 즉석 추첨/룰렛 응모 (engagement.ts, 2.2.0)
     { label: "!참여 명령어", kind: "command", name: "!참여", needsKey: false, coolDown: 3,
       text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=참여%20$(querystring)&user=$(user)" + keyParam + ")" },
-    // !수맘 → 오늘의 수맘 TOP 10 실시간 채팅 순위 (engagement.ts, 2.2.0)
-    { label: "!수맘 명령어", kind: "command", name: "!수맘", needsKey: false, coolDown: 5,
-      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=수맘" + keyParam + ")" },
     // !요약 → 실시간 방송 상황 AI/데이터 요약 (summary.ts, 2.2.0)
     { label: "!요약 명령어", kind: "command", name: "!요약", needsKey: false, coolDown: 5,
       text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=요약" + keyParam + ")" }
