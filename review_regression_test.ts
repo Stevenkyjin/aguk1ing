@@ -245,24 +245,24 @@ Deno.test("채널 잠금(Channel-Lock): '아구' 및 '아구이뽀' 채널 허�
     },
   });
 
-  // 1. ch=아구 & q=수맘
+  // 1. ch=아구 & q=수맘 (수맘 랭킹 비활성화로 200 OK 빈 응답 반환 검증, 2.4.19)
   const res1 = await handleRequest(
     new Request("http://localhost/?ch=" + encodeURIComponent("아구") + "&q=수맘"),
     blob,
   );
   assertEquals(res1.status, 200);
   const text1 = await res1.text();
-  assert(text1.includes("수맘 TOP"));
+  assertEquals(text1, "");
   assert(!text1.includes("채널 잠금"));
 
-  // 2. ch=아구 & q=!수맘 (선행 느낌표 허용)
+  // 2. ch=아구 & q=!수맘 (선행 느낌표 허용 및 200 OK 빈 응답 반환)
   const res2 = await handleRequest(
     new Request("http://localhost/?ch=" + encodeURIComponent("아구") + "&q=!수맘"),
     blob,
   );
   assertEquals(res2.status, 200);
   const text2 = await res2.text();
-  assert(text2.includes("수맘 TOP"));
+  assertEquals(text2, "");
 
   // 3. ch=아구이뽀 & q=!수맘시청 (기능 비활성화로 200 OK 빈 응답 반환 검증, 2.4.18)
   const res3 = await handleRequest(

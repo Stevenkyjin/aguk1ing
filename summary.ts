@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.04 Ver. 2.4.19
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -121,10 +121,6 @@ function buildFactSummary(
     parts.push(`최근 ${tag} 구간: ${clockFromMs(latest.atMs)}`);
   }
 
-  if (topChatters.length) {
-    parts.push(`수맘 1위: ${topChatters[0].author}(${topChatters[0].count}회)`);
-  }
-
   if (stackText) {
     parts.push(stackText);
   }
@@ -211,11 +207,6 @@ export async function generateStreamSummary(
         })`;
       });
 
-      // 수맘 TOP 5
-      const chatterLines = topChatters.map(
-        (c, i) => `${i + 1}위 ${c.author}: ${c.count}회`,
-      );
-
       const prompt = isLive
         ? [
           "당신은 유튜브 라이브 방송의 실시간 요약 봇입니다.",
@@ -233,10 +224,6 @@ export async function generateStreamSummary(
           highlightLines.length
             ? `[채팅 폭발 구간]\n${highlightLines.join("\n")}`
             : "[채팅 폭발 구간] 아직 없음",
-          "",
-          chatterLines.length
-            ? `[채팅 순위]\n${chatterLines.join("\n")}`
-            : "[채팅 순위] 데이터 없음",
           "",
           `[현재 스택] ${stackText}`,
           "",
@@ -259,10 +246,6 @@ export async function generateStreamSummary(
           highlightLines.length
             ? `[주요 명장면 구간]\n${highlightLines.join("\n")}`
             : "[주요 명장면 구간] 없음",
-          "",
-          chatterLines.length
-            ? `[채팅 순위]\n${chatterLines.join("\n")}`
-            : "[채팅 순위] 데이터 없음",
           "",
           `[최종 스택] ${stackText}`,
           "",

@@ -1,4 +1,4 @@
-// 2026.11.03 Ver. 2.4.16
+// 2026.11.04 Ver. 2.4.19
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -59,9 +59,7 @@ import { banUser, listSavedBans, pollLiveChat, postVodComment } from "./youtube_
 import {
   type ChatActivityState,
   formatMention,
-  formatSumamComment,
   getTopChatters,
-  RANK_MEDALS,
   readAttendanceState,
   readChatActivityState,
 } from "./engagement.ts";
@@ -1297,17 +1295,6 @@ export function buildStreamSettlement(
   if (engagement?.attendanceFirst) {
     lines.push(`🥇 오늘 출석 1등: ${formatMention(engagement.attendanceFirst)}`);
   }
-  if (engagement?.topChatters?.length) {
-    const total = engagement.topChatters.reduce((s, c) => s + c.count, 0) || 1;
-    const chattersText = engagement.topChatters
-      .map((c, i) => {
-        const pct = ((c.count / total) * 100).toFixed(1);
-        const medal = RANK_MEDALS[i] ?? `${i + 1}위`;
-        return `${medal} ${formatMention(c.author)}(${c.count}회, ${pct}%)`;
-      })
-      .join(" · ");
-    lines.push(`🏆 오늘의 수맘 TOP ${engagement.topChatters.length}: ${chattersText}`);
-  }
   lines.push("오늘도 방송 수고 많으셨습니다! 🎉");
   return {
     title: "방송 결산",
@@ -1345,17 +1332,17 @@ async function notifyStreamSettlement(
 }
 
 /**
- * 방송 종료 후 VOD에 등록할 하이라이트 타임라인 댓글과 수맘 TOP 10 댓글을 개별 분리하여 생성한다.
+ * 방송 종료 후 VOD에 등록할 하이라이트 타임라인 댓글을 생성한다. (수맘 랭킹은 비활성화)
  */
 export function prepareVodComments(
   highlights: Highlight[] | undefined | null,
-  chatAct: ChatActivityState | undefined | null,
+  _chatAct?: ChatActivityState | undefined | null,
 ): { highlightComment: string | null; sumamComment: string | null } {
   const hl = (highlights && highlights.length) ? formatHighlightComment(highlights).trim() : null;
-  const sm = chatAct ? formatSumamComment(chatAct, 10).trim() : null;
+  // 수맘 랭킹 기능 전면 비활성화(OFF)로 VOD 댓글 작성 제외 (2.4.19)
   return {
     highlightComment: hl || null,
-    sumamComment: sm || null,
+    sumamComment: null,
   };
 }
 

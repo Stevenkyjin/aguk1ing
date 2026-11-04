@@ -389,11 +389,12 @@ Deno.test("수맘: 레거시 이름 접두어 시청자의 총합과 점유율�
   const hook = telegramCommands(memoryBlob({ [CHAT_ACTIVITY_KEY]: state }),
     new URL("https://example.val.run"));
   const reply = await hook("수맘", "", "steven");
-  assertEquals(reply?.suffix, "총 2명 (4채팅)");
-  assertEquals((reply?.body as { lines: string[] }).lines.join("\n"), telegram);
+  assertEquals(reply?.title, "🏆 오늘의 수맘 TOP 10");
+  assertEquals(reply?.suffix, "비활성화");
+  assertEquals((reply?.body as { lines: string[] }).lines[0].includes("비활성화"), true);
 });
 
-Deno.test("오늘의 수맘 TOP 10: 텔레그램 /chatters 및 /수맘 명령어 응답 검증", async () => {
+Deno.test("오늘의 수맘 TOP 10: 텔레그램 /chatters 및 /수맘 명령어 비활성화 응답 검증 (2.4.19)", async () => {
   const blob = memoryBlob({
     [CHAT_ACTIVITY_KEY]: {
       videoId: "v123",
@@ -406,12 +407,9 @@ Deno.test("오늘의 수맘 TOP 10: 텔레그램 /chatters 및 /수맘 명령어
   const hook = telegramCommands(blob, new URL("https://example.val.run"));
   const rep = await hook("수맘", "", "steven");
   assertEquals(rep?.title, "🏆 오늘의 수맘 TOP 10");
-  assertEquals(rep?.suffix, "총 2명 (23채팅)");
+  assertEquals(rep?.suffix, "비활성화");
   const lines = (rep?.body as { lines: string[] }).lines.join("\n");
-  assertEquals(lines.includes("시청자A") && lines.includes("15회"), true);
-  assertEquals(lines.includes("시청자B") && lines.includes("8회"), true);
-  // 점유율(%) 표시 확인
-  assertEquals(lines.includes("%"), true);
+  assertEquals(lines.includes("비활성화(OFF)"), true);
 });
 
 Deno.test("시청자 즉석 추첨: 시작, 참여(1인 1참여), 당첨자 추첨, 초기화", async () => {
