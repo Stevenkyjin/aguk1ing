@@ -7165,47 +7165,48 @@ function escText(v) { return escHtml(v); } // theme.ts THEME_JS
 let chCmds = [];
 function buildChannelCommands() {
   const enc = encodeURIComponent(chSetChannel);
-  const key = chSetKey || "\uACF5\uC6A9key";
+  const validKey = (chSetKey && chSetKey !== "\uACF5\uC6A9key") ? chSetKey : "";
+  const keyParam = validKey ? "&key=" + validKey : "";
   const origin = location.origin;
   // Nightbot $(urlfetch ...)\uB294 \uCEE4\uC2A4\uD140 \uD5E4\uB354\uB97C \uBCF4\uB0BC \uC218 \uC5C6\uC5B4 ?key= \uBC29\uC2DD\uC774 \uD544\uC218\uB2E4.
   // \uC11C\uBC84 \uAC04 \uD638\uCD9C(cron\xB7toonation \uC911\uACC4\xB7CF \uC6CC\uCEE4)\uC740 \uD5E4\uB354(x-stack-key \uB4F1)\uB97C \uC4F8 \uAC83 (?key= \uC0AC\uC6A9 \uC2DC Warning).
   // \uCC44\uB110 \uC804\uC6A9 key\uB294 \uADF8 \uCC44\uB110\uC5D0\uB9CC \uD1B5\uD574\uC11C \uB178\uCD9C \uBC94\uC704\uAC00 \uC81C\uD55C\uB41C\uB2E4. \uC758\uC2EC\uB418\uBA74 \uC704\uC5D0\uC11C \uB2E4\uC2DC \uB9CC\uB4E4\uAE30.
   return [
-    { label: "!\uC2A4\uD0DD \uBA85\uB839\uC5B4", kind: "command", name: "!\uC2A4\uD0DD", needsKey: true,
+    { label: "!\uC2A4\uD0DD \uBA85\uB839\uC5B4", kind: "command", name: "!\uC2A4\uD0DD", needsKey: false,
       // \uBA85\uB839\uC744 \uCE5C \uC0AC\uB78C\uC740 Nightbot \uC774 Nightbot-User \uD5E4\uB354\uB85C \uC54C\uB824 \uC900\uB2E4. \uC608\uC804\uC758 &u=$(eval \u2026"$(user)"\u2026) \uB294
       // \uB2C9\uB124\uC784\uC744 JS \uBB38\uC790\uC5F4 \uC548\uC5D0 \uADF8\uB300\uB85C \uB123\uC5B4\uC11C \uB530\uC634\uD45C\uAC00 \uB4E0 \uB2C9\uB124\uC784\uC774\uBA74 \uAE68\uC9C8 \uC218 \uC788\uC5B4 \uBE90\uB2E4. (1.3.0)
-      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=$(querystring)&key=" + key + ")" },
+      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=$(querystring)" + keyParam + ")" },
     { label: "\uC2A4\uD0DD \uD0C0\uC774\uBA38", kind: "timer", name: "\uC2A4\uD0DD \uD0C0\uC774\uBA38", needsKey: false,
       interval: "*/15 * * * *", enabled: true,
       text: "$(urlfetch " + origin + "/?ch=" + enc + ")" },
     { label: "!\uC5D1\uC140 \uBA85\uB839\uC5B4", kind: "command", name: "!\uC5D1\uC140", needsKey: true,
-      text: "$(urlfetch " + EXCEL_ORIGIN + "/?ch=" + enc + "&q=$(querystring)&key=" + key + ")" },
+      text: "$(urlfetch " + EXCEL_ORIGIN + "/?ch=" + enc + "&q=$(querystring)" + (validKey ? "&key=" + validKey : "&key=\uCC44\uB110key\uD544\uC694") + ")" },
     // \uC5D1\uC140 \uD0C0\uC774\uBA38\uB294 "!\uC5D1\uC140"(\uC544\uBB34\uAC83\uB3C4 \uC548 \uBD99\uC778 \uAC83)\uACFC \uAC19\uC740 \uC8FC\uC18C\uB77C \uBB38\uAD6C\uAC00 \uB611\uAC19\uB2E4. (q= \uBE48 \uAC12)
     // \uC608\uC804 \uD0C0\uC774\uBA38 \uC8FC\uC18C(q=\uC624\uB298)\uB85C \uC640\uB3C4 excel.ts \uAC00 \uD0C0\uC774\uBA38\uBA74 "!\uC5D1\uC140"\uACFC \uAC19\uAC8C \uB2F5\uD558\uBBC0\uB85C \uB2E4\uC2DC \uC801\uC6A9\uD558\uC9C0 \uC54A\uC544\uB3C4 \uB41C\uB2E4.
     { label: "\uC5D1\uC140 \uD0C0\uC774\uBA38", kind: "timer", name: "\uC5D1\uC140 \uD0C0\uC774\uBA38", needsKey: true,
       interval: "*/30 * * * *", enabled: false, auto: true,
-      text: "$(urlfetch " + EXCEL_ORIGIN + "/?ch=" + enc + "&q=&key=" + key + ")" },
+      text: "$(urlfetch " + EXCEL_ORIGIN + "/?ch=" + enc + "&q=" + (validKey ? "&key=" + validKey : "&key=\uCC44\uB110key\uD544\uC694") + ")" },
     // !\uD638\uCD9C \uC9C4 \u2192 \uD154\uB808\uADF8\uB7A8 \uC54C\uB9BC (call.ts, 1.5.0). \uC11C\uBC84\uC5D0\uB3C4 \uAC19\uC740 \uB300\uC0C1 5\uBD84 \uCFE8\uD0C0\uC784\uC774 \uC788\uB2E4.
-    { label: "!\uD638\uCD9C \uBA85\uB839\uC5B4", kind: "command", name: "!\uD638\uCD9C", needsKey: true, coolDown: 10,
-      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uD638\uCD9C%20$(querystring)&key=" + key + ")" },
+    { label: "!\uD638\uCD9C \uBA85\uB839\uC5B4", kind: "command", name: "!\uD638\uCD9C", needsKey: false, coolDown: 10,
+      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uD638\uCD9C%20$(querystring)" + keyParam + ")" },
     // !\uC2E0\uACE0 \u2192 \uD154\uB808\uADF8\uB7A8 \uAE34\uAE09 \uC54C\uB9BC (report.ts, 2.0.0). \uC2DC\uCCAD\uC790 \uCC44\uD305 \uC2E0\uACE0 \uC811\uC218.
-    { label: "!\uC2E0\uACE0 \uBA85\uB839\uC5B4", kind: "command", name: "!\uC2E0\uACE0", needsKey: true, coolDown: 5,
-      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uC2E0\uACE0%20$(querystring)&key=" + key + ")" },
+    { label: "!\uC2E0\uACE0 \uBA85\uB839\uC5B4", kind: "command", name: "!\uC2E0\uACE0", needsKey: false, coolDown: 5,
+      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uC2E0\uACE0%20$(querystring)" + keyParam + ")" },
     // !\uCD9C\uC11D \u2192 \uC2DC\uCCAD\uC790 \uCD9C\uC11D\uCCB4\uD06C (engagement.ts, 2.2.0)
-    { label: "!\uCD9C\uC11D \uBA85\uB839\uC5B4", kind: "command", name: "!\uCD9C\uC11D", needsKey: true, coolDown: 5,
-      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uCD9C\uC11D%20$(querystring)&key=" + key + ")" },
+    { label: "!\uCD9C\uC11D \uBA85\uB839\uC5B4", kind: "command", name: "!\uCD9C\uC11D", needsKey: false, coolDown: 5,
+      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uCD9C\uC11D%20$(querystring)&user=$(user)" + keyParam + ")" },
     // !\uCC38\uC5EC \u2192 \uC2DC\uCCAD\uC790 \uC989\uC11D \uCD94\uCCA8/\uB8F0\uB81B \uC751\uBAA8 (engagement.ts, 2.2.0)
-    { label: "!\uCC38\uC5EC \uBA85\uB839\uC5B4", kind: "command", name: "!\uCC38\uC5EC", needsKey: true, coolDown: 3,
-      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uCC38\uC5EC%20$(querystring)&key=" + key + ")" },
+    { label: "!\uCC38\uC5EC \uBA85\uB839\uC5B4", kind: "command", name: "!\uCC38\uC5EC", needsKey: false, coolDown: 3,
+      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uCC38\uC5EC%20$(querystring)&user=$(user)" + keyParam + ")" },
     // !\uC218\uB9D8 \u2192 \uC624\uB298\uC758 \uC218\uB9D8 TOP 10 \uC2E4\uC2DC\uAC04 \uCC44\uD305 \uC21C\uC704 (engagement.ts, 2.2.0)
     { label: "!\uC218\uB9D8 \uBA85\uB839\uC5B4", kind: "command", name: "!\uC218\uB9D8", needsKey: false, coolDown: 5,
-      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uC218\uB9D8" + (key ? "&key=" + key : "") + ")" },
+      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uC218\uB9D8" + keyParam + ")" },
     // !\uC218\uB9D8\uC2DC\uCCAD \u2192 \uC624\uB298\uC758 \uC218\uB9D8 \uCCB4\uB958\uC2DC\uAC04 \uC21C\uC704 \uBC0F \uAC1C\uC778 \uC2DC\uCCAD\uAE30\uB85D \uC870\uD68C (engagement.ts, 2.4.14)
     { label: "!\uC218\uB9D8\uC2DC\uCCAD \uBA85\uB839\uC5B4", kind: "command", name: "!\uC218\uB9D8\uC2DC\uCCAD", needsKey: false, coolDown: 5,
-      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uC218\uB9D8\uC2DC\uCCAD%20$(querystring)&user=$(user)" + (key ? "&key=" + key : "") + ")" },
+      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uC218\uB9D8\uC2DC\uCCAD%20$(querystring)&user=$(user)" + keyParam + ")" },
     // !\uC694\uC57D \u2192 \uC2E4\uC2DC\uAC04 \uBC29\uC1A1 \uC0C1\uD669 AI/\uB370\uC774\uD130 \uC694\uC57D (summary.ts, 2.2.0)
     { label: "!\uC694\uC57D \uBA85\uB839\uC5B4", kind: "command", name: "!\uC694\uC57D", needsKey: false, coolDown: 5,
-      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uC694\uC57D" + (key ? "&key=" + key : "") + ")" }
+      text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=\uC694\uC57D" + keyParam + ")" }
   ];
 }
 function renderChannelCommands() {
@@ -23585,7 +23586,7 @@ async function handleNightbotRequest(req, url, blob) {
   const requestedQuery = toNfc(rawQ.replace(/^!\s*/, ""));
   const channel = getValidatedChannel(url.searchParams.get("ch"));
   if (!channel) return textResponse("\uCC44\uB110\uBA85\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694.", 200);
-  const isReadOnlyViewerQuery = /^(수맘|수맘시청|내시청|내기록|요약|출석명단|출석\s+명단)(\s|$)/.test(requestedQuery);
+  const isReadOnlyViewerQuery = /^(수맘|수맘시청|내시청|내기록|요약|출석명단|출석\s+명단|출석|출첵|참여|호출|신고)(\s|$)/.test(requestedQuery) || /^(스택(\s+(조회|현황))?|현재스택|스택조회)$/.test(requestedQuery);
   if (requestedQuery && !isReadOnlyViewerQuery && !checkNightbotApiKey(req) && !await checkChannelKey(req, channel, blob)) return forbiddenResponse();
   if (/^호출(\s|$)/.test(requestedQuery)) {
     if (isNightbotTimer(req)) return textResponse("");
@@ -24090,7 +24091,7 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.16",
+        version: "2.4.17",
         latencyMs: Date.now() - start,
         timestamp: kstIso
       });
