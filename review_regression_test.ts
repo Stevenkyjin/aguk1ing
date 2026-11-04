@@ -1,4 +1,4 @@
-// 2026.11.04 Ver. 2.4.21
+// 2026.11.04 Ver. 2.4.22
 import {
   assert,
   assertEquals,
@@ -20,6 +20,7 @@ import { restoreBackup } from "./ops.ts";
 import { applyStackAction, readStack } from "./stack.ts";
 import { telegramCommandsEnabled } from "./notify.ts";
 import { telegramCommands } from "./tg_commands.ts";
+import { cronResetEnabled } from "./cron.ts";
 
 function memoryBlob(seed: Record<string, unknown> = {}) {
   const data = new Map(Object.entries(seed));
@@ -356,4 +357,30 @@ Deno.test("텔레그램 원격 봇 명령어 전면 비활성화(완전 셧다�
     if (origEnv !== undefined) Deno.env.set("TG_COMMANDS_ENABLED", origEnv);
     else Deno.env.delete("TG_COMMANDS_ENABLED");
   }
+});
+
+Deno.test("스택 자동 초기화 크론 및 후원/공지 수신 엔드포인트 전면 비활성화 검증 (2.4.22)", async () => {
+  // 1. 크론 자동 초기화 기본값 비활성화(false) 검증
+  assertEquals(cronResetEnabled(), false);
+
+  // 2. /api/donation 호출 시 전면 비활성화 안내 반환
+  const { blob } = memoryBlob();
+  const resDonation = await handleRequest(
+    new Request("http://localhost/api/donation", { method: "POST", body: "{}" }),
+    blob,
+  );
+  assertEquals(resDonation.status, 200);
+  const jsonDonation = await resDonation.json();
+  assertEquals(jsonDonation.ok, false);
+  assert(jsonDonation.message.includes("비활성화(OFF)"));
+
+  // 3. /admin/announcement-run-due 호출 시 전면 비활성화 안내 반환
+  const resRunDue = await handleRequest(
+    new Request("http://localhost/admin/announcement-run-due", { method: "POST" }),
+    blob,
+  );
+  assertEquals(resRunDue.status, 200);
+  const jsonRunDue = await resRunDue.json();
+  assertEquals(jsonRunDue.ok, false);
+  assert(jsonRunDue.message.includes("비활성화(OFF)"));
 });

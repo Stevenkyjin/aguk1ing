@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.4.22] - 2026-11-04
+
+### Changed
+- **크론 스케줄러 및 후원/예약 공지 수신 인프라 전면 비활성화 (Total Background & Cron Shutdown)**:
+  - 매일 06:00 KST 스택 자동 초기화 크론 전면 비활성화 (`cron.ts`: `CRON_RESET_DEFAULT = false`).
+  - 외부 1분 주기 예약 공지 수신 엔드포인트 전면 비활성화 (`main.ts`: `/admin/announcement-run-due` 호출 시 즉시 200 반환 및 타이머 동기화/크론 송출 차단).
+  - 투네이션 후원 중계 및 수신 API 전면 비활성화 (`main.ts`: `/api/donation` 호출 시 즉시 차단 메시지 반환).
+  - 회귀 단위 테스트 추가 및 전체 190개 테스트 100% 통과.
+
 ## [2.4.21] - 2026-11-04
 
 ### Changed

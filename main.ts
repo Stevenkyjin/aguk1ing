@@ -1,4 +1,4 @@
-// 2026.11.04 Ver. 2.4.21
+// 2026.11.04 Ver. 2.4.22
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -1639,7 +1639,7 @@ async function route(
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.21",
+        version: "2.4.22",
         latencyMs: Date.now() - start,
         timestamp: kstIso,
       });
@@ -1668,6 +1668,14 @@ async function route(
     );
   }
   if (url.pathname === "/api/donation") {
+    // ── [기능 OFF] 후원 중계 및 적립 API 전면 비활성화 (2.4.22) ──
+    const DONATION_API_ENABLED = false;
+    if (!DONATION_API_ENABLED) {
+      return jsonResponse({
+        ok: false,
+        message: "후원 적립 기능이 전면 비활성화(OFF)되어 있습니다.",
+      }, 200);
+    }
     const res = await handleDonationApi(req, url, blob);
     // 상태 점검 카드용: 마지막 후원 수신 (인증 실패는 기록하지 않음)
     if (req.method === "POST" && res.status !== 401 && res.status !== 403) {
@@ -1778,6 +1786,14 @@ async function route(
     return handleAnnouncementSchedule(req, url, blob);
   }
   if (url.pathname === "/admin/announcement-run-due") {
+    // ── [기능 OFF] 예약 공지 및 크론 1분 발송기 전면 비활성화 (2.4.22) ──
+    const RUN_DUE_ENABLED = false;
+    if (!RUN_DUE_ENABLED) {
+      return jsonResponse({
+        ok: false,
+        message: "예약 공지 및 크론 발송기가 전면 비활성화(OFF)되어 있습니다.",
+      }, 200);
+    }
     const res = await handleAnnouncementRunDue(req, url, blob);
     if (res.status === 401 || res.status === 403) {
       reportSecurityIncident(
