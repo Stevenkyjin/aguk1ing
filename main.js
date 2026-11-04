@@ -5788,6 +5788,10 @@ async function handleExcelRequest(req) {
       return textResponse(undone);
     }
     if (q !== null) {
+      const EXCEL_CHAT_COMMANDS_ENABLED = false;
+      if (!EXCEL_CHAT_COMMANDS_ENABLED && !isAdminPath) {
+        return textResponse("");
+      }
       const byKey = admin ? checkExcelApiKey(req) || await checkExcelChannelKey(req, channel) : keyed;
       const byAdmin = admin && isAdminPath && req.method === "POST" && sameOrigin(req, url);
       if (!byKey && !byAdmin) {
@@ -13897,6 +13901,14 @@ async function handleDonationApi(req, url, blob) {
   reportResolved(blob, "donation_secret").catch(() => {
   });
   if (!checkDonationApiKey(req)) return forbiddenResponse();
+  const DONATION_AUTO_ACCUMULATE_ENABLED = false;
+  if (!DONATION_AUTO_ACCUMULATE_ENABLED) {
+    return jsonResponse({
+      ok: true,
+      status: "disabled",
+      message: "\uD6C4\uC6D0 \uC790\uB3D9 \uC801\uB9BD \uAE30\uB2A5\uC774 \uD604\uC7AC \uBE44\uD65C\uC131\uD654\uB418\uC5B4 \uC788\uC2B5\uB2C8\uB2E4."
+    }, 200);
+  }
   const queryKeyWarn = usedQueryKey(req, [
     "x-donation-key",
     "x-stack-key"
@@ -16631,10 +16643,11 @@ function reportMaxPerUser() {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_MAX_PER_USER") : "") || "");
   return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 10;
 }
+var AUTO_TIMEOUT_DEFAULT = false;
 function autoTimeoutEnabled() {
   const env3 = typeof Deno !== "undefined" ? Deno.env.get("YT_AUTO_TIMEOUT") : void 0;
-  if (env3 !== void 0) return env3.trim() !== "0";
-  return true;
+  if (env3 !== void 0) return env3.trim() === "1";
+  return AUTO_TIMEOUT_DEFAULT;
 }
 function autoTimeoutAt() {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_REPORT_TIMEOUT_AT") : "") || "");
@@ -16978,10 +16991,11 @@ function formatModHits(hits) {
   ].filter(Boolean);
 }
 var SPAM_TRACKER_KEY = "ytchat_spam_tracker";
+var SPAM_TIMEOUT_DEFAULT = false;
 function spamTimeoutEnabled() {
   const env3 = typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_TIMEOUT") : void 0;
-  if (env3 !== void 0) return env3.trim() !== "0";
-  return true;
+  if (env3 !== void 0) return env3.trim() === "1";
+  return SPAM_TIMEOUT_DEFAULT;
 }
 function spamWindowMs() {
   const v = Number((typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_WINDOW_SEC") : "") || "");
@@ -21080,7 +21094,9 @@ function buildStreamSettlement(s, endIso, donation, stack, engagement) {
     }
   };
 }
+var SETTLEMENT_CARD_ENABLED = false;
 async function notifyStreamSettlement(blob, s, endIso) {
+  if (!SETTLEMENT_CARD_ENABLED) return;
   try {
     const [donation, stack, attendance, chatAct] = await Promise.all([
       readDonationToday(blob, PRIMARY_CHANNEL),
@@ -21107,7 +21123,14 @@ async function notifyStreamSettlement(blob, s, endIso) {
     console.error("\uBC29\uC1A1 \uACB0\uC0B0 \uC804\uC1A1 \uC2E4\uD328:", String(err));
   }
 }
+var VOD_COMMENTS_ENABLED = false;
 function prepareVodComments(highlights, _chatAct) {
+  if (!VOD_COMMENTS_ENABLED) {
+    return {
+      highlightComment: null,
+      sumamComment: null
+    };
+  }
   const hl = highlights && highlights.length ? formatHighlightComment(highlights).trim() : null;
   return {
     highlightComment: hl || null,
@@ -23415,6 +23438,10 @@ async function handleNightbotRequest(req, url, blob) {
   const requestedQuery = toNfc(rawQ.replace(/^!\s*/, ""));
   const channel = getValidatedChannel(url.searchParams.get("ch"));
   if (!channel) return textResponse("\uCC44\uB110\uBA85\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694.", 200);
+  const NIGHTBOT_CHAT_COMMANDS_ENABLED = false;
+  if (!NIGHTBOT_CHAT_COMMANDS_ENABLED) {
+    return textResponse("");
+  }
   const isReadOnlyViewerQuery = /^(수맘|수맘시청|내시청|내기록|요약|출석명단|출석\s+명단|출석|출첵|참여|호출|신고)(\s|$)/.test(requestedQuery) || /^(스택(\s+(조회|현황))?|현재스택|스택조회)$/.test(requestedQuery);
   if (requestedQuery && !isReadOnlyViewerQuery && !checkNightbotApiKey(req) && !await checkChannelKey(req, channel, blob)) return forbiddenResponse();
   if (/^호출(\s|$)/.test(requestedQuery)) {
@@ -23641,8 +23668,12 @@ async function route(req, url, blob) {
     if (!adminUser) return adminLoginPage(url.searchParams.has("loggedout"));
     return htmlResponse(renderAdminHtml(), 200, NO_FRAME_HEADERS);
   }
+  const MONITOR_OVERLAY_ENABLED = false;
   if (url.pathname === "/monitor") {
     if (url.searchParams.get("ch")?.trim()) {
+      if (!MONITOR_OVERLAY_ENABLED) {
+        return htmlResponse("<!-- OBS Monitor Badge Disabled (2.4.20) -->", 200);
+      }
       const channel = getValidatedChannel(url.searchParams.get("ch"));
       const [look, stack] = channel ? await Promise.all([
         readMonitorLook(blob, channel).catch(() => null),
@@ -23659,7 +23690,11 @@ async function route(req, url, blob) {
     }
     return htmlResponse(renderMonitorHtml(false), 200, NO_FRAME_HEADERS);
   }
+  const GOAL_OVERLAY_ENABLED = false;
   if (url.pathname === "/goal") {
+    if (!GOAL_OVERLAY_ENABLED) {
+      return htmlResponse("<!-- OBS Goal Overlay Disabled (2.4.20) -->", 200);
+    }
     const channel = getValidatedChannel(url.searchParams.get("ch"));
     if (!channel) {
       return htmlResponse("<!doctype html><title>\uD6C4\uC6D0 \uBAA9\uD45C</title>", 200);
@@ -23720,7 +23755,11 @@ async function route(req, url, blob) {
       target
     });
   }
+  const DRAW_OVERLAY_ENABLED = false;
   if (url.pathname === "/draw" || url.pathname === "/overlay/draw") {
+    if (!DRAW_OVERLAY_ENABLED) {
+      return htmlResponse("<!-- OBS Draw Overlay Disabled (2.4.20) -->", 200);
+    }
     return htmlResponse(renderDrawOverlay());
   }
   if (url.pathname === "/api/draw") {
@@ -23874,7 +23913,7 @@ async function route(req, url, blob) {
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.19",
+        version: "2.4.20",
         latencyMs: Date.now() - start,
         timestamp: kstIso
       });

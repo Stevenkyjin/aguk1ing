@@ -5343,6 +5343,10 @@ async function handleExcelRequest(req) {
       return textResponse(undone);
     }
     if (q !== null) {
+      const EXCEL_CHAT_COMMANDS_ENABLED = false;
+      if (!EXCEL_CHAT_COMMANDS_ENABLED && !isAdminPath) {
+        return textResponse("");
+      }
       const byKey = admin ? checkExcelApiKey(req) || await checkExcelChannelKey(req, channel) : keyed;
       const byAdmin = admin && isAdminPath && req.method === "POST" && sameOrigin(req, url);
       if (!byKey && !byAdmin) {
