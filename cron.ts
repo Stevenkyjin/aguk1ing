@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.04 Ver. 2.4.22
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -95,7 +95,21 @@ async function resetChannel(channel: string): Promise<{ ok: boolean; detail: str
   return { ok: false, detail };
 }
 
+// ── [기능 OFF] 매일 06:00 스택 자동 초기화 크론 전면 비활성화 (2.4.22) ──
+// 다시 켤 때는 환경변수 CRON_RESET_ENABLED=1 로 설정하거나 아래 CRON_RESET_DEFAULT = true 로 변경
+export const CRON_RESET_DEFAULT = false;
+
+export function cronResetEnabled(): boolean {
+  const env = typeof Deno !== "undefined" ? Deno.env.get("CRON_RESET_ENABLED") : undefined;
+  if (env !== undefined) return env.trim() === "1";
+  return CRON_RESET_DEFAULT;
+}
+
 export default async function (_interval: Interval) {
+  if (!cronResetEnabled()) {
+    console.log("[cron] 스택 자동 초기화 크론이 전면 비활성화(OFF)되어 즉시 종료합니다.");
+    return;
+  }
   // 매일 06:00 KST 시간대가 아니면 즉시 건너뜀 (Val Town 크론이 매시간 또는 잘못 트리거되어도 오작동 방지)
   if (!isKst06Hour()) {
     const kstH = new Date(Date.now() + 9 * 3_600_000).getUTCHours();
