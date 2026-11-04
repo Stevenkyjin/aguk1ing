@@ -553,7 +553,7 @@ Deno.test("findChatterRecord & formatUserWatchRecord: 개인 시청 기록 상�
   assertEquals(msg3, "⏱️ '없는사람'님의 시청/채팅 기록을 찾을 수 없어요.");
 });
 
-Deno.test("formatSumamComment & formatSumamTelegram: 체류 시간(duration) 병기 검증", () => {
+Deno.test("formatSumamComment & formatSumamTelegram: 체류 시간 미표기 및 순수 채팅수/비율 포맷 검증 (2.4.18)", () => {
   const state = {
     authors: {
       u1: { author: "유저A", count: 10, firstAt: "2026-11-02T01:00:00Z", lastAt: "2026-11-02T03:00:00Z" }, // 2시간
@@ -562,11 +562,13 @@ Deno.test("formatSumamComment & formatSumamTelegram: 체류 시간(duration) 병
   };
 
   const comment = formatSumamComment(state, 10);
-  assertEquals(comment.includes("유저A: 10회 (66.7%) (체류 2시간)"), true);
-  assertEquals(comment.includes("유저B: 5회 (33.3%)"), true); // 1분 미만은 깔끔하게 미표기
+  assertEquals(comment.includes("유저A: 10회 (66.7%)"), true);
+  assertEquals(comment.includes("체류"), false);
+  assertEquals(comment.includes("유저B: 5회 (33.3%)"), true);
 
   const tgLines = formatSumamTelegram(state, 10).join("\n");
-  assertEquals(tgLines.includes("유저A: **10회** (66.7%) · ⏱️ 체류 2시간"), true);
+  assertEquals(tgLines.includes("유저A: **10회** (66.7%)"), true);
+  assertEquals(tgLines.includes("체류"), false);
 });
 
 Deno.test("RANK_MEDALS: 1위~10위 왕관 및 메달·보석·스타 10개 뱃지 전수 적용 검증", () => {

@@ -264,14 +264,14 @@ Deno.test("채널 잠금(Channel-Lock): '아구' 및 '아구이뽀' 채널 허�
   const text2 = await res2.text();
   assert(text2.includes("수맘 TOP"));
 
-  // 3. ch=아구이뽀 & q=!수맘시청
+  // 3. ch=아구이뽀 & q=!수맘시청 (기능 비활성화로 200 OK 빈 응답 반환 검증, 2.4.18)
   const res3 = await handleRequest(
     new Request("http://localhost/?ch=" + encodeURIComponent("아구이뽀") + "&q=!수맘시청"),
     blob,
   );
   assertEquals(res3.status, 200);
   const text3 = await res3.text();
-  assert(text3.includes("수맘 시청 TOP"));
+  assertEquals(text3, "");
 
   // 4. 비인가 타 채널은 여전히 채널 잠금 차단
   const origSecret = Deno.env.get("STACK_API_SECRET");

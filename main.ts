@@ -1,4 +1,4 @@
-// 2026.11.04 Ver. 2.4.17
+// 2026.11.04 Ver. 2.4.18
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -210,8 +210,6 @@ import {
   checkAndClaimQuiz,
   findChatterRecord,
   formatDurationKst,
-  formatSumamWatchRanking,
-  formatUserWatchRecord,
   getChatterDurationMs,
   getTopChatters,
   getTopWatchers,
@@ -974,43 +972,9 @@ async function handleNightbotRequest(
     return textResponse(`🏆 수맘 TOP 5: ${lines.join(" ")}`);
   }
 
-  // !수맘시청 : 오늘의 수맘 체류 시간 TOP 5 또는 시청자별 시청기록 조회 (engagement.ts, 2.4.14)
-  if (/^수맘시청(\s|$)/.test(requestedQuery)) {
-    if (isNightbotTimer(req)) return textResponse("");
-    const chatAct = await readChatActivityState(blob).catch(() => ({
-      authors: {},
-    }));
-    const rawArg = requestedQuery.replace(/^수맘시청\s*/, "").trim();
-    const callerUser = (url.searchParams.get("user") ?? "").trim();
-
-    let target = "";
-    if (rawArg && rawArg !== "$(query)" && rawArg !== "$(querystring)" && rawArg !== "null") {
-      if (rawArg === "내기록" || rawArg === "내" || rawArg === "나") {
-        target = callerUser;
-      } else {
-        target = rawArg;
-      }
-    }
-
-    if (target) {
-      return textResponse(formatUserWatchRecord(chatAct, target));
-    }
-    return textResponse(formatSumamWatchRanking(chatAct, 5));
-  }
-
-  // !내시청 / !내기록 : 본인 시청 기록 직통 조회 (engagement.ts, 2.4.14)
-  if (/^(내시청|내기록)(\s|$)/.test(requestedQuery)) {
-    if (isNightbotTimer(req)) return textResponse("");
-    const chatAct = await readChatActivityState(blob).catch(() => ({
-      authors: {},
-    }));
-    const rawArg = requestedQuery.replace(/^(내시청|내기록)\s*/, "").trim();
-    const callerUser = (url.searchParams.get("user") ?? "").trim();
-    const target = (rawArg && rawArg !== "$(query)" && rawArg !== "$(querystring)") ? rawArg : callerUser;
-    if (!target || target === "$(user)") {
-      return textResponse("⏱️ 시청자 이름을 확인할 수 없어요. '!수맘시청 닉네임' 형태로 입력해보세요.");
-    }
-    return textResponse(formatUserWatchRecord(chatAct, target));
+  // !수맘시청 / !내시청 / !내기록 : 시청기록 및 체류시간 집계 기능 비활성화 (2.4.18)
+  if (/^(수맘시청|내시청|내기록)(\s|$)/.test(requestedQuery)) {
+    return textResponse("");
   }
 
   // !요약 : Gemini AI 방송 요약 — 방송시작~현재 요약본 (summary.ts, 쿨다운 10분)
@@ -1669,7 +1633,7 @@ async function route(
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.17",
+        version: "2.4.18",
         latencyMs: Date.now() - start,
         timestamp: kstIso,
       });
