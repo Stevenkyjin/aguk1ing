@@ -706,6 +706,7 @@ var init_core = __esm({
 var notify_exports = {};
 __export(notify_exports, {
   SECURITY_AUDIT_LOG_KEY: () => SECURITY_AUDIT_LOG_KEY,
+  TELEGRAM_COMMANDS_DEFAULT: () => TELEGRAM_COMMANDS_DEFAULT,
   TELEGRAM_WEBHOOK_PATH: () => TELEGRAM_WEBHOOK_PATH,
   TG_EVENTS: () => TG_EVENTS,
   actorFact: () => actorFact,
@@ -742,6 +743,7 @@ __export(notify_exports, {
   sendAlert: () => sendAlert,
   sendReport: () => sendReport,
   spanText: () => spanText,
+  telegramCommandsEnabled: () => telegramCommandsEnabled,
   telegramReady: () => telegramReady,
   telegramWebhookSecret: () => telegramWebhookSecret,
   won: () => won
@@ -1757,12 +1759,33 @@ async function handleTelegramWebhook(req, blob, hooks) {
     ok: true
   });
 }
+function telegramCommandsEnabled() {
+  const env2 = typeof Deno !== "undefined" ? Deno.env.get("TG_COMMANDS_ENABLED") : void 0;
+  if (env2 !== void 0) return env2.trim() === "1";
+  return TELEGRAM_COMMANDS_DEFAULT;
+}
 async function onMessage(blob, msg, hooks) {
   const text = String(msg.text ?? "").trim();
   if (!msg.chat) return;
   const cmd = parseCommand(text);
   if (cmd) {
     if (String(msg.chat.id) !== await chatId(blob)) return;
+    if (!telegramCommandsEnabled()) {
+      await sendHtml({
+        chat_id: msg.chat.id,
+        reply_parameters: {
+          message_id: msg.message_id,
+          allow_sending_without_reply: true
+        }
+      }, renderCard("warning", "\u26D4 \uBA85\uB839\uC5B4 \uBE44\uD65C\uC131\uD654 (\uC644\uC804 \uC167\uB2E4\uC6B4)", {
+        lines: [
+          "\uD604\uC7AC \uBD07\uC758 \uBAA8\uB4E0 \uD154\uB808\uADF8\uB7A8 \uC6D0\uACA9 \uBA85\uB839\uC5B4\uAC00 \uC804\uBA74 \uBE44\uD65C\uC131\uD654(OFF)\uB418\uC5C8\uC2B5\uB2C8\uB2E4.",
+          "\uAD00\uB9AC \uD654\uBA74 \uC6F9 \uB300\uC2DC\uBCF4\uB4DC(/admin)\uC5D0\uC11C\uB9CC \uC124\uC815 \uBC0F \uC870\uC791\uC774 \uAC00\uB2A5\uD569\uB2C8\uB2E4."
+        ]
+      })).catch(() => {
+      });
+      return;
+    }
     if (cmd.name === "status") {
       await replyStatus(blob, msg.chat.id, hooks.status);
       return;
@@ -2197,7 +2220,7 @@ async function clearLegacySecurityAlerts(blob) {
   }
   return removed;
 }
-var TELEGRAM_API, SETTINGS_KEY, ALERTS_KEY, ALERTS_GUARD_KEY, LINK_CODE_KEY, LINK_CODE_TTL_MS, LINK_CODE_DIGITS, LINK_HIT_KEY, REMIND_MS, REMIND_MAX_MS, ACTIONS_KEY, ACTIONS_GUARD_KEY, ACTIONS_KEEP_MS, ACTIONS_MAX, ACTION_MSGS_MAX, WEBHOOK_KEY, TELEGRAM_WEBHOOK_PATH, WEBHOOK_REFRESH_MS, BOT_COMMANDS, KO_COMMANDS, DOT, LEVEL_BADGE, scrub, HOLD, noticeKey, botToken, telegramReady, NO_PREVIEW, EVENTS_KEY, TG_EVENTS, EVENT_NAMES, VIEW_COMMANDS, MEMBER_CACHE_MS, memberCache, NOT_ALLOWED, securityAlertCache, secAlertWindowStart, secAlertBurst, secAlertLastAt, SEC_PER_IP_MS, SEC_WINDOW_MS, SEC_MAX_PER_WINDOW, SEC_MIN_GAP_MS, SECURITY_AUDIT_LOG_KEY, SECURITY_AUDIT_LOG_MAX, reportSecurityIncident;
+var TELEGRAM_API, SETTINGS_KEY, ALERTS_KEY, ALERTS_GUARD_KEY, LINK_CODE_KEY, LINK_CODE_TTL_MS, LINK_CODE_DIGITS, LINK_HIT_KEY, REMIND_MS, REMIND_MAX_MS, ACTIONS_KEY, ACTIONS_GUARD_KEY, ACTIONS_KEEP_MS, ACTIONS_MAX, ACTION_MSGS_MAX, WEBHOOK_KEY, TELEGRAM_WEBHOOK_PATH, WEBHOOK_REFRESH_MS, BOT_COMMANDS, KO_COMMANDS, DOT, LEVEL_BADGE, scrub, HOLD, noticeKey, botToken, telegramReady, NO_PREVIEW, EVENTS_KEY, TG_EVENTS, EVENT_NAMES, TELEGRAM_COMMANDS_DEFAULT, VIEW_COMMANDS, MEMBER_CACHE_MS, memberCache, NOT_ALLOWED, securityAlertCache, secAlertWindowStart, secAlertBurst, secAlertLastAt, SEC_PER_IP_MS, SEC_WINDOW_MS, SEC_MAX_PER_WINDOW, SEC_MIN_GAP_MS, SECURITY_AUDIT_LOG_KEY, SECURITY_AUDIT_LOG_MAX, reportSecurityIncident;
 var init_notify = __esm({
   "notify.ts"() {
     init_shared();
@@ -2412,6 +2435,7 @@ var init_notify = __esm({
       stream: "\uBC29\uC1A1 \uC2DC\uC791\xB7\uC885\uB8CC",
       admin: "\uAD00\uB9AC \uBCC0\uACBD"
     };
+    TELEGRAM_COMMANDS_DEFAULT = false;
     VIEW_COMMANDS = /* @__PURE__ */ new Set([
       "help",
       "start",
