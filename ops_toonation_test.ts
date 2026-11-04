@@ -11,6 +11,8 @@ import { telegramCommands } from "./tg_commands.ts";
 import { kstClockNow, kstDateNow, renderCard } from "./notify.ts";
 import type { BlobStore } from "./core.ts";
 
+Deno.env.set("TG_COMMANDS_ENABLED", "1");
+
 function memoryBlob(init: Record<string, unknown> = {}): BlobStore & { data: Record<string, unknown> } {
   const data: Record<string, unknown> = { ...init };
   return {

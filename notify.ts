@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.04 Ver. 2.4.21
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -1307,6 +1307,16 @@ export async function handleTelegramWebhook(
   return jsonResponse({ ok: true });
 }
 
+// ── [기능 OFF] 텔레그램 원격 봇 명령어 전면 비활성화 및 완전 셧다운 (2.4.21) ──
+// 다시 켤 때는 환경변수 TG_COMMANDS_ENABLED=1 로 설정하거나 아래 TELEGRAM_COMMANDS_DEFAULT = true 로 변경
+export const TELEGRAM_COMMANDS_DEFAULT = false;
+
+export function telegramCommandsEnabled(): boolean {
+  const env = typeof Deno !== "undefined" ? Deno.env.get("TG_COMMANDS_ENABLED") : undefined;
+  if (env !== undefined) return env.trim() === "1";
+  return TELEGRAM_COMMANDS_DEFAULT;
+}
+
 // 봇에게 온 글.
 //   /status · "상태"            → 알림을 받는 대화에서 온 것만 답한다
 //   관리 화면이 보여 준 연결 번호 → 받아 둔다
@@ -1317,6 +1327,21 @@ async function onMessage(blob: BlobStore, msg: TgMessage, hooks: TgHooks): Promi
   const cmd = parseCommand(text);
   if (cmd) {
     if (String(msg.chat.id) !== (await chatId(blob))) return; // 알림을 받는 대화에서만
+
+    // ── [기능 OFF] 텔레그램 원격 봇 명령어 전면 비활성화 (2.4.21) ──
+    if (!telegramCommandsEnabled()) {
+      await sendHtml(
+        { chat_id: msg.chat.id, reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true } },
+        renderCard("warning", "⛔ 명령어 비활성화 (완전 셧다운)", {
+          lines: [
+            "현재 봇의 모든 텔레그램 원격 명령어가 전면 비활성화(OFF)되었습니다.",
+            "관리 화면 웹 대시보드(/admin)에서만 설정 및 조작이 가능합니다.",
+          ],
+        }),
+      ).catch(() => {});
+      return;
+    }
+
     if (cmd.name === "status") {
       await replyStatus(blob, msg.chat.id, hooks.status);
       return;
