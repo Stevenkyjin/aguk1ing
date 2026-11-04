@@ -1,4 +1,4 @@
-// 2026.11.03 Ver. 2.4.16
+// 2026.11.04 Ver. 2.4.17
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -840,10 +840,14 @@ async function handleNightbotRequest(
   const channel = getValidatedChannel(url.searchParams.get("ch"));
 
   if (!channel) return textResponse("채널명을 입력해주세요.", 200);
-  // 시청자 조회용 읽기 전용 쿼리(!수맘, !수맘시청, !내시청, !요약, !출석명단)는 API Key 없이도 안전하게 허용
-  const isReadOnlyViewerQuery = /^(수맘|수맘시청|내시청|내기록|요약|출석명단|출석\s+명단)(\s|$)/.test(
-    requestedQuery,
-  );
+  // 시청자 조회 및 참여용 공개 쿼리는 API Key 없이도 안전하게 허용:
+  // 1) 순위/기록 조회: 수맘, 수맘시청, 내시청, 내기록, 요약, 출석명단
+  // 2) 현재 스택 단순 조회: '스택', '현재스택', '스택조회', '스택 조회/현황'
+  // 3) 시청자 참여 기능: 출석, 출첵, 참여, 호출, 신고
+  const isReadOnlyViewerQuery =
+    /^(수맘|수맘시청|내시청|내기록|요약|출석명단|출석\s+명단|출석|출첵|참여|호출|신고)(\s|$)/.test(
+      requestedQuery,
+    ) || /^(스택(\s+(조회|현황))?|현재스택|스택조회)$/.test(requestedQuery);
   if (
     requestedQuery && !isReadOnlyViewerQuery && !checkNightbotApiKey(req) &&
     !(await checkChannelKey(req, channel, blob))
@@ -1665,7 +1669,7 @@ async function route(
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.16",
+        version: "2.4.17",
         latencyMs: Date.now() - start,
         timestamp: kstIso,
       });

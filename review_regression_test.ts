@@ -288,4 +288,44 @@ Deno.test("채널 잠금(Channel-Lock): '아구' 및 '아구이뽀' 채널 허�
     if (origSecret) Deno.env.set("STACK_API_SECRET", origSecret);
     else Deno.env.delete("STACK_API_SECRET");
   }
+
+  // 5. 시청자 명령어 403 차단 해제 검증 (!스택, !출석, !참여, !호출 등 Key 없이 200 허용)
+  const resStack1 = await handleRequest(
+    new Request("http://localhost/?ch=" + encodeURIComponent("아구") + "&q=스택"),
+    blob,
+  );
+  assertEquals(resStack1.status, 200);
+  const textStack1 = await resStack1.text();
+  assert(textStack1.includes("현재 스택"));
+
+  const resStack2 = await handleRequest(
+    new Request("http://localhost/?ch=" + encodeURIComponent("아구") + "&q=!스택"),
+    blob,
+  );
+  assertEquals(resStack2.status, 200);
+  const textStack2 = await resStack2.text();
+  assert(textStack2.includes("현재 스택"));
+
+  const resAttendance1 = await handleRequest(
+    new Request("http://localhost/?ch=" + encodeURIComponent("아구") + "&q=출석&user=" + encodeURIComponent("테스트시청자1")),
+    blob,
+  );
+  assertEquals(resAttendance1.status, 200);
+  const textAttendance1 = await resAttendance1.text();
+  assert(textAttendance1.includes("출석 완료"));
+
+  const resParticipation = await handleRequest(
+    new Request("http://localhost/?ch=" + encodeURIComponent("아구") + "&q=참여&user=" + encodeURIComponent("테스트시청자3")),
+    blob,
+  );
+  assertEquals(resParticipation.status, 200);
+  const textParticipation = await resParticipation.text();
+  assert(textParticipation.includes("진행 중인 시청자 추첨이 없어요") || textParticipation.includes("응모 완료"));
+
+  // 6. 스택 수정(추가) 등 관리 명령어는 일반 시청자 권한으로 여전히 차단
+  const resStackEdit = await handleRequest(
+    new Request("http://localhost/?ch=" + encodeURIComponent("아구") + "&q=스택%20추가%2010"),
+    blob,
+  );
+  assertEquals(resStackEdit.status, 403);
 });
