@@ -1,4 +1,4 @@
-// 2026.11.03 Ver. 2.4.16
+// 2026.11.04 Ver. 2.4.18
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -714,11 +714,9 @@ export function formatSumamComment(
   const lines = top.map((c, i) => {
     const pct = total > 0 ? ((c.count / total) * 100).toFixed(1) : "0.0";
     const medal = RANK_MEDALS[i] ?? `${i + 1}위`;
-    const durMs = getChatterDurationMs(c);
-    const durStr = durMs >= 60000 ? ` (체류 ${formatDurationKst(durMs)})` : "";
     return `${medal} ${
       formatMention(c.author).replace(/^@/, "")
-    }: ${c.count}회 (${pct}%)${durStr}`;
+    }: ${c.count}회 (${pct}%)`;
   });
   return [
     "🏆 오늘의 수맘 TOP 10",
@@ -747,9 +745,7 @@ export function formatSumamTelegram(
     ...top.map((c, i) => {
       const pct = total > 0 ? ((c.count / total) * 100).toFixed(1) : "0.0";
       const medal = RANK_MEDALS[i] ?? `${i + 1}위.`;
-      const durMs = getChatterDurationMs(c);
-      const durStr = durMs >= 60000 ? ` · ⏱️ 체류 ${formatDurationKst(durMs)}` : "";
-      return `${medal} ${formatMention(c.author)}: **${c.count}회** (${pct}%)${durStr}`;
+      return `${medal} ${formatMention(c.author)}: **${c.count}회** (${pct}%)`;
     }),
     "",
     `총 참여 시청자: ${totalChatters}명 · 총 채팅: ${total}개`,

@@ -1,4 +1,4 @@
-// 2026.11.03 Ver. 2.4.16
+// 2026.11.04 Ver. 2.4.18
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -53,12 +53,9 @@ import {
 } from "./youtube_mod.ts";
 import {
   checkAndClaimQuiz,
-  formatDurationKst,
   formatMention,
   formatSumamTelegram,
-  formatTimeKst,
   getTopChatters,
-  getTopWatchers,
   isNightbotUser,
   pickDrawWinner,
   RANK_MEDALS,
@@ -590,23 +587,12 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
       case "수맘시청":
       case "시청순위":
       case "시청시간": {
-        const chatAct = await readChatActivityState(blob).catch(() => ({
-          authors: {},
-        }));
-        const top = getTopWatchers(chatAct, 10);
-        const lines = top.map((w, i) => {
-          const medal = RANK_MEDALS[i] ?? `${i + 1}위.`;
-          const dur = formatDurationKst(w.durationMs);
-          const first = formatTimeKst(w.firstAt);
-          const last = formatTimeKst(w.lastAt);
-          return `${medal} ${formatMention(w.author)}: **${dur} 체류** (${w.count}회, ${first}~${last})`;
-        });
         return {
           level: "log",
-          title: "⏱️ 오늘의 수맘 시청시간 TOP 10",
-          suffix: top.length ? `상위 ${top.length}명` : "집계 없음",
+          title: "⏱️ 오늘의 수맘 시청시간",
+          suffix: "비활성화",
           body: {
-            lines: lines.length ? lines : ["집계된 시청 기록이 없습니다."],
+            lines: ["현재 시청기록 및 수맘시청 기능은 비활성화(OFF)되어 있습니다."],
           },
         };
       }
