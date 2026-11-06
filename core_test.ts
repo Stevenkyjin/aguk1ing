@@ -421,7 +421,7 @@ Deno.test("applyGlobalSecurityHeaders: 전역 웹 보안 헤더 및 HSTS 주입 
   if (secured.headers.get("referrer-policy") !== "strict-origin-when-cross-origin") {
     throw new Error("referrer-policy 헤더 누락");
   }
-  if (secured.headers.get("x-protected-by") !== "TheNoir-Proprietary-Armor") {
+  if (secured.headers.get("x-protected-by") !== "Stevenkyjin-Proprietary-Armor") {
     throw new Error("x-protected-by 저작권 방어 헤더 누락");
   }
   if (!secured.headers.get("strict-transport-security")?.includes("max-age=31536000")) {

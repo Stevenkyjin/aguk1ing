@@ -1,9 +1,9 @@
 // 2026.10.31 Ver. 2.4.13
 /**
- * Copyright (c) 2026 TheNoir Inc. All rights reserved.
+ * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
  * [PROPRIETARY & CONFIDENTIAL]
- * 본 소스코드는 TheNoir Inc.의 독점 자산입니다.
+ * 본 소스코드는 Stevenkyjin의 독점 자산입니다.
  * 저작권자의 명시적 서면 허가 없는 무단 복제, 수정, 배포, 2차적 저작물 작성을 엄격히 금지합니다.
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
@@ -777,7 +777,7 @@ export async function telegramStatusBody(blob: BlobStore): Promise<TgBody> {
   lines.push("⚡ 스택 엔진: 🟢 정상");
 
   // 3. 소스코드 무결성 및 정품 인증
-  lines.push("🛡️ 코드 무결성: 🟢 정품 인증 (TheNoir Inc. Copyright)");
+  lines.push("🛡️ 코드 무결성: 🟢 정품 인증 (Stevenkyjin Copyright)");
 
   // 4. Cloudflare 1분 크론 발송기
   lines.push(
@@ -980,7 +980,7 @@ export async function runFullDiagnostics(blob: BlobStore): Promise<TgReply> {
     tampered: [],
   }));
   const integrityLine = integrity.ok
-    ? "🛡️ 코드 무결성: 🟢 정품 인증 (TheNoir Inc. Copyright)"
+    ? "🛡️ 코드 무결성: 🟢 정품 인증 (Stevenkyjin Copyright)"
     : `🛡️ 코드 무결성: 🔴 변조 감지 (${integrity.tampered.join(", ")})`;
 
   const allHealthy = toonOk && blobOk && (cronOk || !s.runDue.at) && resetOk &&

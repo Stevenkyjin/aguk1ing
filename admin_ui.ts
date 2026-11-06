@@ -1,9 +1,9 @@
 // 2026.10.31 Ver. 2.4.13
 /**
- * Copyright (c) 2026 TheNoir Inc. All rights reserved.
+ * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
  * [PROPRIETARY & CONFIDENTIAL]
- * 본 소스코드는 TheNoir Inc.의 독점 자산입니다.
+ * 본 소스코드는 Stevenkyjin의 독점 자산입니다.
  * 저작권자의 명시적 서면 허가 없는 무단 복제, 수정, 배포, 2차적 저작물 작성을 엄격히 금지합니다.
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
@@ -123,8 +123,8 @@ ${ADMIN_SIDE_HTML}
 </main>
 
 <footer style="text-align:center;padding:24px 12px;font-size:12px;opacity:0.65;border-top:1px solid rgba(127,127,127,0.15);margin-top:40px;">
-  <p style="margin:0 0 4px 0;font-weight:600;">Copyright &copy; 2026 TheNoir Inc. All rights reserved.</p>
-  <p style="margin:0;font-size:11px;">본 시스템 및 소스코드는 TheNoir Inc.의 독점 자산으로 무단 복제&middot;수정&middot;배포가 엄격히 금지됩니다.</p>
+  <p style="margin:0 0 4px 0;font-weight:600;">Copyright &copy; 2026 Stevenkyjin. All rights reserved.</p>
+  <p style="margin:0;font-size:11px;">본 시스템 및 소스코드는 Stevenkyjin의 독점 자산으로 무단 복제&middot;수정&middot;배포가 엄격히 금지됩니다.</p>
 </footer>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden>
