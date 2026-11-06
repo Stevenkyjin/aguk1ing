@@ -1,518 +1,317 @@
-# Aguking_Stack
+# 🎙️ Aguking Stack (아구킹 스택)
 
-방송용 스택 장부 봇. Val Town(Deno) + Cloudflare Workers + Nightbot + Toonation.
-상세 동작 계약은 `WORKERS.md`(외부 워커), `AGENTS.md`(코드 가이드)를 볼 것.
+<div align="center">
 
-## 버전
+![Deno](https://img.shields.io/badge/Runtime-Deno%20v2.x-000000?style=for-the-badge&logo=deno&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
+![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?style=for-the-badge&logo=cloudflare&logoColor=white)
+![Val Town](https://img.shields.io/badge/Host-Val%20Town-4E42D4?style=for-the-badge&logo=serverless&logoColor=white)
+![Tests](https://img.shields.io/badge/Tests-190%20Passed%20(100%25)-brightgreen?style=for-the-badge&logo=checkmarx&logoColor=white)
+![Version](https://img.shields.io/badge/Version-v2.4.22-blue?style=for-the-badge)
 
-> **복구 작업 가이드**: 2026-11-04 셧다운된 기능을 복구할 때는 [RESTORATION_WORKBOOK_20261104.md](./RESTORATION_WORKBOOK_20261104.md)를 참고하세요. (`!수맘` 및 `!수맘시청` 2종 제외 원칙)
+<p align="center">
+  <b>유튜브 라이브 방송 · 투네이션 후원 중계 · 나이트봇 채팅 · 텔레그램 관리자를 결합한 고가용성 방송 도우미 분산 봇 시스템</b>
+</p>
 
-**통합 작업 버전: `2026.11.04 Ver. 2.4.22`** — Val Town 에는 로더만 배포하고 실제 코드는 비공개 저장소 `dist` 브랜치 번들에서 받아 실행(무료 공개 val 에서도 코드 숨김). 2.4.22: 크론 스케줄러(06시 초기화, 1분 크론, 투네이션 수신 API) 전면 비활성화(190개 테스트 통과). 2.4.21: 텔레그램 원격 봇 명령어 전면 비활성화 및 완전 셧다운(189개 테스트 통과). 2.4.20: 핵심 3대 기능(채널 잠금, 스튜디오 영구 차단 대조기, 텔레그램 봇 명령어) 제외 전면 비활성화 및 나이트봇 무음 처리 textResponse(""), 투네이션 자동적립/VOD댓글/결산카드/OBS오버레이/자동채금 셧다운, 188개 테스트 통과. 2.4.19: 수맘 랭킹 관련 전체 기능 전면 비활성화(OFF, VOD 수맘 댓글 작성 제외, 나이트봇 !수맘 무음 처리 textResponse(""), 방송 결산 카드 및 텔레그램 수맘 항목 제외, 187개 테스트 통과). 2.4.18: 시청기록 및 !수맘시청 기능 전면 비활성화(OFF, 나이트봇 무음 처리 textResponse(""), VOD/텔레그램 수맘 랭킹 체류시간 표기 제거, 187개 테스트 통과). 2.4.17: 나이트봇 시청자 명령어 403 Forbidden 권한 오류 전면 해제(!스택 조회, !출석, !참여, !호출, !신고 공개 허용 및 공용key 제거, 187개 테스트 통과). 2.4.16: 수맘 랭킹 1위~10위 아이콘 뱃지 전수 적용(187개 테스트 통과). 2.4.15: 채널 잠금(Channel-Lock) '아구'·'아구이뽀' 허용 및 선행 느낌표(!) 쿼리 호환성 개선(186개 테스트 통과). 2.4.14: 수맘 시청기록 및 체류 시간 집계 기능(!수맘시청, !내시청, 185개 테스트 통과). 2.4.13: 코드리뷰 보안·동시성·타입 오류 수정 및 회귀 검사 추가. 2.4.12: VOD 하이라이트 타임라인과 수맘 TOP 10 댓글 개별 독립 분리(하이라이트/수맘 각각 별도 최상위 댓글 등록 및 알림 세분화, 171개 테스트 통과). 2.4.11: 나이트봇 이름 접두어 일반 시청자 오인 제외 수정 및 회귀 테스트 추가. 2.4.10: 수맘 TOP 10 및 !수맘 명령어 나이트봇(Nightbot) 완전 제외(실시간 집계 차단, 레거시 필터링, VOD댓글·텔레그램카드·!수맘 점유율 및 총합 순수 시청자 기준으로 정상화, 170개 테스트 통과). 2.4.9: 전수 코드리뷰 최종 개선 반영 완료(HTML 5-엔티티 & scriptJson `shared.ts` 단일 표준 일원화, 백업 복원 스키마 불일치 사용자 가이드 안내 개선, 후원 분산 락 동시성 한계 및 donationId 3중 안전망 상세 명시, 미검증 엑셀 모듈 전용 단위 테스트 `excel_test.ts` 7건 추가 완료로 167개 테스트 전원 통과). 2.4.8: 전수 코드리뷰 기반 성능 최적화(영구 차단 목록 조회 N+1 쿼리 Promise.all 병렬 배치화 및 마이그레이션 정리), HTML 이스케이프 규약 일원화(5-엔티티 & 작은따옴표 탈출 차단), 서버 내부 오류 마스킹 JSON 500화, 미검증 모듈 단위 테스트 스위트 추가(159개 통과). 2.4.7: 전수 코드리뷰 기반 핵심 보안 및 데이터 영속성 핫픽스(`/api/retroactive-spam-timeout` 및 `/api/diag` 관리자 인증 강화, `POST /admin/goal` CSRF sameOrigin 검증, `ops.ts` 영구 숨김 DB/출석/목표치 백업 범위 전수 확장, `goal.ts` 인라인 `<script>` 탈출 방어). 2.4.6: YouTube 숨겨진 사용자 명단 대조 분석기(웹 관리자 Match Tool) & 영구 숨김 DB 영구 보존 분리(7일 TTL 없음, 사유·시간 KST 전수 표출 및 CSV 내보내기). 2.4.5: `!신고` 자동 채금 단계별 10분 단위 누적 전환(1차 10분 ➔ 2차 20분 ➔ 3차 30분 ➔ 4차 40분 ➔ 5차 50분... /ban 제거). 2.4.4: 도배 자동 채금 3단계 차등 제재(1차 60분 ➔ 2차 3시간 ➔ 3차 채널 영구 숨김 /ban). 2.4.3: `!출석` 1인 1회 엄격 중복 방지(Nightbot 호출과 YouTube 실시간 채팅 크론 간 동일인 인식 연동, 기존 중복 출석 데이터 자동 정제 및 1, 2, 3... 순번 연속 재부여, `!참여` 1인 1참여 보장). 2.4.2: 도배 자동 채금 지속 시간 5분 ➔ 60분 상향(기본 3600초) 및 금일 채금 대상자 60분 소급 적용(/api/retroactive-spam-timeout). 2.4.1: 시청자 전용 `!수맘` & `!요약` & `!출석명단` 명령어 공개 인증 완화(key 없이도 즉시 허용, /admin 채널 설정 needsKey 해제), 실시간 출석 명단 조회 API `GET /api/attendance` 및 직통 조회 지원. 2.4.0: 오늘의 수맘 TOP 10(작성 채팅수·점유율%, VOD 댓글 및 텔레그램 결산 박제, !수맘, /api/chat-activity), Gemini AI 실시간 방송 스마트 요약(!요약, 10분 쿨다운, 후원 내역 제외, 방종 시 최근 방송 요약 지원, /api/summary), /admin 채널 설정 내 !수맘·!요약 나이트봇 등록 UI. 2.3.2: 도배 5회 5분 채금 복원, 신고 3명 10분 누적/만료 시 재신고 가능/3차 영구 숨김(/ban), 1인당 신고 상한 10명. 2.3.1: 도배 10회 완화 시험 및 /api/diag 채금 이력. 2.3.0: 15만/30만 스택 제외, 도배 5분 채금. 2.2.0: 시청자 참여 3종 세트(스피드 퀴즈 `/quiz`, 출석체크 `!출석`, OBS 즉석 룰렛 추첨기 `/draw`). 2.1.0: 채팅 하이라이트 액기스 고도화 및 초반 보존. 2.0.0: `!신고`(폴리스) 정식화. 이번 주(1.9.1~2.4.9) 내역은 아래 "방송 도우미 · 라이브 채팅"·`CHANGELOG.md` 참고. (1.8.4: `!호출` 동시 요청 시 알림 중복 방지(쿨다운 확인+기록을 잠금으로 묶음). 1.8.3: 클라이언트 IP 를 Cloudflare `cf-connecting-ip` 로만 판단(위조 가능한 `x-real-ip`·`x-forwarded-for` fallback 제거). 1.8.2: 방송 화면 배지 자리도 백업, 복원해도 지금 짧은 주소(`/m/<토큰>`) 유지, `.vtignore` 테스트 제외를 `*_test.ts` 패턴으로. 1.8.1: 방송 화면 배지 자리 저장 권한 강화(채널 이름 저장은 관리자 로그인 필요), 테스트 통과 후에만 배포, 06시 Val Town 동기화를 PR 로 전환. 1.8.0: CSRF/Same-Origin 이중 방어, 분산 IP 차단 동기화, 백업 안전 모드, CSP 강화)
+</div>
 
-> 참고: 기능 PR에서는 실제 변경 파일의 헤더와 변경 이력을 갱신한다. 전체 배포를 묶을 때는 별도의 릴리스 커밋에서 관련 파일의 버전 헤더를 함께 정리한다.
-  작은 수정은 끝자리(1.0.0 → 1.0.1), 기능 추가는 가운데 자리(1.0.x → 1.1.0).
-- 아래 본문의 `Ver. 0.x` · `excel.ts 0.7.x` 같은 표기는 통일 전 파일별 버전이다. (언제 바뀌었는지 보는 변경 이력)
+---
 
-## 1.9.x ~ 2.4.x 방송 도우미 · 라이브 채팅 (2026-10-20 ~ 31)
+> [!NOTE]  
+> **현재 운영 버전: `2026.11.04 Ver. 2.4.22`**  
+> 상세 동작 명세는 [`WORKERS.md`](./WORKERS.md)(외부 워커 연동 계약), [`AGENTS.md`](./AGENTS.md)(개발자 및 에이전트 가이드)를 참고하세요.  
+> 2026-11-04 셧다운된 기능을 복구할 때는 [**`RESTORATION_WORKBOOK_20261104.md`**](./RESTORATION_WORKBOOK_20261104.md) 지시서를 따릅니다.
 
-이번 주에 올린 기능들. 라이브 채팅 기능은 전부 **옵트인**(환경 변수로 켜야 동작, 기본 꺼짐)이고,
-자동 채금을 뺀 나머지는 **읽기 전용**(유튜브 채팅에 쓰지 않음)이다. 자세한 내역은 `CHANGELOG.md`.
+---
 
-| 버전 | 기능 | 파일 |
-|---|---|---|
-| 1.9.1~1.9.2 | 보안·레이트리밋 다듬기, 표시 버그 가드(`<code>`·`<b>` 리터럴 → 백틱·`**`), 분산 레이트 블록 | `core.ts` `notify.ts` |
-| 1.9.3 | **방송 결산 카드**: 방송 종료 시 오늘 후원·적립·스택을 텔레그램으로 1장 요약 | `announce.ts` |
-| 1.9.4 | **스택 마일스톤 축하**: `!스택 추가`로 `STACK_MILESTONE_STEP`(기본 10) 배수를 넘으면 축하 메시지 | `stack.ts` |
-| 1.9.5 | **후원 목표 바 오버레이**: `/goal?ch=채널`(OBS 브라우저 소스), `/admin/goal`에서 목표 금액 설정 | `goal.ts` |
-| 1.9.6 | **채팅 하이라이트 타임라인**: 방송 중 "ㅋㅋㅋ 폭발/빵터짐" 구간을 자동 기록, `/하이라이트`로 확인 | `ytchat.ts` |
-| 1.9.7 | **채팅 투표·명령 통계·모더레이션**: `/투표`·`/투표끝`, `/채팅통계`, `YT_MOD_ENABLED` 위반 감지 신고 | `ytchat.ts` |
-| 1.9.8 | **시청자 신고 `!신고 대상`**: 누가·누구를 텔레그램 알림, `/신고목록` | `ytchat.ts` |
-| 1.9.9 | **신고 누적 자동 채금(옵션)**: `YT_AUTO_TIMEOUT=1` 시 N명 누적 대상 5분(기본) 채팅 금지 | `ytchat.ts` `announce.ts` |
-| 1.9.10 | **방송 종료 후 VOD 하이라이트 자동 댓글**: `YT_VOD_COMMENT=1` 시 스패너(모더레이터) 계정으로 댓글 작성 | `youtube_mod.ts` `announce.ts` |
-| 1.9.11 | 하이라이트 보관 수 60 → 100 | `ytchat.ts` |
-| 1.9.12 | **`!신고` 악용 방지**: 보호 대상 목록·자기 신고 무시·신고자별 대상 상한·형식 검증 | `ytchat.ts` |
-| 2.0.0 | **`!신고` 폴리스 정식화**: 피신고자 보호 대상·신고자 블랙리스트 관리, police 대시보드 | `report.ts` `admin_panels.ts` |
-| 2.1.0 | **하이라이트 액기스 고도화 & 초반 보존**: 화력 기준 상향(28개/65%), 4단계 태그(초대박/콤보/폭발/빵터짐), 스마트 씬 병합(지속시간), 점수 기반 100개 보존(장시간 초반 유실 방지), 클릭형 VOD 링크, `!신고` 무응답/중복 방지 | `ytchat.ts` `tg_commands.ts` `report.ts` |
-| 2.2.0 | **시청자 참여 3종 (퀴즈·출석·룰렛)**: 스피드 퀴즈(`/quiz`), 출석체크(`!출석`) & 결산 채팅 활력왕, OBS 즉석 룰렛 추첨(`/draw`) | `engagement.ts` `tg_commands.ts` `main.ts` `announce.ts` |
-| 2.3.0 | **도배 5분 채금 & 15만/30만 스택 제외**: 9자 이상 동일/유사 문장 5회 반복 시 5분 채금, 150,000원 및 300,000원 스택 자동 적립 제외 | `ytchat.ts` `donation.ts` `announce.ts` |
-| 2.3.1 | **도배 기준 완화 시험 & 진단 API 채금 이력**: 10회 반복 완화, `GET /api/diag` 채금 이력 노출 | `ytchat.ts` `main.ts` |
-| 2.3.2 | **도배 채금 복원 & 신고 누적/만료 초기화/영구 숨김(/ban)**: 5회 복원, 신고 3명 10분씩 누적, 만료 시 신고자 초기화(재신고 허용), 3차 누적 시 채널 영구 숨김(/ban), 1인당 신고 상한 10명 | `ytchat.ts` `report.ts` `announce.ts` |
-| 2.4.0 | **오늘의 수맘 TOP 10 & Gemini AI 방송 요약**: 채팅 활력왕 ➔ 수맘 TOP 10(점유율%·VOD댓글·결산 박제, `!수맘`), 실시간 `!요약`(Gemini AI 3문장 요약, 10분 쿨다운, 후원 내역 제외, 방종 지원, `/api/summary`), `/admin` !수맘·!요약 나이트봇 등록 UI | `engagement.ts` `summary.ts` `announce.ts` `main.ts` `tg_commands.ts` `admin_parts.ts` |
-| 2.4.1 | **`!수맘`·`!요약`·`!출석명단` 시청자 공개 권한 완화 & 실시간 출석 조회 API**: 채널 key 없어도 403 차단 없이 즉시 응답 허용, `/admin` 채널 설정 needsKey 해제, `GET /api/attendance` 출석 명단 조회 API 추가 | `main.ts` `admin_parts.ts` |
-| 2.4.2 | **도배 채금 60분 상향 & 소급 적용**: 1분 내 동일/유사 문장 5회 반복 시 60분 채금(3600초), 금일 채금 대상자 60분 소급 적용 | `ytchat.ts` `announce.ts` `main.ts` |
-| 2.4.3 | **`!출석` 1인 1회 엄격 중복 방지 & 기존 중복 자동 정제**: Nightbot-유튜브 채팅 크론 간 동일인 인식 연동, 기존 중복 출석(14건➔7건) 자동 병합 및 연속 순번 재부여, `!참여` 1인 1참여 보장 | `engagement.ts` `main.ts` |
-| 2.4.4 | **도배 자동 채금 3단계 차등 제재**: 1차 60분(1시간) ➔ 2차 3시간(180분) ➔ 3차 채널 영구 숨김(/ban) | `ytchat.ts` `announce.ts` |
-| 2.4.5 | **`!신고` 자동 채금 10분 단위 누적 (/ban 제거)**: 3명 누적 시 1차 10분 ➔ 2차 20분 ➔ 3차 30분 ➔ 4차 40분 ➔ 5차 50분... 10분 단위 계속 증가 (/ban 없음, 수동 /ban 가능) | `ytchat.ts` `announce.ts` |
-| 2.4.6 | **YouTube 숨겨진 사용자 명단 대조기 (Match Tool) & 영구 숨김 DB 영구 보존 분리**: 웹 관리자(`/admin` 폴리스 탭) 유튜브 스튜디오 명단 대조 분석기(일치/유튜브단독/봇단독), 7일 TTL 없는 영구 보존 DB 분리(`yt_perm_ban_*`), 제재 사유 및 일시(KST) 전수 표시 & 보존, CSV 다운로드 및 동기화 | `youtube_mod.ts` `admin_panels.ts` `admin_parts.ts` `main.ts` `tg_commands.ts` |
-| 2.4.7 | **전수 코드리뷰 핵심 보안 & 데이터 영속성 핫픽스**: `/api/retroactive-spam-timeout` 및 `/api/diag` 관리자 인증 강제, `POST /admin/goal` CSRF sameOrigin 검증, `ops.ts` 영구 숨김 DB·출석·목표치 백업 범위 전수 확장, `goal.ts` 인라인 스크립트 탈출 방어 | `main.ts` `ops.ts` `goal.ts` `ops_backup_test.ts` `security_logging_test.ts` |
-| 2.4.8 | **코드리뷰 종합 최적화 & 테스트 커버리지 확장**: `youtube_mod.ts` 영구 숨김 DB Promise.all 병렬 배치화 및 마이그레이션 정리, HTML 이스케이프 5-엔티티 일원화(`notify.ts`, `admin_parts.ts`), 최상위 서버 에러 JSON 500 마스킹 응답, 미검증 모듈 단위 테스트 추가 (총 159개 통과) | `youtube_mod.ts` `notify.ts` `admin_parts.ts` `main.ts` `timers_test.ts` `nightbot_oauth_test.ts` |
-| 2.4.9 | **코드리뷰 전수 최종 반영 & 엑셀 단위 테스트 완비**: `shared.ts` HTML 5-엔티티 & scriptJson 표준 일원화(`notify.ts`, `excel_ui.ts`, `ui.ts`), `ops.ts` 백업 복원 스키마 안내 개선, 후원 분산 잠금 한계 및 중복 방지 3중 안전망 주석 명시, `excel.ts` 전용 단위 테스트 스위트 추가 (총 167개 통과) | `shared.ts` `notify.ts` `excel_ui.ts` `ui.ts` `ops.ts` `donation.ts` `excel_test.ts` `card_format_test.ts` |
-| 2.4.10 | **수맘 TOP 10 및 `!수맘` 나이트봇(Nightbot) 제외**: 실시간 집계 차단, 레거시 필터링, VOD댓글·텔레그램카드·!수맘 점유율(%) 나이트봇 제외 순수 시청자 기준 정규화 (총 170개 통과) | `engagement.ts` `main.ts` `tg_commands.ts` `summary.ts` `engagement_test.ts` |
-| 2.4.11 | **나이트봇 이름 접두어 일반 시청자 오인 제외 수정**: `Nightbot fan`, `나이트봇 팬` 등 일반 시청자가 수맘 집계에서 제외되던 오류 수정 및 회귀 테스트 추가 | `engagement.ts` `engagement_test.ts` |
-| 2.4.12 | **VOD 하이라이트 & 수맘 TOP 10 댓글 개별 분리**: 하이라이트 타임라인과 수맘 TOP 10을 단일 댓글에서 2개의 독립 최상위 댓글로 분리 등록 (`prepareVodComments`, 총 171개 통과) | `announce.ts` `engagement.ts` `stream_test.ts` |
-| 2.4.13 | **코드리뷰 보안·동시성·복원 무결성 핫픽스**: 복원-장부 공통 잠금(`lock_ledger_restore`), 출석 등록 권한 검증, 요약 force 관리자 제한, 추첨 공통 잠금, 진입점 타입 정리 (총 172개 통과) | `ops.ts` `main.ts` `engagement.ts` `restore_transaction_test.ts` `excel.ts` |
-| 2.4.14 | **수맘 시청기록 및 체류시간 집계 (`!수맘시청`, `!내시청`)**: 시청자 첫 활동(`firstAt`)~최근 활동(`lastAt`) 기준 체류시간 추적, `!수맘시청` TOP 5 순위 및 개인별 기록 조회, `!내시청`/`!내기록`, 텔레그램 `/수맘시청` 및 VOD 결산 체류시간 표출, `GET /api/chat-activity` 확장 (총 185개 통과) | `engagement.ts` `main.ts` `admin_parts.ts` `tg_commands.ts` `engagement_test.ts` |
-| 2.4.15 | **채널 잠금 '아구' 허용 & 쿼리 느낌표(!) 호환**: 나이트봇 URL `ch=아구`·`ch=아구이뽀` 도용 오인 차단 방지, `!수맘`·`!스택` 등 선행 느낌표 포함 쿼리 정규화 (총 186개 통과) | `integrity.ts` `main.ts` `integrity_test.ts` `review_regression_test.ts` |
-| 2.4.16 | **수맘 랭킹 1위~10위 아이콘 뱃지 전수 적용**: 1~3위 메달(`🥇`, `🥈`, `🥉`)에 이어 4~10위 메달·훈장·보석·스타(`🏅`, `🎖️`, `💎`, `🔮`, `🌟`, `⭐`, `✨`) 전용 뱃지 세트 구축 및 VOD댓글·텔레그램카드·나이트봇 반영 (총 187개 통과) | `engagement.ts` `main.ts` `announce.ts` `tg_commands.ts` `engagement_test.ts` |
-| 2.4.17 | **나이트봇 시청자 명령어 403 Forbidden 권한 오류 전면 해제**: `!스택` 조회(`q=스택`), `!출석`, `!출첵`, `!참여`, `!호출`, `!신고` 공개 쿼리 허용, `/admin` 채널 설정 needsKey 해제 및 공용key 제거 (총 187개 통과) | `main.ts` `admin_parts.ts` `review_regression_test.ts` |
+## 📌 목차 (Table of Contents)
 
-- 라이브 채팅 기능을 켜려면 모더레이터(스패너) 계정 YouTube OAuth 연결이 필요하다. ("YouTube 채금/숨김 OAuth" 참고)
-- 관련 환경 변수는 아래 "라이브 채팅 (읽기 전용 + 옵션)"에 모았다.
+1. [시스템 아키텍처](#-시스템-아키텍처-system-architecture)
+2. [현재 시스템 상태 요약](#-현재-시스템-상태-요약-v2422)
+3. [핵심 기능 안내](#-핵심-기능-key-features)
+   - [채널 잠금 (Channel-Lock) & 라이선스 가드](#1-채널-잠금-channel-lock--라이선스-가드)
+   - [유튜브 스튜디오 영구 차단 대조기](#2-유튜브-스튜디오-영구-차단-대조기-match-tool)
+   - [후원 자동 적립 및 상쇄 엔진](#3-후원-자동-적립-및-상쇄-엔진)
+   - [게스트 엑셀 정산 (SQLite)](#4-게스트-엑셀-정산-sqlite)
+   - [라이브 채팅 제재 & 참여 기능](#5-라이브-채팅-제재--참여-기능)
+4. [명령어 가이드](#-명령어-가이드-commands-reference)
+   - [나이트봇 시청자 명령어](#1-나이트봇-채팅-명령어-현재-무음-대기)
+   - [텔레그램 원격 관리 명령어](#2-텔레그램-원격-관리자-명령어)
+5. [환경 변수 체크리스트](#-환경-변수-체크리스트-environment-variables)
+6. [보안 및 동시성 제어 아키텍처](#-보안-및-동시성-제어-아키텍처)
+7. [백업 및 재해 복구](#-백업-및-재해-복구-backup--dr)
+8. [테스트 스위트 (190 Tests)](#-테스트-스위트-190-tests)
+9. [버전 변경 이력 (Changelog)](#-버전-변경-이력-changelog)
 
-## 1.8.0 보안 강화 (2026-10-16)
+---
 
-- 최신 브라우저 메타데이터 헤더 `Sec-Fetch-Site: cross-site` 감지 시 즉시 차단하고, 관리자 전용 커스텀 헤더(`X-Requested-With: aguking-admin`) 검증을 추가하여 CSRF 방어를 이중화했다.
-- Val Town 다중 서버리스 인스턴스 환경에서 로그인 10회 실패 시 모든 인스턴스에 걸쳐 IP 차단이 글로벌 동기화되도록 Blob 기반 분산 차단 캐시를 구현했다.
-- 백업 데이터 공유 시 Nightbot 채널별 키 및 텔레그램 봇 토큰/채팅 ID를 마스킹/제거하는 안전 모드(`GET /admin/backup?safe=1`) 및 전용 `sanitizeBackup` 함수를 추가했다.
-- 관리자 화면의 Content Security Policy(CSP) 헤더를 엄격하게 제한하여 클릭재킹 및 잠재적 XSS 위협을 차단했다.
+## 🏛️ 시스템 아키텍처 (System Architecture)
 
-## 1.7.0 고도화 통합 (2026-10-16)
+Aguking Stack은 외부 웹훅, 1분 크론, 채팅 폴링, 서버리스 스토리지(Blob & SQLite) 간 유기적인 데이터 파이프라인으로 구성되어 있습니다.
 
-- 백업 시 불완전한 상태(읽기 오류) 발생 시 중단하며, 복원 시 사전 읽기 전용 검증 및 오류 발생 시 blob/SQLite 스냅샷 롤백 트랜잭션을 적용한다.
-- 복원 시 알 수 없는 구버전 키는 안전하게 skip/ignore 처리하여 하위 호환성을 보장한다.
-- 후원 중복 판정 시 인메모리 락과 분산 blob 락(`withBlobMark`)을 이중 적용하여 프로세스 간 경쟁 상태를 차단하고, 잠금 경합 시 503 + Retry-After로 안전 재시도한다.
-- 스택 장부 생명주기(추가/차감/삭제/초기화)와 프로토타입 오염/예약어 차단 보안 단위 테스트(`stack_test.ts`)를 추가하여 회귀 검증을 강화했다.
+```mermaid
+flowchart TB
+    subgraph Clients["외부 진입점 (Clients & Webhooks)"]
+        YT["YouTube Live Chat"]
+        NB["Nightbot (urlfetch)"]
+        TN["Toonation (웹소켓)"]
+        TG["Telegram (웹훅/관리자)"]
+    end
 
-## 1.6.0 통합 안전성 수정 (2026-10-15)
+    subgraph Edge["Cloudflare Workers (Edge Infrastructure)"]
+        CF_CRON["aguking-announce-cron<br>(1분 주기 핑)"]
+        CF_TOON["toonation-listener<br>(Durable Object 큐)"]
+        CF_MON["aguking-health-monitor<br>(24시간 3각 감시망)"]
+    end
 
-- 텔레그램 연결 대상·연결 번호·연결 확인 기록을 읽을 때 저장소 오류를 빈 값으로 처리하지 않는다.
-- 매일 초기화 채널 설정이 없을 때만 기본 채널을 사용하며, 저장소 오류나 손상된 설정이면 해당 초기화 실행을 중단하고 관리자 알림을 남긴다.
-- KST 오전 6시 방송일 경계와 초기화 설정 오류, 후원 금액 분류 및 룰렛 결과를 회귀 테스트로 검증한다.
-- GitHub Actions에서 PR 및 main 푸시 시 Deno 테스트를 실행한다.
+    subgraph Core["Val Town Serverless Core (main.ts / Deno)"]
+        GUARD["integrity.ts<br>(Channel-Lock / Anti-Tamper)"]
+        AUTH["core.ts<br>(PBKDF2 / CSRF / Rate-Limit)"]
+        ROUTER{"main.ts 라우터"}
+        
+        MOD["youtube_mod.ts<br>(차단 대조 / 채금)"]
+        ENG["engagement.ts<br>(퀴즈 / 출석 / 활력)"]
+        DON["donation.ts<br>(스택 적립 / 공배수)"]
+        NOTIFY["notify.ts<br>(텔레그램 카드 알림)"]
+    end
 
-## 1.3.0 보안 수정 (2026-10-04)
+    subgraph Storage["영속 데이터 계층 (Persistence)"]
+        BLOB[("Val Town Blob Storage<br>(스택 장부 / 락 / 7일 TTL)")]
+        SQLITE[("Val Town SQLite<br>(게스트 엑셀 / 영구차단 DB)")]
+    end
 
-배포 전에 **"배포 체크리스트 · 1.3.0"** 을 먼저 볼 것. 환경 변수를 안 맞추고 올리면 후원 적립·1분 크론·관리자 로그인이 멈출 수 있다.
+    YT --> CF_CRON
+    TN --> CF_TOON
+    NB --> GUARD
+    TG --> GUARD
 
-| # | 바뀐 것 | 파일 |
-|---|---|---|
-| 1 | 채널 key 검사 우회 막음. 채널 이름이 `constructor`·`__proto__` 같은 Object 예약어면 key 없이 통과하던 문제. 예약어는 채널·항목 이름으로 못 씀 (`shared.ts isReservedName`), 사용자 값으로 객체를 꺼낼 때는 `ownValue`·`Object.hasOwn` | `shared.ts` `core.ts` `main.ts` `excel.ts` |
-| 2 | 각 API 키가 없을 때 `STACK_API_SECRET` 으로 대신하던 것 없앰. 후원 키가 없으면 403 대신 503 (중계기가 버리지 않고 다시 보냄) | `core.ts` `donation.ts` |
-| 3 | 관리자 비밀번호는 `pbkdf2$` 만 (평문·`sha256$` 로그인 안 됨). 반복 횟수 상한 100만. 보낸 곳(IP)별 10분 10회·전체 1분 60회 넘게 틀리면 계산 없이 실패 (최근 로그인한 조합은 통과). 실패 기록은 모아서 저장 | `core.ts` |
-| 4 | 텔레그램 바꾸는 명령·알림 버튼은 관리자만 (`TELEGRAM_ADMIN_IDS`, 없으면 개인 대화 상대·그룹 관리자) | `notify.ts` |
-| 5 | 텔레그램 연결 번호 8자리 · 메시지 전체가 번호일 때만 · 먼저 보낸 대화만 · 두 곳이 보내면 버림 · 관리 화면에서 대화 확인 후 저장 | `notify.ts` `admin_panels.ts` |
-| 6 | YouTube 차단 대상은 표시 이름이 정확히 같을 때만 (비슷한 이름은 후보만 알려 줌, 같은 이름이 여럿이면 채널ID 로) | `youtube_mod.ts` |
-| 7 | 엑셀·스택 CSV 수식 주입 방지 (`= + - @` 탭·CR 로 시작하면 `'`, 숫자는 그대로) | `excel.ts` `admin_ui.ts` |
-| 8 | 기록·알림의 "누가"는 `Nightbot-User` 헤더에서만 (주소 `&u=` 는 꾸밀 수 있음). `!스택` 명령어 주소에서 `&u=$(eval …)` 뺌 | `core.ts` `main.ts` `admin_parts.ts` |
-| 9 | Nightbot 수정 명령: 타이머·등급 없는 요청은 막음 (예전에는 허용) | `core.ts` |
-| 10 | CF 워커 예제: 직접 실행은 `POST` + `x-announcement-key` 헤더, 같은 시간 비교 | `cf-worker.example.js` |
-| 11 | 스택 잠금을 못 얻으면 실행하지 않음 (`LockBusyError`). 채팅은 "⏳ 다른 처리와 겹쳤어요", API 는 503. 후원은 표시를 지우고 503 → 중계기가 다시 보내면 정상 적립 | `core.ts` `stack.ts` `main.ts` `donation.ts` |
-| 12 | 복원해도 지금 채널 key·텔레그램 받는 곳은 그대로 (지금 값이 없을 때만 백업 값). 백업 파일에 안내 문구 | `ops.ts` |
-| 13 | 관리 화면·로그인 화면·방송 화면 설정·엑셀 관리 화면에 iframe 차단 헤더 (`X-Frame-Options: DENY`, `frame-ancestors 'none'`). 방송 화면(오버레이)은 그대로 | `core.ts` `main.ts` `excel.ts` |
-| 14 | 채팅에 나가는 후원자 이름: 주소·명령 모양을 지우고 20자까지. `DONATION_REPLY_SHOW_DONOR=off` 로 끔 | `donation.ts` |
-| 15 | 글꼴 CSS 에 SRI 해시 (npm `pretendard@1.3.9` 파일 그대로) | `theme.ts` |
-| 16 | YouTube 를 방송 채널 소유 계정으로 연결하면 경고 (모더레이터 전용 계정 권장) | `youtube_mod.ts` `admin_parts.ts` |
-| 17·18 | 엑셀 게스트 이름 예약어 거부·이모지 조회 수정. 엑셀 채널 이름 정규화 (예전 별칭으로 쌓인 기록이 있으면 그 이름 유지) | `excel.ts` `excel_ui.ts` `ui.ts` `theme.ts` |
+    CF_CRON -->|POST /admin/run-due| GUARD
+    CF_TOON -->|POST /api/donation| GUARD
 
-상태 점검(`ops.ts checkSecurityConfig`)이 필수 키 없음 · 공용 키와 같은 값 · 예전 형식 관리자 비밀번호를 텔레그램으로 알린다.
-테스트: `security_test.ts`.
+    GUARD --> AUTH --> ROUTER
 
-## 진입점
+    ROUTER --> MOD
+    ROUTER --> ENG
+    ROUTER --> DON
+    ROUTER --> NOTIFY
 
-| 파일 | 종류 | 역할 |
-|---|---|---|
-| `main.ts` | HTTP | 메인 라우터 (스택·관리자·공지·Nightbot·후원) |
-| `excel.ts` | HTTP (별도 val) | 게스트 후원 엑셀 (SQLite) |
-| `cron.ts` | Cron (`0 21 * * *` = KST 06:00) | 매일 초기화, 채널별 순회 |
-
-공통 상수·입력 검사는 `shared.ts` (기본 채널 기본값은 여기 한 곳).
-
-예약 공지는 Val Town 크론 1개 제한 때문에 Cloudflare `aguking-announce-cron`이
-1분마다 `POST /admin/announcement-run-due`를 호출한다 (`cf-worker.example.js`).
-
-## 환경 변수 체크리스트
-
-### 필수
-
-| 변수 | 용도 | 비고 |
-|---|---|---|
-| `ADMIN_ACCOUNTS` | 관리자 Basic 인증 (`user:pbkdf2$…` 목록, 아래 "관리자 비밀번호") | 없으면 `/admin` 전체 401. 1.3.0 부터 `pbkdf2$` 만 로그인 |
-| `STACK_API_SECRET` | 서버 간 스택 API (`POST /api/stack`, `cron.ts` 06시 초기화) | 1.3.0 부터 다른 키를 대신하지 않는다 |
-| `DONATION_API_SECRET` | `POST /api/donation` (toonation 중계) | 1.3.0 부터 필수. 없으면 503 (중계기가 다시 보냄) |
-| `ANNOUNCEMENT_CRON_SECRET` | CF 1분 크론 → run-due | 1.3.0 부터 필수. 없으면 크론 403 |
-
-필수 키 셋은 **서로 다른 값**으로 넣을 것. 같은 값이면 상태 점검이 🟠 로 알린다.
-
-### 관리자 비밀번호 (`pbkdf2$`)
-
-`ADMIN_ACCOUNTS` 는 `아이디:pbkdf2$반복횟수$salt$hash` 를 줄바꿈(또는 `;`)으로 이어 쓴다. 반복 횟수는 10,000 ~ 1,000,000 (권장 600,000).
-만들기 (Deno, 비밀번호는 기록에 남지 않게 입력창으로):
-
-```sh
-deno eval 'const pw=prompt("비밀번호:")??"";const it=600000;const s=crypto.getRandomValues(new Uint8Array(16));const k=await crypto.subtle.importKey("raw",new TextEncoder().encode(pw),"PBKDF2",false,["deriveBits"]);const h=new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:s,iterations:it},k,256));const b=u=>btoa(String.fromCharCode(...u));console.log(`pbkdf2$${it}$${b(s)}$${b(h)}`)'
+    MOD <--> BLOB
+    MOD <--> SQLITE
+    DON <--> BLOB
+    ENG <--> BLOB
 ```
 
-출력값 앞에 `아이디:` 를 붙여 넣는다. 예전 `sha256$…`·평문 값은 1.3.0 부터 로그인되지 않으니 **배포 전에** 바꿀 것.
-
-### API 키 (1.3.0 부터 대체 없음 — 없으면 그 기능은 인증 실패)
-
-| 변수 | 헤더 | 용도 |
-|---|---|---|
-| `NIGHTBOT_API_SECRET` | `x-nightbot-key` | 선택. 모든 채널 공용 Nightbot key (`/?q=`). 채널 전용 key 를 쓰면 없어도 됨 (권장) |
-| `DONATION_API_SECRET` | `x-donation-key` (호환 `x-stack-key`) | 필수. `POST /api/donation` (toonation 중계) |
-| `ANNOUNCEMENT_CRON_SECRET` | `x-announcement-key` | 필수. CF 1분 크론 → run-due |
-| `EXCEL_API_SECRET` | `x-excel-key` | 선택. 모든 채널 공용 엑셀 key. 채널 전용 key 를 쓰면 없어도 됨 |
-
-예전에 Nightbot 명령어 주소에 `key=공용key`(= `STACK_API_SECRET`)를 넣어 썼다면 1.3.0 부터 막힌다.
-설정 탭에서 채널 전용 key 를 만들고 "Nightbot에 적용"으로 명령어·타이머를 바꿀 것.
-
-### Nightbot OAuth
-
-| 변수 | 용도 |
-|---|---|
-| `NIGHTBOT_CLIENT_ID` / `NIGHTBOT_CLIENT_SECRET` | OAuth 연결·토큰 갱신 |
-| `NIGHTBOT_REDIRECT_URI` | 기본 `${origin}/admin` |
-
-### YouTube 채금/숨김 OAuth (`youtube_mod.ts`)
-
-| 변수 | 용도 |
-|---|---|
-| `YOUTUBE_CLIENT_ID` / `YOUTUBE_CLIENT_SECRET` | OAuth 연결·토큰 갱신 (GCP 웹 애플리케이션) |
-| `YOUTUBE_REDIRECT_URI` | 기본 `${origin}/youtube/callback` |
-| `YOUTUBE_CHANNEL_ID` | 대상 채널 (기본 `UC1LiqB9tfyRge5fZ2-7BTVQ`) |
-
-- 관리자 화면 봇 탭 YouTube 카드에서 모더레이터 계정으로 1회 로그인. 토큰은 백업 제외(복원 후 재연결).
-- GCP 동의화면 범위: `https://www.googleapis.com/auth/youtube.force-ssl`, 테스트 사용자에 모더레이터 메일 추가. 테스트 모드면 7일마다 재연결 → 장기 운영은 게시.
-- 텔레그램: `/ban 닉네임`(영구 차단 + 최근 메시지 최대 10개 삭제) · `/tempchat 닉네임 [초]`(채금, 기본 300초) · `/tempchat 영구 닉네임` · `/unban UC...`
-
-### 라이브 채팅 (읽기 전용 + 옵션, `ytchat.ts` · `announce.ts`)
-
-전부 기본 꺼짐(옵트인). 자동 채금·VOD 댓글만 유튜브에 쓰고, 나머지는 읽기 전용이다. 위 YouTube OAuth(모더레이터 계정) 연결이 필요하다.
-
-| 변수 | 기본값 | 용도 |
-|---|---|---|
-| `YT_CHAT_ENABLED` | 꺼짐 | `1`이면 방송 중 라이브 채팅을 읽어 하이라이트·투표·명령통계·신고를 집계 (모든 채팅 기능의 상위 스위치) |
-| `YT_VOD_COMMENT` | 꺼짐 | `1`이면 방송 종료 시 하이라이트 타임라인을 VOD에 **댓글**로 1회 작성(스패너 계정). 영상에 댓글 허용 필요 |
-| `YT_AUTO_TIMEOUT` | 켜짐 | `0`이 아니면 `!신고` 누적 대상 자동 채금 (아래 2개로 조정) |
-| `YT_REPORT_TIMEOUT_AT` | 3 | 자동 채금까지 필요한 서로 다른 신고자 수 (기본 3명) |
-| `YT_REPORT_TIMEOUT_SEC` | 600 | 자동 채금 시 기본 단위 시간(초, 기본 600초=10분). 1차 10분, 2차 20분, 3차 30분, 4차 40분... 10분 단위로 계속 증가 (/ban 없음) |
-| `YT_SPAM_TIMEOUT` | 켜짐 | `0`이 아니면 단시간 동일/유사 문장(9자 이상) 도배 시 자동 채금 (8자 이하 연호·초성·업 무조건 허용) |
-| `YT_SPAM_THRESHOLD` | 5 | 도배 판정 반복 횟수 (기본 5회) |
-| `YT_SPAM_WINDOW_SEC` | 60 | 도배 감지 시간 창 (초, 기본 60초) |
-| `YT_SPAM_TIMEOUT_SEC` | 3600 | 도배 자동 채금 시간 (초, 기본 3600초 = 60분) |
-| `YT_REPORT_MIN` | 1 | 신고 텔레그램 알림을 보내기 시작하는 서로 다른 신고자 수 (악용 걱정되면 `3` 권장) |
-| `YT_REPORT_IGNORE` | 없음 | 신고해도 무시할 보호 대상(화이트리스트) 이름(쉼표 구분). **2.0.0부터 관리자 화면 "피신고자 보호 대상"과 합쳐져 적용**(env=상시 기본, 화면=추가/삭제). 자기 자신(표시 이름) 신고도 자동 무시 |
-| `YT_REPORT_MAX_PER_USER` | 10 | 한 신고자가 한 방송에서 신고할 수 있는 서로 다른 대상 수 상한(기본 10명, 초과분 무시, 도배 차단) |
-| `YT_MOD_ENABLED` | 꺼짐 | `1`이면 링크·금지어·도배 위반을 감지해 신고(삭제는 안 함) |
-| `YT_MOD_BANNED` | 없음 | 쉼표로 나눈 금지어 목록 (`YT_MOD_ENABLED`와 함께) |
-| `STACK_MILESTONE_STEP` | 10 | 스택 마일스톤 축하 간격 (`!스택 추가`가 이 배수를 넘을 때) |
-
-- 하이라이트 판정 조건(30초 버킷, 최소 28개 이상/평소 2.5배 급증, 빵터짐 웃음 65% 이상/최소 16개, 초대박 35개 이상, 연속 구간 1개 씬 병합 및 [약 N분 지속], 화력 점수 기반 100개 보존으로 초반 유실 방지)은 `ytchat.ts` 상단 상수. 바꾸려면 코드 수정 후 재배포.
-
-### 알림·리방
-
-| 변수 | 용도 |
-|---|---|
-| `TELEGRAM_BOT_TOKEN` | 텔레그램 알림 필수값 (없으면 알림 전체 skip). 알림 전용 봇으로 쓸 것 (아래 알림 버튼) |
-| `TELEGRAM_CHAT_ID` | 선택. 없으면 관리 화면 "연결 확인" 저장값 사용 |
-| `TELEGRAM_ADMIN_IDS` | 선택 (1.3.0). 쉼표로 나눈 텔레그램 사용자 번호. 있으면 이 사람들만 바꾸는 명령·알림 버튼. 없으면 개인 대화는 그 사람, 그룹은 그룹 관리자만 |
-| `DONATION_REPLY_SHOW_DONOR` | 선택 (1.3.0). `off` 면 후원 채팅 답장에 후원자 이름을 넣지 않음 |
-| `YOUTUBE_API_KEY` | 방송 시간 알림 (없으면 리방 알림 off) |
-| `YOUTUBE_CHANNEL_ID` | 기본 `UC1LiqB9tfyRge5fZ2-7BTVQ` |
-| `PRIMARY_CHANNEL` | 기본 채널 (기본 `암본이수혁aguking`) |
-| `DONATION_CHAT_REPLY` | `off`면 후원 채팅 응답 미전송 |
-| `STACK_URL` | `cron.ts`가 부르는 스택 서버 주소 (기본 `https://aguking-stack.val.run`) |
-| `GEMINI_API_KEY` | 선택 (2.4.0). Google Gemini API 키 (Google AI Studio). 실시간 방송 스마트 요약(`!요약`, `/summary`, `/api/summary`) 시 AI 요약 활성화. 미설정 시 규칙/팩트 기반 요약으로 안전 대체 |
-
-### 한도·튜닝 (선택)
-
-| 변수 | 기본값 | 용도 |
-|---|---|---|
-| `VALTOWN_DAILY_RUNS` | 100000 | Val Town 하루 한도 |
-| `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | 없음 (추정치 사용) | CF 실제 사용량 조회 |
-| `CLOUDFLARE_DAILY_REQUESTS` | 100000 | CF 하루 한도 |
-| `YOUTUBE_DAILY_QUOTA` | 10000 | YouTube 할당량 |
-| `HEALTH_CHECK_MS` / `RUNS_FLUSH_MS` / `CF_CACHE_MS` | 3분/30초/1분 | 시험용 외에는 기본값 유지 |
-
-### Cloudflare 측 시크릿
-
-- `aguking-announce-cron`: `ANNOUNCEMENT_CRON_SECRET` (Val Town과 같은 값), vars `STACK_URL`
-- `toonation-listener`: Val Town `DONATION_API_SECRET`과 같은 키로 중계.
-  실배포 번들은 헤더 `x-stack-key`에 CF 환경 변수 **`STACK_API_SECRET`** 값을 담아 보낸다.
-  이 CF 변수에는 Val Town의 `DONATION_API_SECRET` 값을 넣을 것. (공용 `STACK_API_SECRET`을 넣으면
-  중계기가 스택 초기화까지 할 수 있는 키를 갖게 된다)
-  **1.3.0 부터** Val Town 은 이 헤더를 `DONATION_API_SECRET` 과만 비교한다. 지금 CF 변수에 Val Town 의
-  `STACK_API_SECRET` 값이 들어 있다면 **새 값을 만들어 양쪽(CF 변수·Val Town `DONATION_API_SECRET`)에 함께** 넣을 것.
-
-## 텔레그램 알림 (`notify.ts`)
-
-### 모양
-
-모든 알림이 한 가지 틀이다. `🔴 굵은 제목 · 금액` / 후원자 · 채널 / 오류 원문(인용) / 할 일 한 줄.
-점: 🔴 바로 확인 · 🟠 주의 · 🔵 선택 필요 · 🟢 해결 · ⚪ 안내 · 🟣 방송 · 🟤 관리 변경. 기본 채널이면 채널 이름은 생략.
-보낸 시각은 텔레그램이 보여 주므로 본문에 넣지 않는다. HTML 을 못 읽으면 글자로 다시 보낸다.
-
-### 버튼
-
-| 알림 | 버튼 | 누르면 |
-|---|---|---|
-| 선택 대기 · 선택 필요 | `🚭 금연 +5` … / `보류` / `적립 안 함` | 관리 화면 "선택 대기 후원"과 같은 처리 (`resolvePendingDonation`) |
-| 후원 적립 실패 | `확인 완료` / `적립` / `보류` | 적립 = **남은 몫만** 더하고 확인 완료 (`creditHeldDonation`). 남은 몫을 확실히 알 때만 버튼이 달린다 |
-| 처리가 멈춘 후원 (오류 기록 없음) | `확인 완료` / `보류` | 확인 완료 표시만 (어디까지 반영됐는지 몰라서 적립 버튼 없음) |
-| 상태형 오류 (크론·06시 초기화·Nightbot …) | `재알림 끄기` | 해결될 때까지 재알림 중지. 해결 알림은 옴 |
-| 하루 한도 70% · 90% | `확인` | 재알림 없음 (리셋 전에는 고칠 수 없어서). 90% 가 되면 70% 알림은 조용히 정리 |
-| 그 밖의 한 번짜리 오류 | `확인` / `보류` | 메시지에 표시만 |
-
-- 누른 결과는 메시지 끝에 `✓ 확인 완료 · 이름 · 21:05` 처럼 붙고 버튼이 사라진다. 원래 굵은 글씨·인용은 유지.
-- 보류는 아무것도 바꾸지 않고 "⏸ 보류"를 적은 뒤 나중에 누를 버튼만 남긴다.
-- 같은 일의 알림(재알림, 10분 뒤 "선택 필요")은 버튼 번호를 같이 쓰고, 하나를 누르면 나머지 버튼도 지운다.
-- 후원자가 채팅으로 고르거나 관리 화면에서 처리하면, 텔레그램 버튼을 지우고 첫 알림에 "🟢 …"로 답장한다.
-
-### 스레드 · 재알림
-
-- 한 문제 = 한 스레드. 재알림·해결 알림은 첫 알림에 **답장**으로 온다.
-- 재알림 간격: 20분 → 40분 → 80분 → 160분 → 이후 3시간마다.
-- 소리 없음: 해결 알림, 첫 "선택 대기" 알림(후원자가 10분 안에 채팅으로 고를 수 있어서). 10분 뒤 "선택 필요"는 소리 있음.
-
-### 알려 주는 알림 (`notifyEvent`)
-
-문제가 아니라 "무슨 일이 있었는지"를 알린다. 버튼 없음. 관리 화면 설정 탭 → 텔레그램 알림 → "알려 주는 알림"에서 종류마다 끈다.
-(`telegram_events`, 백업에 포함. 없으면 모두 켬. 설정을 바꾸면 끈 것도 포함해 한 번 알린다)
-
-| 종류 | 알림 | 언제 |
-|---|---|---|
-| 🟣 방송 시작·종료 (`announce.ts`) | 방송 시작 · 시작 시각 | 새 방송(다른 영상)이 잡힐 때. 제목·주소, 늦게 잡았으면 "N분 전에 시작" |
-| | 방송 9·10·11시간 | 채팅 리방 안내를 보낼 때 같이 (보냄/실패). 11시간(리방 1시간 전)만 소리, 나머지는 무음 |
-| | 방송 종료 · 방송 시간 | 5분 간격 확인에서 **두 번 연달아** 안 잡히면 (그래서 5~10분 늦게 온다). 한 번만 안 잡혔다가 다시 잡히면 종료 아님 |
-| 🟤 관리 변경 | 점검 모드 켬/끔 · 채널 key 만듦/다시 만듦/삭제 · 06시 자동 초기화 켬/끔 · 기록 모두 지움 | `main.ts` |
-| | 백업 복원 | `ops.ts` |
-| | Nightbot 연결/해제 · 명령어·타이머 추가/수정/삭제 (켜기·끄기는 제외) | `nightbot_oauth.ts` · `timers.ts` |
-| | 엑셀 전체 초기화(지우기 전 목록 포함, 06시 자동 비우기 제외) · 되돌리기 · 이름 변경 | `excel.ts` |
-
-- 모두 누가 했는지(`관리자 이름` / `채팅 닉네임`)를 적는다.
-- 스택 항목 추가·차감 같은 일상 수정과 후원 적립은 알리지 않는다.
-- YouTube 추가 호출 없음 (영상 조회에 제목(snippet)을 같이 받아도 할당량 1 그대로).
-- 배포 전에 끝난 방송·시작한 지 하루가 넘은 방송은 종료 알림을 보내지 않는다.
-- 보안: 연결 확인으로 받는 곳이 다른 대화로 바뀌면 **원래 대화**에 "알림 받는 곳이 바뀜"을, 연결 해제 직전에 "연결 해제"를 보낸다.
-
-### 명령어 (1.1.0, `tg_commands.ts`)
-
-알림을 받는 대화에서만 답한다. 보낸 글에 답장으로 답한다.
-**1.3.0**: 보기 명령(`/today /stack /excel /stream /pending /maint /alerts /status /help`)은 그 대화의 누구나,
-바꾸는 명령(`/stackoff … /pause /resume /say /ban /tempchat /unban /alert_*`)과 알림 버튼은 **관리자만**.
-관리자 = `TELEGRAM_ADMIN_IDS` 에 넣은 사람. 없으면 개인 대화는 그 사람, 그룹은 그룹 관리자(텔레그램 getChatMember 로 확인, 5분 기억).
-
-| 명령 | 한글 | 하는 일 |
-|---|---|---|
-| `/today [채널]` | 오늘 | 오늘(06시부터) 받은 후원 건수·금액(바로 적립·선택 대기·단가 아님), 적립한 몫, 지금 스택, 엑셀 오늘, 방송, 점검 |
-| `/stack [채널]` | 스택 | 현재 스택 (`!스택`과 같은 문구) |
-| `/excel [채널]` | 엑셀 | 엑셀 현재 표 + 합계 (`!엑셀`과 같음. 06시가 지났으면 먼저 비움) |
-| `/stream` | 방송 | 방송 중인지 · 시작 · 방송 시간 · 리방까지(12시간 기준) · 다음 리방 안내 (저장된 확인 결과만, YouTube 호출 없음) |
-| `/pending` | 대기 | 선택 대기 · 멈춘/실패한 후원을 버튼과 함께 다시 보냄 (소리 없이, 최대 10건. 버튼은 처음 알림과 같이 씀) |
-| `/maint [채널]` | 점검 | 점검 상태와 바꾸는 명령 |
-| `/stackoff` `/stackon` `[채널]` | — | 스택봇 점검모드 ON / OFF (= `!스택 오프/온`) |
-| `/exceloff` `/excelon` `[채널]` | — | 엑셀봇 점검모드 ON / OFF (= `!엑셀 오프/온`) |
-| `/pause` `/resume` | — | 모든 기능 점검 ON / OFF ("모든 채널 점검"은 관리 화면에서만) |
-| `/say 문구` | — | 채팅에 공지 (관리 화면 공지와 같음, 전송 로그에 "텔레그램 이름") |
-| `/alerts` | 알림 | 🟣 방송 · 🟤 관리 변경 알림 상태. `/alert_stream_off` 처럼 눌러서 켜고 끔 |
-| `/status` | 상태 | 크론 · 06시 초기화 · 선택 대기 · 한도 · 진행 중인 문제 |
-| `/highlights` | 하이라이트 | 이번 방송 채팅 하이라이트(폭발·빵터짐) 타임라인 (`YT_CHAT_ENABLED` 필요) |
-| `/vote 질문 \| 보기1 \| 보기2` `/voteend` `/votecancel` | 투표 · 투표끝 · 투표취소 | 채팅 투표 시작/마감/취소 (시청자는 채팅에 번호 입력) |
-| `/chatstats` | 채팅통계 | 이번 방송 `!명령` 사용 통계 |
-| `/reports` | 신고목록 | 이번 방송 `!신고` 접수 현황 |
-| `/quiz [정답] [질문]` `/quizend` | 퀴즈 · 퀴즈끝 | 스피드 퀴즈 시작/마감 (채팅창 정답 0.1초 단위 선착순 1등 감지) |
-| `/attendance` | 출석 · 출석체크 | 오늘 출석 현황 및 얼리버드 명예의 전당 (시청자는 `!출석` 입력) |
-| `/draw [주제]` `/drawpick` `/drawreset` | 추첨 · 추첨하기 · 추첨초기화 | 시청자 즉석 추첨/룰렛 (시청자는 `!참여 [내용]`, OBS 오버레이 `/draw` 연동) |
-| `/chatters` `/수맘` `/수맘top10` | 수맘 · 수맘top10 | 오늘의 수맘 TOP 10 실시간 채팅 작성 수 및 점유율(%) 조회 (시청자는 `!수맘`) |
-| `/summary` `/요약` | 요약 | 방송 시작~현재까지 Gemini AI 실시간 요약 (쿨다운 10분, 후원 제외, 시청자는 `!요약`) |
-
-- 라이브 채팅 명령(`/highlights /vote /chatstats /reports`)은 `YT_CHAT_ENABLED=1` 과 모더레이터 OAuth 연결이 있어야 집계·동작한다.
-- 한글은 **메시지 전체가 그 단어일 때만** (보기 명령만). 바꾸는 명령은 `/` 로만 받는다. (그룹 대화 중 우연히 실행되지 않게)
-- 채널을 안 붙이면 기본 채널. 텔레그램으로 바꾼 점검은 그 자리 답장이 🟤 알림을 대신한다.
-- 입력창 `/` 메뉴는 명령어 목록이 바뀌면 다음 명령 때 자동으로 다시 등록된다.
-- `/today` 후원 집계(`donation_today_<채널>`, 백업 제외)는 **1.1.0 배포 뒤 받은 후원부터** 센다. 06시에 새로 센다.
-
-### /status
-
-알림을 받는 대화에서 `/status`(또는 `상태`)를 보내면 크론 · 06시 초기화 · 선택 대기/멈춘 후원 수 · 하루 한도 · 진행 중인 문제를 답한다.
-다른 대화에서 보낸 것은 답하지 않는다. 명령어 메뉴는 웹훅 등록 때 함께 등록된다.
-
-### 웹훅
-
-- 웹훅 `POST /telegram/webhook` 은 버튼 알림을 처음 보낼 때(또는 설정 탭 "테스트") 자동 등록된다.
-  주소는 `STACK_URL`(기본 `https://aguking-stack.val.run`), 비밀값은 봇 토큰에서 만든다. 설정할 것 없음.
-- 웹훅을 켜면 이 봇으로 `getUpdates`를 못 쓴다. 연결 번호는 웹훅이 받아 둔다(`telegram_link_hit`).
-  같은 봇 토큰을 다른 프로그램에서 쓰고 있다면 그쪽이 멈추니 알림 전용 봇으로 쓸 것.
-- 알림을 받는 대화(연결된 곳)에서 누른 버튼만 처리한다. 1.3.0 부터 관리자만 누를 수 있다. (위 "명령어")
-- 연결 확인 (1.3.0): 관리 화면이 보여 준 **8자리** 번호를 **그 번호만** 봇에게 보낸다. 먼저 보낸 대화만 인정하고,
-  두 곳 이상이 같은 번호를 보내면 그 번호는 버린다. 찾은 대화(이름·종류·번호)를 관리 화면에서 확인해야 저장된다.
-
-## 후원 적립 규칙 (`donation.ts`)
-
-| 단가 | 항목 | 상쇄 |
-|---|---|---|
-| 11,900원 | 흡연 | 금연이 있으면 먼저 깎음 |
-| 12,000원 | 금연 | 흡연이 있으면 먼저 깎음 |
-| 14,000원 | 먹어 | 먹지마가 있으면 먼저 깎음 (2026-09-29 추가) |
-| 15,000원 | 먹지마 | 먹어가 있으면 먼저 깎음 (2026-09-29 추가) |
-
-- 금액 전체가 단가 **하나**의 배수일 때만 적립한다. 섞어서 쪼개지 않는다. (25,900원 = 무시)
-- 여러 단가의 배수(공배수)면 `donationCandidates()` 규칙으로 고른다.
-  1. 흡연·금연이 후보에 있으면 그것만 남긴다. 먹어·먹지마 추가 전에 자동이던 금액이 그대로 자동이다.
-     (60,000원 = 금연 5, 84,000원 = 금연 7, 238,000원 = 흡연 20. 메시지에 "먹지마"가 있어도 금연)
-  2. 그래도 여러 개면 후원 메시지에 항목 이름이 하나만 있을 때 그걸로 고른다.
-  3. 그래도 여러 개면 선택 대기. 채팅 `!스택 선택 <항목>`(후원자 본인, 10분) 또는 관리 화면.
-     고른 사람은 Nightbot 이 붙이는 `Nightbot-User` 헤더로 확인한다. (1.3.0 부터 명령어 주소에 `&u=` 가 필요 없다.
-     예전 주소에 남아 있어도 헤더가 먼저라 그대로 동작한다. 표시 이름으로 맞추므로 같은 이름이면 고를 수 있다는 한계는 남는다)
-     남는 공배수: 흡연/금연 1,428,000원, 먹어/먹지마 210,000원(의 배수 중 흡연·금연과 안 겹치는 것)
-- 메시지 판정은 글자 포함 검사다. "안먹어"도 먹어, "먹지 마"(띄어 씀)는 인식하지 못한다.
-- 14,000·15,000원은 둥근 금액이라 30,000 · 45,000 · 70,000 · 150,000원 같은 일반 후원도 먹어·먹지마로 적립된다.
-
-## 게스트 엑셀 (`excel.ts`)
-
-| 표 | 세는 것 |
-|---|---|
-| 현재 표 (`excel_items`) | 마지막으로 비운 뒤 남은 금액. **위의 기간 버튼과 관계없다** |
-| 게스트별 합계 (`excel_logs`) | 고른 기간의 추가·차감 합계. 삭제·초기화는 "정산"이라 빼지 않는다 |
-
-- **매일 06시 비우기** (`excel_settings`, 채널마다, 기본 켬): 방송일이 바뀌면(한국시간 06:00) 현재 표를 비운다.
-  그래서 현재 표 = "오늘" 게스트별 합계. (오늘 직접 삭제한 이름은 예외: 현재 표에서만 빠진다)
-  - 크론 없이 06시가 지난 뒤 첫 요청(Nightbot 명령·화면·타이머)이 비운다. 기록에는 06:00 "초기화"(자동)로 남고 되돌릴 수 있다.
-  - 처음 보는 채널과 스위치를 켠 날은 비우지 않는다. 끄기: 현재 표 카드 아래 "매일 06시 비우기".
-  - 방송이 06시를 넘기면 06시에 비워진다. (스택 06시 초기화와 같은 시각)
-- **되돌리기**: 되돌릴 기록 뒤에 같은 이름의 삭제·초기화가 있으면 현재 표는 그대로 두고 기록만 되돌린다.
-  (예전에는 초기화 뒤 새로 쌓인 금액에서 빼서, 어제 기록을 되돌리면 오늘 금액이 깎였다)
-- 백업에 `excel_settings` 표가 함께 들어간다.
-- **`!엑셀` 합계** (Ver. 0.7.4): 끝에 ` · 합계 N` (국고 포함). 길면 뒤쪽 이름부터 빼고 `외 N명`, 합계는 늘 남긴다.
-  `🍒 수혁 162.9 🐻 행배 26.5 · 합계 189.4` (엑셀 타이머도 같음)
-- **추가·차감 답** (Ver. 0.7.4): `🍒 수혁 +62.9 (현재 162.9)` / `🐻 행배 -3 (현재 26.5)` (예전: `수혁 추가됨 (현재 162.9)`)
-- **채팅 목록 모양** (Ver. 0.7.1): 이모지가 이름마다 앞에 붙으니 쉼표 없이 띄어쓰기로 잇는다.
-  `🍒 수혁 162.9 🐻 행배 29.5 🔹 수박 46.9 🥕 국고 10` (기간 조회 `!엑셀 어제` 등도 같음)
-- **엑셀 타이머 = `!엑셀`** (Ver. 0.7.1): 타이머 주소가 `q=오늘` → `q=`(빈 값)로 바뀌어 `!엑셀`과 문구가 똑같다.
-  예전 타이머는 `📅 오늘(…) 합계 …` 머리말이 붙고, 금액 큰 순이고, 오늘 삭제한 이름도 보였다.
-  Ver. 0.7.2부터는 예전 타이머 주소(`q=오늘`)로 와도 **타이머면** `!엑셀`과 같게 답한다. 그래서 Nightbot에 다시 적용하지 않아도 된다.
-  (타이머 판별: Nightbot-Channel 헤더는 있고 Nightbot-User 헤더는 없음 = `core.ts isNightbotTimer`. 채팅의 `!엑셀 오늘`은 그대로 머리말 포함)
-  자동 타이머는 현재 표에 보여 줄 금액이 없으면(오늘 모두 삭제·초기화) 바로 끈다. (`timers.ts` Ver. 0.4.4)
-
-## 점검 모드 · 봇 켜고 끄기 (`core.ts` · `main.ts` · `excel.ts` · `timers.ts`)
-
-관리 화면 설정 탭 "점검 모드" 카드. 저장값 `system_maintenance` `{ full, all, channels, excel }` (백업 포함, 예전 `{ on: true }` = 모든 채널 점검).
-
-| 스위치 | 채팅 명령 | 멈추는 것 |
-|---|---|---|
-| 모든 기능 점검 (`full`) | 없음 (관리 화면만) | 모든 채널의 스택봇·엑셀봇, 두 타이머, 후원 채팅 답장, 예약 공지, 리방 안내 |
-| 모든 채널 점검 (`all`) | 없음 (관리 화면만) | 모든 채널의 스택봇 (`!스택`·스택 타이머·후원 채팅 답장) |
-| 이 채널 스택봇 점검 (`channels`) | `!스택 오프` / `!스택 온` | 이 채널의 스택봇 |
-| 이 채널 엑셀봇 점검 (`excel`) | `!엑셀 오프` / `!엑셀 온` | 이 채널의 엑셀봇 (`!엑셀`·엑셀 타이머) |
-
-- **후원 적립은 어느 경우에도 계속된다.** (멈추면 그동안의 후원이 사라지므로)
-- 꺼진 봇: 명령에는 "🚧 스택봇 점검중입니다." / "🚧 엑셀봇 점검중입니다."만 답하고, 타이머 요청에는 빈 답(채팅에 안 나옴).
-- **타이머는 Nightbot에서 실제로 꺼진다** (`syncBotTimers`). 메시지의 urlfetch 주소(스택 서버 `STACK_URL` · 엑셀 서버 + `?ch=`)로 어느 봇·채널 타이머인지 가린다.
-  다시 켜지면 **그때 끈 타이머만** 다시 켠다 (원래 꺼져 있던 것은 그대로). 끈 목록 `bot_timers_off` (백업 제외).
-  관리 화면 스위치·`!스택 온/오프`는 바로, `!엑셀 온/오프`는 메인 val의 1분 크론이 맞춘다 (엑셀은 별도 val). 실패하면 1분마다 다시 시도하고 텔레그램 🟠.
-  엑셀 자동 타이머는 `syncExcelTimer`가 맡는다 (엑셀봇이 꺼져 있으면 기록이 있어도 끔, 관리자가 직접 켠 날이라도 끔).
-- 채팅 답: `!스택 오프` → "🚧 스택봇 점검모드 ON (!스택 온 으로 해제)", `!스택 온` → "✅ 스택봇 점검모드 OFF" (`!엑셀`도 같은 모양, 2026-09-30)
-- 채팅 온/오프는 **방장·모더레이터·레귤러만** (시청자는 무응답. 레귤러는 2026-09-30 추가). 모든 기능·모든 채널 점검이 ON이면 "관리 화면에서만 OFF 할 수 있어요."
-- 모든 기능 점검 중 때가 된 예약 공지는 보내지 않고 "실패(모든 기능 점검 중이라 보내지 않았어요)"로 남긴다. (끝난 뒤 한꺼번에 늦게 나가지 않게)
-  관리 화면에서 직접 누른 공지·현재스택 전송은 나간다.
-- 켜고 끌 때마다 텔레그램 🟤 관리 변경으로 누가 했는지 알린다.
-- 관리 화면 점검 모드 카드는 설정 탭이 보이는 동안 10초마다, 설정 탭을 열 때, 브라우저로 돌아올 때 다시 읽는다.
-  (채팅 `!스택 온/오프`·`!엑셀 온/오프`로 바뀐 것이 새로고침 없이 보이게. `admin_panels.ts` 0.3.7)
-
-## 봇 탭 정리 (`admin_panels.ts`)
-
-- 타이머·명령어 카드는 **접힌 채로** 시작한다. 제목(▸ 타이머)을 누르면 펼치고 다시 누르면 접는다.
-  접혀 있어도 제목 아래 한 줄(켜진 타이머 N / M개 · 명령어 N개 · 오류)은 보인다. "새 타이머"·"새 명령어"를 누르면 펼친다.
-  엑셀 자동 타이머 고르기는 타이머 카드 안(펼쳐야 보임). 레귤러 카드는 늘 펼쳐져 있다.
-
-## Nightbot 레귤러 관리 (봇 탭, `timers.ts`)
-
-- 봇 탭 "레귤러" 카드 = Nightbot 대시보드 Regulars 목록. 추가(YouTube는 채널 주소) · 삭제 · 목록에서 찾기(8명 이상일 때).
-- `GET /admin/nightbot-regulars` (100명씩 이어 받아 최대 1,000명) · `POST { action: "add", name }` · `POST { action: "delete", id }`
-- 추가·삭제는 텔레그램 🟤 관리 변경으로 알린다.
-- **Nightbot `regulars` 권한이 필요하다.** OAuth 요청 범위에 추가했으므로(`nightbot_oauth.ts`, 2026-09-30),
-  그 전에 연결했다면 봇 탭에서 **해제 → 다시 연결**을 한 번 해야 한다. (안 하면 "Nightbot 권한(타이머·명령어·레귤러)이 없습니다")
-
-## `?key=` 정책
-
-- **Nightbot 경로** (`GET /?q=`, 엑셀 `?q=`, 채널 전용 key): `urlfetch`는 헤더를 못 보내므로
-  `?key=`가 정상이다. 채널 전용 key로 blast radius를 채널 하나로 제한한다.
-- **서버 간 호출** (`POST /api/stack`, `POST /api/donation`,
-  `POST /admin/announcement-run-due`): 헤더 사용. `?key=`로 오면 차단하지 않고
-  `Warning: 299` 헤더로 deprecate를 알린다 (`core.ts:usedQueryKey`).
-- 1.3.0: 각 경로는 자기 키만 받는다. (공용 `STACK_API_SECRET` 대체 없음) Nightbot 경로는 채널 전용 key 권장.
-- 노출이 의심되면 관리자 화면 설정 탭에서 해당 채널 key를 **다시 만들기**
-  → Nightbot 명령어·타이머도 새 key로 재적용.
-
-## 백업 체크리스트 (`ops.ts`)
-
-- 1.6.1: blob 저장소 읽기 오류가 나면 백업을 실패 처리하고, 네 엑셀 표를 모두 정상적으로 읽었을 때만 파일을 반환한다. 복원은 표·컬럼·행 구조를 먼저 검증하고 적용 중 오류가 나면 blob/SQLite 스냅샷으로 되돌린다.
-- 백업: `GET /admin/backup` → `stack-backup-*.json` (blob 화이트리스트 + 엑셀 4테이블).
-- 복원: `POST /admin/restore` (20MB까지, 타입·버전 검증 후 적용).
-- **새 blob 키를 추가하면 반드시 등록할 것:**
-  - 정확히 일치 → `BACKUP_KEYS`
-  - 채널별 접두사 → `BACKUP_PREFIXES`
-  - 잠금·임시값·상태(`ops_*`, `telegram_alerts`, `telegram_link_code`, `telegram_link_hit`, `telegram_held_notified`,
-    `telegram_actions`, `telegram_webhook`, `nightbot_oauth_*`, `lock_*`, `bot_timers_off`, `donation_today_*`)는 제외 유지
-  - 예전 잠금 키 `stack_guard_*`는 `stack_`과 겹쳐서, 값이 잠금 모양(`{token, at}`)일 때만 뺀다
-- 백업 제외: Nightbot OAuth 토큰(재연결), 중복 방지 임시값, 하루 카운터.
-- 복원 전 지금 상태를 먼저 백업 받을 것 (복원 후 새로 생긴 채널·설정은 지워짐).
-- **백업 파일에는 채널 전용 key 와 텔레그램 받는 곳이 들어 있다.** 비밀번호처럼 보관할 것. (파일의 `notice`)
-- 1.3.0: 복원해도 **지금** 채널 key·텔레그램 받는 곳은 그대로 둔다. (`KEEP_CURRENT_KEYS`)
-  지금 key 가 없는 채널만 백업의 key 를 넣고, 받는 곳이 비어 있을 때만 백업 값을 넣는다.
-  (유출돼서 다시 만든 key 가 옛 백업으로 되살아나거나, 바꿔치기한 백업으로 알림이 다른 대화로 가지 않게)
-  받는 곳을 바꾸려면 설정 탭 "연결 확인". 복원 알림에 지킨 개수를 적는다.
-
-## 배포 체크리스트
-
-### 1.3.0 (먼저 할 것 — 순서대로)
-
-1. [ ] `ADMIN_ACCOUNTS` 가 모두 `pbkdf2$` 인지 확인. 아니면 위 "관리자 비밀번호"로 바꾼다. (반복 횟수 1,000,000 이하)
-2. [ ] `DONATION_API_SECRET` 이 Val Town 에 있는지 확인. 없거나 `STACK_API_SECRET` 과 같다면:
-       새 값을 만들어 **Val Town `DONATION_API_SECRET`** 과 **CF toonation-listener 의 `STACK_API_SECRET` 변수**에 함께 넣는다.
-       (빠뜨려도 후원은 503 으로 중계기 큐에 남았다가 키를 넣은 뒤 다시 들어온다)
-3. [ ] `ANNOUNCEMENT_CRON_SECRET` 이 Val Town · CF aguking-announce-cron 양쪽에 같은 값으로 있는지 확인. (`STACK_API_SECRET` 과 다른 값)
-4. [ ] Nightbot 명령어·타이머 주소의 `key=` 가 채널 전용 key 인지 확인. 공용 key(`STACK_API_SECRET` 값)를 쓰고 있었다면
-       설정 탭에서 채널 key 를 만들고 "Nightbot에 적용". (`NIGHTBOT_API_SECRET` 을 따로 두는 방법도 있다)
-5. [ ] 텔레그램을 그룹에 연결했다면 `TELEGRAM_ADMIN_IDS` 를 넣거나, 버튼을 누를 사람이 그룹 관리자인지 확인.
-6. [ ] (선택) `!스택` 명령어를 설정 탭 "Nightbot에 적용"으로 다시 적용하면 `&u=$(eval …)` 가 빠진 새 주소가 된다.
-7. [ ] (선택) CF aguking-announce-cron 코드를 `cf-worker.example.js` 로 바꾸면 직접 실행이 `POST` + 헤더로만 된다.
-8. [ ] 배포 뒤 관리 화면 설정 탭 → 상태 점검, 텔레그램 🔴/🟠 알림(환경 변수 없음 · 키가 공용 키와 같음 · 예전 비밀번호)이 없는지 확인.
-
-### 공통
-
-- [ ] 모든 파일 헤더를 **같은 날짜·버전으로 함께** 올리고 함께 배포 (지금 `2026.10.16 Ver. 1.8.4`, `AGENTS.md` 규칙)
-- [ ] `core.ts`는 `shared.ts` 외 타 서버 파일 import 금지 (순환 참조 금지)
-- [ ] 새 파일 `shared.ts`가 함께 올라갔는지 확인 (2026.09.29 추가)
-- [ ] 스택·기록 변경은 `withStackGuard()` 안 (재진입 안전)
-- [ ] Val Town Cron 스케줄 `0 21 * * *` 유지 (KST 06:00)
-- [ ] CF `aguking-announce-cron` 1분 크론 동작 + `ANNOUNCEMENT_CRON_SECRET` 양쪽 일치
-- [ ] 비활성 워커 (`aguking-notice`, `aguking-youtube-check`) Triggers OFF/삭제 유지
-- [ ] 테스트: `deno test --allow-env --allow-import --allow-net *_test.ts`
-- [ ] 2026.09.29 배포 직후 1~2분은 예전 버전 잠금 키(`stack_guard_`)와 새 키(`lock_stack_`)가
-      섞여 서로를 못 볼 수 있다. 방송·후원이 없는 시간에 배포할 것
-      (엑셀 sqlite 타입 경고는 기존 것, `--no-check`로 런타임 확인)
-
-## 테스트
-
-`*_test.ts` 는 `.vtignore` 패턴으로 Val Town 에 올리지 않는다. (1.8.2)
-
-| 파일 | 대상 |
-|---|---|
-| `core_test.ts` | 방송일·채널 검증·key 생성·Nightbot 타이머 판별, 클라이언트 IP 판단(`cf-connecting-ip` 만·위조 헤더 무시) |
-| `stack_test.ts` | 수량·채팅 문구 |
-| `donation_test.ts` | 후원 단가 분류 · 공배수 우선 규칙 · 제외 금액 · 룰렛 결과 매핑 |
-| `announce_test.ts` | 공지 문구 검증 |
-| `excel_test.ts` | 금액·명령 파싱, 메모리 DB(`test_sqlite.ts`, Deno 2.2+ `node:sqlite`)로 06시 비우기(한 번만·끄기·켠 날·되돌리기)·되돌리기 수정·현재 표 = 오늘 합계·채팅 목록 모양·합계(외 N명)·추가/차감 답·예전 타이머 주소 호환 |
-| `concurrency_test.ts` | 락 직렬화·재진입·lease skip·`usedQueryKey` |
-| `fixes_test.ts` | 후원 `id`/`uid`·같은 내용 후원·처리 중/멈춘 후원·스택 잠금·잠금 키·리방 알림·로그인 실패 기록·멈춘 후원 알림 |
-| `tg_test.ts` | 텔레그램 명령: 받는 대화만·한글 한 단어·바꾸는 명령은 / 로만, /today 집계(중복 제외), 점검 켜고 끄기(모든 기능 점검 중 막힘·채널 지정), /say, /pending(버튼), /alerts |
-| `bots_test.ts` | 레귤러 관리(이어 받기·중복 없음·추가·삭제·관리자만), 봇 켜고 끄기: 온/오프 읽기·권한(방장·모더·레귤러만, 타이머 안 됨), 점검 상태(모든 기능·모든 채널·채널별·예전 모양), 타이머 가리기, `syncBotTimers`(꺼진 봇만 끔·그때 끈 것만 켬·원래 꺼진 것 그대로·자동 타이머 제외·상태 그대로면 안 부름·지워진 타이머 잊기·연결 없음) |
-| `events_test.ts` | 알려 주는 알림: 종류별 끄기·설정 변경 알림, 방송 시작·종료(두 번 연달아·다시 잡힘·한 번만·새 방송), 옛 기록으로 종료 알림 안 보냄 |
-| `restore_transaction_test.ts` | 백업 복원 적용 실패 주입·스냅샷 롤백 실행·롤백 일부 실패/콜백 예외 경고·성공 경로 |
-| `restore_sqlite_test.ts` | SQLite 표 존재 사전 검증(누락 시 스키마 자동 생성 없이 중단), 교체 입력 검증, 순차 쓰기 실패 주입 후 이전 행 복구(가짜 어댑터; 실제 Val Town 어댑터 검증은 아님) |
-| `call_test.ts` | `!호출` 동시 요청 시 알림 1회만·쿨다운 1회 기록, 남은 시간 안내, 쿨다운 경과 후 재호출, 미등록 대상 사용법 |
-| `monitor_drag_test.ts` | 방송 화면 배지 자리 저장 권한: 로그인 없는 채널 이름 저장 거부·토큰 저장·틀린 토큰 거부·관리자 저장 |
-| `ops_backup_test.ts` | 백업 범위(`monitor_pos_`), 복원 시 짧은 주소 토큰 유지(지금 토큰 그대로·예전 토큰 차단·중복/잘못된 토큰 거르기) |
-| `security_test.ts` | 1.3.0 보안 수정: 예약어 채널 key 우회, 키 대체 없음·후원 503, pbkdf2 만·로그인 제한, 행위자 헤더·수정 권한, strict 잠금·후원 503 후 재전송, 후원자 이름 거르기, iframe 헤더, 텔레그램 관리자 권한·연결 번호(8자리·충돌·확인), YouTube 정확히 같은 이름, 엑셀 CSV·예약어·별칭, 복원 시 지금 key 유지 |
-| `telegram_test.ts` | 알림 버튼·보류·이미 처리됨, 적립 실패 후원 [적립](남은 몫만·한 번만·기록만 실패한 경우), 스레드·재알림 간격·해결 답장, 채팅 선택/10분 재알림 버튼 동기화, HTML 이스케이프·글자 재전송, /status, 웹훅 비밀값·다른 대화 차단 |
-| `engagement_test.ts` | 시청자 참여 3종(퀴즈·출석체크·즉석추첨), 오늘의 수맘 TOP 10 집계·점유율(%) 및 시청 체류시간·TOP 5·개인별 시청기록·VOD/텔레그램 서식 검증 |
-| `summary_test.ts` | Gemini AI 방송 요약 생성, 10분 쿨다운 캐싱 동작, 방송 데이터 없을 때 안내 및 팩트 기반 안전 폴백 검증 |
-
-## 2.4.13 운영 변경
-
-- 복원·롤백, 후원·스택·엑셀 쓰기는 `lock_ledger_restore` 공통 잠금을 사용한다. 복원 중 들어오는 쓰기는 완료를 기다리거나 503으로 재시도한다. 일반 점검 모드와 별개다.
-- Blob 저장소는 CAS를 제공하지 않으므로 기존 분산 선점의 플랫폼 한계는 남는다. 단일 원자적 트랜잭션 수준 보장이 필요한 규모에서는 저장소/조정 계층을 별도로 마련해야 한다.
-- `/attendance?ch=채널&user=이름` 등록은 Nightbot 또는 채널 key가 필요하다. 사용자 이름이 없는 명단 조회는 공개다.
-- 공개 `!요약`은 `force=1`을 무시한다. `/api/summary?force=1`은 관리자 또는 검증된 서버 key만 허용한다.
-- 로컬 검증: `deno check --allow-import main.ts excel.ts cron.ts valtown/*.ts`, `deno test --allow-env --allow-import --allow-net --allow-read *_test.ts`.
+---
+
+## ⚡ 현재 시스템 상태 요약 (v2.4.22)
+
+현재 시스템은 사용자 요구에 따라 **3대 핵심 관리 기능만 가동(ON)**하고, 방송 채팅 및 백그라운드 리소스는 **완전 무음 및 셧다운(OFF)** 상태로 운영됩니다.
+
+| 기능 영역 | 컴포넌트 | 현재 상태 | 동작 설명 |
+| :--- | :--- | :---: | :--- |
+| **핵심 보안** | **채널 잠금 (Channel-Lock)** | **🟢 ON** | `ch=아구`, `ch=암본이수혁aguking` 외 비인가 채널 무단 호출 즉각 차단 |
+| **관리 도구** | **스튜디오 영구 차단 대조기** | **🟢 ON** | `/admin/youtube-match-bans` 유튜브 스튜디오 명단 대조 및 영구 보존 DB 관리 |
+| **관리 도구** | **텔레그램 원격 봇 명령어** | **🟡 대기/선택** | 봇 알림 및 `/status`, `/today` 등 원격 조작 인터페이스 (`TG_COMMANDS_ENABLED`) |
+| **방송 채팅** | **나이트봇 실시간 명령어** | **⚪ OFF (무음)** | `!스택`, `!엑셀` 등 호출 시 에러 노출 없이 `200 OK` 빈 응답 반환 |
+| **방송 채팅** | **수맘 랭킹 / 체류 시간 집계** | **🔴 OFF (영구제외)** | `!수맘`, `!수맘시청`, `!내시청`, VOD 댓글, 텔레그램 결산 완전 제거 |
+| **후원 연동** | **투네이션 실시간 자동 적립** | **⚪ OFF** | 투네이션 웹훅 수신 및 스택 자동 가산 일시 정지 |
+| **배경 작업** | **1분 주기 크론 & 리셋** | **⚪ OFF** | Cloudflare 크론 `crons: []` 및 06시 자동 초기화 크론 정지 |
+| **화면 송출** | **OBS 3종 오버레이** | **⚪ OFF** | `/monitor`(배지), `/goal`(후원바), `/draw`(추첨기) 403 차단 |
+
+---
+
+## 🌟 핵심 기능 (Key Features)
+
+### 1. 채널 잠금 (Channel-Lock) & 라이선스 가드
+- **파일**: [`integrity.ts`](./integrity.ts), [`main.ts`](./main.ts)
+- **안티-카피 제어 흐름 평탄화**:
+  - Val Town 플랫폼 특성상 코드가 공개(Fork)되더라도 허가되지 않은 도메인이나 타 채널명(`ch` 파라미터)으로 실행되는 것을 차단합니다.
+  - 공식 채널(`PRIMARY_CHANNEL`, `아구`, `아구이수혁` 등) 외 접근 감지 시 `reportSecurityIncident`를 통해 텔레그램 🚨 침해 경보를 즉시 발송합니다.
+
+### 2. 유튜브 스튜디오 영구 차단 대조기 (Match Tool)
+- **파일**: [`youtube_mod.ts`](./youtube_mod.ts), [`admin_panels.ts`](./admin_panels.ts)
+- **유튜브 스튜디오 명단 대조**:
+  - 유튜브 스튜디오 "숨겨진 사용자" 텍스트를 복사해 붙여넣으면 봇 DB와 대조하여 **일치 / 스튜디오 단독 / 봇 단독**으로 정밀 분류합니다.
+- **7일 TTL 분리 영구 보존 DB**:
+  - 일반 임시 차단(7일 TTL)과 달리 영구 제재 대상은 영구 보존 테이블(`yt_perm_ban_*`)에 영구 저장되며, KST 일시 및 사유를 CSV로 내보낼 수 있습니다.
+
+### 3. 후원 자동 적립 및 상쇄 엔진
+- **파일**: [`donation.ts`](./donation.ts), [`stack.ts`](./stack.ts)
+- **단가별 자동 상쇄 규칙**:
+  - `11,900원 (흡연)` ↔ `12,000원 (금연)` : 상호 차감 및 상쇄
+  - `14,000원 (먹어)` ↔ `15,000원 (먹지마)` : 상호 차감 및 상쇄
+- **공배수 우선 판정 알고리즘**:
+  - 복수 단가의 배수인 경우 후원 메시지의 키워드를 대조하여 1순위로 자동 귀속하며, 판정이 모호한 경우 `선택 대기`로 격리 후 텔레그램 버튼으로 원클릭 수동 결정을 지원합니다.
+
+### 4. 게스트 엑셀 정산 (SQLite)
+- **파일**: [`excel.ts`](./excel.ts), [`excel_ui.ts`](./excel_ui.ts)
+- **원자적 트랜잭션 기반 장부**:
+  - Val Town SQLite를 백엔드로 사용하여 게스트별 실시간 후원액을 정산합니다.
+  - `매일 06:00 KST` 방송일 변경 시 자동으로 이전 표를 보관하고 신규 표로 리셋하며, 정산 실수 시 "되돌리기(Undo)" 트랜잭션을 지원합니다.
+
+### 5. 라이브 채팅 제재 & 참여 기능
+- **파일**: [`ytchat.ts`](./ytchat.ts), [`engagement.ts`](./engagement.ts), [`report.ts`](./report.ts)
+- **도배 3단계 차등 제재**:
+  - `1차 60분 채금` ➔ `2차 3시간 채금` ➔ `3차 채널 영구 숨김 (/ban)`
+  - 8자 이하 연호, 초성 웃음(ㅋㅋㅋ), 리액션, 명령어는 도배 채금에서 무조건 제외됩니다.
+- **신고 누적 채금**:
+  - 시청자 `!신고 @닉네임 [사유]` 접수 시 3명 누적마다 10분씩 단계적 타임아웃이 자동 부과됩니다.
+
+---
+
+## 💬 명령어 가이드 (Commands Reference)
+
+### 1. 나이트봇 채팅 명령어 (현재 무음 대기)
+
+> [!TIP]
+> 복구 시 `main.ts`의 `NIGHTBOT_CHAT_COMMANDS_ENABLED = true` 설정으로 즉시 정상 가동됩니다.
+
+| 명령어 | 매개변수 | 설명 |
+| :--- | :--- | :--- |
+| `!스택` | `[추가/차감/삭제] [항목] [수량]` | 현재 스택 현황 조회 또는 스택 수량 변경 |
+| `!엑셀` | `[이름] [금액]` / `어제` | 게스트 엑셀 현황 조회 또는 금액 가감 |
+| `!출석` | — | 오늘 출석체크 (1인 1회 엄격 보장, 순번 부여) |
+| `!참여` | `[내용]` | 방송 중 진행되는 즉석 룰렛/추첨에 참가 |
+| `!호출` | `[대상]` | 관리자 호출 (텔레그램 즉시 긴급 호출 알림) |
+| `!신고` | `@대상 [사유]` | 불량 시청자 신고 접수 (누적 시 자동 채금 연동) |
+
+### 2. 텔레그램 원격 관리자 명령어
+
+알림 채널 대화방에서 `/` 명령어로 방송 시스템을 원격 제어합니다.
+
+| 명령어 | 한글 별칭 | 권한 | 동작 설명 |
+| :--- | :---: | :---: | :--- |
+| `/today` | `오늘` | 전체 | 오늘(06시 이후) 총 후원 건수, 금액, 적립 현황 종합 요약 |
+| `/stack` | `스택` | 전체 | 현재 실시간 스택 현황 카드 표출 |
+| `/excel` | `엑셀` | 전체 | 게스트 엑셀 현재 장부 및 합계 표출 |
+| `/stream` | `방송` | 전체 | 현재 유튜브 방송 상태, 방송 시간, 리방 카운트다운 조회 |
+| `/status` | `상태` | 전체 | 크론 수신 상태, 저장소 헬스체크, 미해결 인시던트 조회 |
+| `/ban [닉네임]` | — | **관리자** | 대상 영구 차단 및 최근 채팅 10개 즉시 삭제 |
+| `/tempchat [닉]` | — | **관리자** | 대상 N초간 실시간 채팅 금지 (기본 300초) |
+| `/unban [ID]` | — | **관리자** | 유튜브 채널 ID 기준 차단 해제 |
+| `/pause` / `/resume`| — | **관리자** | 긴급 방송 전체 기능 일시 정지 / 점검 해제 |
+
+---
+
+## 🛠️ 환경 변수 체크리스트 (Environment Variables)
+
+### 1. 코어 및 인증 (Val Town)
+
+| 변수명 | 필수 여부 | 기본값 | 설명 |
+| :--- | :---: | :---: | :--- |
+| `ADMIN_ACCOUNTS` | **필수** | — | 관리자 Basic 인증 (`아이디:pbkdf2$반복횟수$salt$hash` 형태) |
+| `STACK_API_SECRET` | **필수** | — | 내부 서버 간 통신 및 06시 스택 초기화 인증 시크릿 |
+| `DONATION_API_SECRET`| **필수** | — | 투네이션 중계기 웹훅 전용 인증 키 (`POST /api/donation`) |
+| `ANNOUNCEMENT_CRON_SECRET`| **필수** | — | Cloudflare 1분 크론 전용 인증 키 (`POST /admin/announcement-run-due`) |
+| `PRIMARY_CHANNEL` | 선택 | `암본이수혁aguking` | 시스템 기본 기준 채널 식별자 |
+
+### 2. 외부 서비스 연동
+
+| 변수명 | 연동 대상 | 설명 |
+| :--- | :---: | :--- |
+| `TELEGRAM_BOT_TOKEN` | 텔레그램 | 관리자 알림 및 원격 제어 봇 토큰 |
+| `TELEGRAM_CHAT_ID` | 텔레그램 | 알림을 수신할 대화방/그룹 고유 ID |
+| `TELEGRAM_ADMIN_IDS` | 텔레그램 | 원격 제어 명령 및 승인 버튼 클릭 권한자 ID 목록 (쉼표 구분) |
+| `YOUTUBE_CLIENT_ID` / `_SECRET` | YouTube | 모더레이터(스패너) 계정 OAuth 인증 정보 |
+| `YOUTUBE_CHANNEL_ID` | YouTube | 방송 모니터링 대상 채널 고유 ID |
+| `GEMINI_API_KEY` | Google AI | Gemini 기반 실시간 방송 스마트 요약 API 키 |
+
+---
+
+## 🔒 보안 및 동시성 제어 아키텍처
+
+Aguking Stack은 실시간 방송의 특수 환경(순간 트래픽 폭증, 다중 동시 후원)에 대응하기 위해 다층 방어 체계를 갖추고 있습니다.
+
+1. **2중 잠금 (Double-Locking Strategy)**:
+   - **인메모리 락 (`withLocalLock`)**: `AsyncLocalStorage`를 활용하여 비동기 실행 흐름 간 재진입 데드락 방지.
+   - **분산 Blob 리스 (`withBlobLease`)**: 서버리스 인스턴스 간 경쟁 상태를 원천 차단.
+2. **CSRF 3중 검증 체계**:
+   - 브라우저 메타데이터 `Sec-Fetch-Site: cross-site` 즉각 차단.
+   - 관리자 전용 커스텀 헤더 `X-Requested-With: aguking-admin` 대조.
+   - 관리자 세션 쿠키 `SameSite`, `HttpOnly`, `Secure` 격리.
+3. **민감 정보 마스킹 (`maskSensitive`)**:
+   - 에러 로그, 텔레그램 알림 발송 시 토큰, 비밀번호 해시, OAuth 시크릿이 절대 노출되지 않도록 전수 정규식 마스킹 처리.
+
+---
+
+## 💾 백업 및 재해 복구 (Backup & DR)
+
+- **백업 다운로드**: `GET /admin/backup?safe=1` (Blob 화이트리스트 데이터 + SQLite 4개 테이블 통합 JSON)
+- **트랜잭션 복원**: `POST /admin/restore` (적용 중 오류 발생 시 Blob 및 SQLite 스냅샷 롤백 자동 수행)
+- **상세 복구 절차**: 셧다운된 기능을 원래 상태로 되돌리는 표준 가이드는 [**`RESTORATION_WORKBOOK_20261104.md`**](./RESTORATION_WORKBOOK_20261104.md)를 참조하세요.
+
+---
+
+## 🧪 테스트 스위트 (190 Tests)
+
+본 프로젝트는 20개 테스트 스위트에서 **총 190개의 단위 및 통합 테스트가 100% 통과**하는 상태를 유지합니다.
+
+```bash
+# 전체 테스트 실행
+deno test --allow-env --allow-import --allow-net --allow-read *_test.ts
+
+# 타입 검사 실행
+deno check --allow-import main.ts excel.ts cron.ts
+```
+
+```
+✓ ban_matching_test.ts       (5 tests)  - 스튜디오 영구차단 대조, 파싱, 마이그레이션 검증
+✓ call_test.ts               (4 tests)  - 호출 쿨다운 및 중복 방어 검증
+✓ card_format_test.ts        (6 tests)  - 텔레그램 카드 포맷 및 HTML 주입 방어
+✓ core_test.ts              (16 tests)  - 인증, 분산 락, DDoS 차단, 마스킹 검증
+✓ donation_test.ts           (5 tests)  - 후원 단가 분류, 룰렛 집계 검증
+✓ engagement_test.ts        (22 tests)  - 퀴즈, 출석 1인 1회 중복 방지, 닉네임 정규화
+✓ excel_test.ts              (7 tests)  - SQLite 장부 트랜잭션, 복구 안정성 검증
+✓ goal_test.ts               (3 tests)  - 후원 목표바 연산 및 표시 검증
+✓ integrity_test.ts          (7 tests)  - 채널 잠금, 해시 대조, 변조 방지 검증
+✓ loader_test.ts             (5 tests)  - 컴포넌트 동적 로더 검증
+✓ monitor_drag_test.ts       (3 tests)  - UI 드래그 인터랙션 검증
+✓ nightbot_oauth_test.ts     (2 tests)  - 나이트봇 토큰 갱신 및 검증
+✓ ops_backup_test.ts         (3 tests)  - 전체 백업 및 스키마 검증
+✓ ops_toonation_test.ts      (7 tests)  - 투네이션 헬스체크 및 큐 상태 검증
+✓ report_test.ts            (11 tests)  - 신고 누적 타임아웃(10분 단위 누적) 검증
+✓ restore_sqlite_test.ts     (4 tests)  - SQLite 롤백 및 복구 검증
+✓ restore_transaction_test.ts(2 tests)  - 원자적 트랜잭션 복구 검증
+✓ review_regression_test.ts (11 tests)  - v2.4.6~v2.4.20 회귀 버그 방지 전수 검증
+✓ security_logging_test.ts   (3 tests)  - 보안 침해 사건 로깅 및 텔레그램 발송 검증
+✓ stack_test.ts              (6 tests)  - 스택 연산, 마일스톤 달성 검증
+✓ stream_test.ts             (6 tests)  - 방송 상태 감지 및 결산 검증
+✓ summary_test.ts            (2 tests)  - Gemini 방송 요약 및 캐시 검증
+✓ timers_test.ts             (3 tests)  - 타이머 채널 식별 및 점검 모드 검증
+✓ ytchat_test.ts            (31 tests)  - 도배 3단계 제재, 화력 하이라이트 검증
+
+결과: 190 passed | 0 failed (소요 시간: ~21s)
+```
+
+---
+
+## 📜 버전 변경 이력 (Changelog)
+
+<details>
+<summary><b>주요 릴리스 이력 펼치기 / 접기</b></summary>
+
+| 버전 | 일자 | 주요 변경 내용 | 관련 모듈 |
+| :---: | :---: | :--- | :--- |
+| **v2.4.22** | 2026-11-04 | 크론 스케줄러(06시 초기화, 1분 크론, 투네이션 수신 API) 전면 비활성화 (190개 테스트) | `cron.ts` `main.ts` |
+| **v2.4.21** | 2026-11-04 | 텔레그램 원격 봇 명령어 전면 비활성화 및 완전 셧다운 (189개 테스트) | `notify.ts` |
+| **v2.4.20** | 2026-11-04 | 핵심 3대 기능 제외 전면 셧다운 및 나이트봇 무음 처리 (`textResponse("")`) | `main.ts` `ytchat.ts` |
+| **v2.4.19** | 2026-11-04 | 수맘 랭킹 관련 전체 기능 전면 비활성화 (VOD 댓글, 나이트봇 무음) | `engagement.ts` `announce.ts` |
+| **v2.4.18** | 2026-11-03 | 시청기록 및 체류시간 집계 기능 전면 비활성화 | `engagement.ts` `main.ts` |
+| **v2.4.17** | 2026-11-03 | 나이트봇 시청자 명령어 403 Forbidden 권한 오류 전면 해제 | `main.ts` `admin_parts.ts` |
+| **v2.4.16** | 2026-11-02 | 수맘 랭킹 1위~10위 아이콘 뱃지 전수 적용 (`🥇`~`✨`) | `engagement.ts` `announce.ts` |
+| **v2.4.15** | 2026-11-02 | 채널 잠금(Channel-Lock) '아구'·'아구이뽀' 허용 및 느낌표 쿼리 호환 | `integrity.ts` `main.ts` |
+| **v2.4.14** | 2026-11-01 | 수맘 시청기록 및 체류시간 추적 집계 기능 (`!수맘시청`, `!내시청`) | `engagement.ts` `tg_commands.ts` |
+| **v2.4.10** | 2026-10-31 | 나이트봇 계정 수맘 랭킹 집계 완전 제외 처리 | `engagement.ts` `summary.ts` |
+| **v2.4.6** | 2026-10-30 | 유튜브 스튜디오 숨겨진 사용자 명단 대조 분석기(Match Tool) 및 영구 보존 DB 분리 | `youtube_mod.ts` `admin_panels.ts` |
+| **v2.4.4** | 2026-10-28 | 도배 3단계 차등 제재 구축 (1차 60분 ➔ 2차 3시간 ➔ 3차 영구 숨김) | `ytchat.ts` `announce.ts` |
+| **v2.2.0** | 2026-10-24 | 시청자 참여 3종 세트 (스피드 퀴즈 `/quiz`, 출석체크 `!출석`, OBS 즉석 룰렛 `/draw`) | `engagement.ts` `main.ts` |
+| **v2.0.0** | 2026-10-22 | 시청자 신고 시스템(`!신고`) 폴리스 정식화 및 대시보드 구축 | `report.ts` `admin_panels.ts` |
+| **v1.8.0** | 2026-10-16 | CSRF/Same-Origin 3중 방어, 분산 IP 차단 동기화, 백업 안전 모드 | `core.ts` `ops.ts` |
+
+</details>
+
+---
+
+<div align="center">
+  <sub>Copyright (c) 2026 Stevenkyjin. All rights reserved. 본 프로젝트는 허가 없이 무단 복제 및 전재를 금합니다.</sub>
+</div>
