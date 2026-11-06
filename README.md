@@ -313,5 +313,5 @@ deno check --allow-import main.ts excel.ts cron.ts
 ---
 
 <div align="center">
-  <sub>Copyright (c) 2026 TheNoir Inc. All rights reserved. 본 프로젝트는 허가 없이 무단 복제 및 전재를 금합니다.</sub>
+  <sub>Copyright (c) 2026 Stevenkyjin. All rights reserved. 본 프로젝트는 허가 없이 무단 복제 및 전재를 금합니다.</sub>
 </div>
