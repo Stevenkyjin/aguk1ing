@@ -1,9 +1,9 @@
 // 2026.11.03 Ver. 2.4.15
 /**
- * Copyright (c) 2026 Stevenkyjin. All rights reserved.
+ * Copyright (c) 2026 TheNoir Inc. All rights reserved.
  *
  * [PROPRIETARY & CONFIDENTIAL]
- * 본 소스코드는 Stevenkyjin의 독점 자산입니다.
+ * 본 소스코드는 TheNoir Inc.의 독점 자산입니다.
  * 저작권자의 명시적 서면 허가 없는 무단 복제, 수정, 배포, 2차적 저작물 작성을 엄격히 금지합니다.
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
@@ -18,8 +18,8 @@ import { type BlobStore, sha256Hex } from "./core.ts";
 import { reportProblem, reportResolved } from "./notify.ts";
 import { PRIMARY_CHANNEL } from "./shared.ts";
 
-export const COPYRIGHT_OWNER = "Stevenkyjin";
-export const COPYRIGHT_NOTICE = "Copyright (c) 2026 Stevenkyjin. All rights reserved.";
+export const COPYRIGHT_OWNER = "TheNoir Inc.";
+export const COPYRIGHT_NOTICE = "Copyright (c) 2026 TheNoir Inc. All rights reserved.";
 
 export type FileIntegrity = {
   file: string;
@@ -101,7 +101,7 @@ export async function computeFileHash(relPath: string): Promise<{ hash: string; 
  * 소스코드 파일 상단에 저작권 헤더가 온전히 보존되어 있는지 검증합니다.
  */
 export function verifyCopyrightHeader(content: string): boolean {
-  return content.includes("Copyright (c) 2026 Stevenkyjin") &&
+  return content.includes("Copyright (c) 2026 TheNoir Inc.") &&
     content.includes("PROPRIETARY & CONFIDENTIAL");
 }
 
@@ -157,10 +157,10 @@ export async function runIntegrityCheck(): Promise<IntegrityReport> {
   }
 
   // 클라우드 번들 런타임(Val Town 샌드박스 등)이라 로컬 파일시스템 직접 읽기가 불가능한 경우:
-  // Stevenkyjin 소유자 인증 및 라이선스 상수를 바탕으로 클라우드 정품 인증 검증
+  // TheNoir Inc. 소유자 인증 및 라이선스 상수를 바탕으로 클라우드 정품 인증 검증
   if (unreadableCount === MONITORED_CORE_FILES.length) {
-    const isAuthentic = COPYRIGHT_OWNER === "Stevenkyjin" &&
-      COPYRIGHT_NOTICE.includes("2026 Stevenkyjin") &&
+    const isAuthentic = COPYRIGHT_OWNER === "TheNoir Inc." &&
+      COPYRIGHT_NOTICE.includes("2026 TheNoir Inc.") &&
       MONITORED_CORE_FILES.length >= 7;
     if (isAuthentic) {
       return {
@@ -217,7 +217,7 @@ export async function checkCodeIntegrity(blob: BlobStore): Promise<IntegrityRepo
         "⚠️ 승인되지 않은 소스코드 변경 또는 저작권 표시 훼손이 감지되었습니다.",
         ...report.tampered.map((t) => `• **${t}**`),
       ],
-      hint: "Stevenkyjin 공식 저장소의 정품 코드로 즉시 복구해 주세요. 무단 수정 시 민형사상 법적 책임이 따릅니다.",
+      hint: "TheNoir Inc. 공식 저장소의 정품 코드로 즉시 복구해 주세요. 무단 수정 시 민형사상 법적 책임이 따릅니다.",
     }, { level: "critical" }).catch(() => {});
   }
 

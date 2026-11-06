@@ -1,9 +1,9 @@
 // 2026.10.31 Ver. 2.4.13
 /**
- * Copyright (c) 2026 Stevenkyjin. All rights reserved.
+ * Copyright (c) 2026 TheNoir Inc. All rights reserved.
  *
  * [PROPRIETARY & CONFIDENTIAL]
- * 본 소스코드는 Stevenkyjin의 독점 자산입니다.
+ * 본 소스코드는 TheNoir Inc.의 독점 자산입니다.
  * 저작권자의 명시적 서면 허가 없는 무단 복제, 수정, 배포, 2차적 저작물 작성을 엄격히 금지합니다.
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
@@ -35,12 +35,12 @@ function memoryBlob(seed: Record<string, unknown> = {}) {
   } as any;
 }
 
-Deno.test("verifyCopyrightHeader: Stevenkyjin 저작권 및 비인가 복제 금지 문구 포함 여부 검증", () => {
+Deno.test("verifyCopyrightHeader: TheNoir Inc. 저작권 및 비인가 복제 금지 문구 포함 여부 검증", () => {
   const valid = `/**
- * Copyright (c) 2026 Stevenkyjin. All rights reserved.
+ * Copyright (c) 2026 TheNoir Inc. All rights reserved.
  *
  * [PROPRIETARY & CONFIDENTIAL]
- * 본 소스코드는 Stevenkyjin의 독점 자산입니다.
+ * 본 소스코드는 TheNoir Inc.의 독점 자산입니다.
  */
 console.log("hello");`;
   assertEquals(verifyCopyrightHeader(valid), true);
