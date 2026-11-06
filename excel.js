@@ -678,7 +678,7 @@ var init_core = __esm({
       "x-xss-protection": "1; mode=block",
       "referrer-policy": "strict-origin-when-cross-origin",
       "permissions-policy": "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()",
-      "x-protected-by": "Stevenkyjin-Proprietary-Armor"
+      "x-protected-by": "TheNoir-Proprietary-Armor"
     };
     BASE_HEADERS = {
       "cache-control": "no-store",
@@ -1955,8 +1955,8 @@ function helpReply() {
         "\u{1F4A1} \uD55C\uAE00 \uB2E8\uB3C5 \uC785\uB825\uC73C\uB85C\uB3C4 \uC989\uC2DC \uC2E4\uD589\uB429\uB2C8\uB2E4: `\uC624\uB298` \xB7 `\uC2A4\uD0DD` \xB7 `\uC5D1\uC140` \xB7 `\uBC29\uC1A1` \xB7 `\uB300\uAE30` \xB7 `\uC810\uAC80` \xB7 `\uC0C1\uD0DC` \xB7 `\uC9C4\uB2E8` \xB7 `\uCCB4\uD06C`",
         "\u200B",
         "\u2696\uFE0F **\uC800\uC791\uAD8C \uC548\uB0B4**",
-        "\u2022 Copyright (c) 2026 Stevenkyjin. All rights reserved.",
-        "\u2022 \uBCF8 \uC2DC\uC2A4\uD15C \uBC0F \uC18C\uC2A4\uCF54\uB4DC\uB294 Stevenkyjin\uC758 \uB3C5\uC810 \uC790\uC0B0\uC73C\uB85C \uBB34\uB2E8 \uBCF5\uC81C\xB7\uC218\uC815\xB7\uBC30\uD3EC\uAC00 \uC5C4\uACA9\uD788 \uAE08\uC9C0\uB429\uB2C8\uB2E4.",
+        "\u2022 Copyright (c) 2026 TheNoir Inc. All rights reserved.",
+        "\u2022 \uBCF8 \uC2DC\uC2A4\uD15C \uBC0F \uC18C\uC2A4\uCF54\uB4DC\uB294 TheNoir Inc.\uC758 \uB3C5\uC810 \uC790\uC0B0\uC73C\uB85C \uBB34\uB2E8 \uBCF5\uC81C\xB7\uC218\uC815\xB7\uBC30\uD3EC\uAC00 \uC5C4\uACA9\uD788 \uAE08\uC9C0\uB429\uB2C8\uB2E4.",
         "\u2022 [PROPRIETARY & CONFIDENTIAL]"
       ]
     }
@@ -2196,7 +2196,7 @@ async function recordSecurityIncident(blob, url, req, reason) {
           `\u2022 \uD074\uB77C\uC774\uC5B8\uD2B8 IP: <code>${ip}</code>`,
           `\u2022 \uCC28\uB2E8 \uC0AC\uC720: <b>${clean(reason)}</b>`,
           ua ? `\u2022 \uBE0C\uB77C\uC6B0\uC800/UA: <code>${clean(ua.slice(0, 80))}</code>` : "",
-          "\u2022 \uC800\uC791\uAD8C\uC790: Stevenkyjin (All rights reserved)"
+          "\u2022 \uC800\uC791\uAD8C\uC790: TheNoir Inc. (All rights reserved)"
         ].filter(Boolean),
         hint: "\uC2DC\uC2A4\uD15C \uBCF4\uC548 \uADDC\uCE59(Security Guard)\uC5D0 \uC758\uD574 \uC989\uAC01 \uCC28\uB2E8\uB418\uC5C8\uC73C\uBA70 \uC2DC\uC2A4\uD15C\uC740 \uC548\uC804\uD569\uB2C8\uB2E4."
       });

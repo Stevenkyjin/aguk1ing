@@ -1508,7 +1508,7 @@ var init_core = __esm({
       "x-xss-protection": "1; mode=block",
       "referrer-policy": "strict-origin-when-cross-origin",
       "permissions-policy": "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()",
-      "x-protected-by": "Stevenkyjin-Proprietary-Armor"
+      "x-protected-by": "TheNoir-Proprietary-Armor"
     };
     BASE_HEADERS = {
       "cache-control": "no-store",
@@ -2785,8 +2785,8 @@ function helpReply() {
         "\u{1F4A1} \uD55C\uAE00 \uB2E8\uB3C5 \uC785\uB825\uC73C\uB85C\uB3C4 \uC989\uC2DC \uC2E4\uD589\uB429\uB2C8\uB2E4: `\uC624\uB298` \xB7 `\uC2A4\uD0DD` \xB7 `\uC5D1\uC140` \xB7 `\uBC29\uC1A1` \xB7 `\uB300\uAE30` \xB7 `\uC810\uAC80` \xB7 `\uC0C1\uD0DC` \xB7 `\uC9C4\uB2E8` \xB7 `\uCCB4\uD06C`",
         "\u200B",
         "\u2696\uFE0F **\uC800\uC791\uAD8C \uC548\uB0B4**",
-        "\u2022 Copyright (c) 2026 Stevenkyjin. All rights reserved.",
-        "\u2022 \uBCF8 \uC2DC\uC2A4\uD15C \uBC0F \uC18C\uC2A4\uCF54\uB4DC\uB294 Stevenkyjin\uC758 \uB3C5\uC810 \uC790\uC0B0\uC73C\uB85C \uBB34\uB2E8 \uBCF5\uC81C\xB7\uC218\uC815\xB7\uBC30\uD3EC\uAC00 \uC5C4\uACA9\uD788 \uAE08\uC9C0\uB429\uB2C8\uB2E4.",
+        "\u2022 Copyright (c) 2026 TheNoir Inc. All rights reserved.",
+        "\u2022 \uBCF8 \uC2DC\uC2A4\uD15C \uBC0F \uC18C\uC2A4\uCF54\uB4DC\uB294 TheNoir Inc.\uC758 \uB3C5\uC810 \uC790\uC0B0\uC73C\uB85C \uBB34\uB2E8 \uBCF5\uC81C\xB7\uC218\uC815\xB7\uBC30\uD3EC\uAC00 \uC5C4\uACA9\uD788 \uAE08\uC9C0\uB429\uB2C8\uB2E4.",
         "\u2022 [PROPRIETARY & CONFIDENTIAL]"
       ]
     }
@@ -3026,7 +3026,7 @@ async function recordSecurityIncident(blob, url, req, reason) {
           `\u2022 \uD074\uB77C\uC774\uC5B8\uD2B8 IP: <code>${ip}</code>`,
           `\u2022 \uCC28\uB2E8 \uC0AC\uC720: <b>${clean(reason)}</b>`,
           ua ? `\u2022 \uBE0C\uB77C\uC6B0\uC800/UA: <code>${clean(ua.slice(0, 80))}</code>` : "",
-          "\u2022 \uC800\uC791\uAD8C\uC790: Stevenkyjin (All rights reserved)"
+          "\u2022 \uC800\uC791\uAD8C\uC790: TheNoir Inc. (All rights reserved)"
         ].filter(Boolean),
         hint: "\uC2DC\uC2A4\uD15C \uBCF4\uC548 \uADDC\uCE59(Security Guard)\uC5D0 \uC758\uD574 \uC989\uAC01 \uCC28\uB2E8\uB418\uC5C8\uC73C\uBA70 \uC2DC\uC2A4\uD15C\uC740 \uC548\uC804\uD569\uB2C8\uB2E4."
       });
@@ -10601,8 +10601,8 @@ ${ADMIN_SIDE_HTML}
 </main>
 
 <footer style="text-align:center;padding:24px 12px;font-size:12px;opacity:0.65;border-top:1px solid rgba(127,127,127,0.15);margin-top:40px;">
-  <p style="margin:0 0 4px 0;font-weight:600;">Copyright &copy; 2026 Stevenkyjin. All rights reserved.</p>
-  <p style="margin:0;font-size:11px;">\uBCF8 \uC2DC\uC2A4\uD15C \uBC0F \uC18C\uC2A4\uCF54\uB4DC\uB294 Stevenkyjin\uC758 \uB3C5\uC810 \uC790\uC0B0\uC73C\uB85C \uBB34\uB2E8 \uBCF5\uC81C&middot;\uC218\uC815&middot;\uBC30\uD3EC\uAC00 \uC5C4\uACA9\uD788 \uAE08\uC9C0\uB429\uB2C8\uB2E4.</p>
+  <p style="margin:0 0 4px 0;font-weight:600;">Copyright &copy; 2026 TheNoir Inc. All rights reserved.</p>
+  <p style="margin:0;font-size:11px;">\uBCF8 \uC2DC\uC2A4\uD15C \uBC0F \uC18C\uC2A4\uCF54\uB4DC\uB294 TheNoir Inc.\uC758 \uB3C5\uC810 \uC790\uC0B0\uC73C\uB85C \uBB34\uB2E8 \uBCF5\uC81C&middot;\uC218\uC815&middot;\uBC30\uD3EC\uAC00 \uC5C4\uACA9\uD788 \uAE08\uC9C0\uB429\uB2C8\uB2E4.</p>
 </footer>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden>
@@ -14112,8 +14112,8 @@ async function replaceExcelTable(sqlite2, table, columns, rows) {
 init_core();
 init_notify();
 init_shared();
-var COPYRIGHT_OWNER = "Stevenkyjin";
-var COPYRIGHT_NOTICE = "Copyright (c) 2026 Stevenkyjin. All rights reserved.";
+var COPYRIGHT_OWNER = "TheNoir Inc.";
+var COPYRIGHT_NOTICE = "Copyright (c) 2026 TheNoir Inc. All rights reserved.";
 var MONITORED_CORE_FILES = [
   "core.ts",
   "stack.ts",
@@ -14164,7 +14164,7 @@ async function computeFileHash(relPath) {
   }
 }
 function verifyCopyrightHeader(content) {
-  return content.includes("Copyright (c) 2026 Stevenkyjin") && content.includes("PROPRIETARY & CONFIDENTIAL");
+  return content.includes("Copyright (c) 2026 TheNoir Inc.") && content.includes("PROPRIETARY & CONFIDENTIAL");
 }
 async function runIntegrityCheck() {
   const results = [];
@@ -14217,7 +14217,7 @@ async function runIntegrityCheck() {
     });
   }
   if (unreadableCount === MONITORED_CORE_FILES.length) {
-    const isAuthentic = COPYRIGHT_OWNER === "Stevenkyjin" && COPYRIGHT_NOTICE.includes("2026 Stevenkyjin") && MONITORED_CORE_FILES.length >= 7;
+    const isAuthentic = COPYRIGHT_OWNER === "TheNoir Inc." && COPYRIGHT_NOTICE.includes("2026 TheNoir Inc.") && MONITORED_CORE_FILES.length >= 7;
     if (isAuthentic) {
       return {
         ok: true,
@@ -14266,7 +14266,7 @@ async function checkCodeIntegrity(blob) {
         "\u26A0\uFE0F \uC2B9\uC778\uB418\uC9C0 \uC54A\uC740 \uC18C\uC2A4\uCF54\uB4DC \uBCC0\uACBD \uB610\uB294 \uC800\uC791\uAD8C \uD45C\uC2DC \uD6FC\uC190\uC774 \uAC10\uC9C0\uB418\uC5C8\uC2B5\uB2C8\uB2E4.",
         ...report.tampered.map((t) => `\u2022 **${t}**`)
       ],
-      hint: "Stevenkyjin \uACF5\uC2DD \uC800\uC7A5\uC18C\uC758 \uC815\uD488 \uCF54\uB4DC\uB85C \uC989\uC2DC \uBCF5\uAD6C\uD574 \uC8FC\uC138\uC694. \uBB34\uB2E8 \uC218\uC815 \uC2DC \uBBFC\uD615\uC0AC\uC0C1 \uBC95\uC801 \uCC45\uC784\uC774 \uB530\uB985\uB2C8\uB2E4."
+      hint: "TheNoir Inc. \uACF5\uC2DD \uC800\uC7A5\uC18C\uC758 \uC815\uD488 \uCF54\uB4DC\uB85C \uC989\uC2DC \uBCF5\uAD6C\uD574 \uC8FC\uC138\uC694. \uBB34\uB2E8 \uC218\uC815 \uC2DC \uBBFC\uD615\uC0AC\uC0C1 \uBC95\uC801 \uCC45\uC784\uC774 \uB530\uB985\uB2C8\uB2E4."
     }, {
       level: "critical"
     }).catch(() => {
@@ -14941,7 +14941,7 @@ async function telegramStatusBody(blob) {
     lines.push(`\u{1F4E1} \uD22C\uB124\uC774\uC158: \u26A0\uFE0F \uC0C1\uD0DC \uBBF8\uD655\uC778 (${toon.error || "\uC9C0\uC5F0"})`);
   }
   lines.push("\u26A1 \uC2A4\uD0DD \uC5D4\uC9C4: \u{1F7E2} \uC815\uC0C1");
-  lines.push("\u{1F6E1}\uFE0F \uCF54\uB4DC \uBB34\uACB0\uC131: \u{1F7E2} \uC815\uD488 \uC778\uC99D (Stevenkyjin Copyright)");
+  lines.push("\u{1F6E1}\uFE0F \uCF54\uB4DC \uBB34\uACB0\uC131: \u{1F7E2} \uC815\uD488 \uC778\uC99D (TheNoir Inc. Copyright)");
   lines.push(!s.runDue.at ? "\u23F0 \uD06C\uB860 \uBC1C\uC1A1: \u26A0\uFE0F \uAE30\uB85D \uC5C6\uC74C" : `\u23F0 \uD06C\uB860 \uBC1C\uC1A1: ${s.runDue.ok ? "\u{1F7E2} \uC815\uC0C1" : "\u{1F534} \uBA48\uCDA4"} \xB7 ${agoText(s.runDue.ageSec)}`);
   const failed = s.dailyReset.filter((r) => !r.ok).map((r) => channelTag(r.channel) || "\uAE30\uBCF8 \uCC44\uB110");
   if (s.dailyReset.length) {
@@ -15087,7 +15087,7 @@ async function runFullDiagnostics(blob) {
     ok: true,
     tampered: []
   }));
-  const integrityLine = integrity.ok ? "\u{1F6E1}\uFE0F \uCF54\uB4DC \uBB34\uACB0\uC131: \u{1F7E2} \uC815\uD488 \uC778\uC99D (Stevenkyjin Copyright)" : `\u{1F6E1}\uFE0F \uCF54\uB4DC \uBB34\uACB0\uC131: \u{1F534} \uBCC0\uC870 \uAC10\uC9C0 (${integrity.tampered.join(", ")})`;
+  const integrityLine = integrity.ok ? "\u{1F6E1}\uFE0F \uCF54\uB4DC \uBB34\uACB0\uC131: \u{1F7E2} \uC815\uD488 \uC778\uC99D (TheNoir Inc. Copyright)" : `\u{1F6E1}\uFE0F \uCF54\uB4DC \uBB34\uACB0\uC131: \u{1F534} \uBCC0\uC870 \uAC10\uC9C0 (${integrity.tampered.join(", ")})`;
   const allHealthy = toonOk && blobOk && (cronOk || !s.runDue.at) && resetOk && !queueWarn && !toonWarn && integrity.ok;
   const hasCritical = !toonOk || !blobOk || s.runDue.at && !cronOk || !resetOk;
   const level = hasCritical ? "warning" : allHealthy ? "resolved" : "info";
@@ -22174,7 +22174,7 @@ function telegramCommands(blob, url) {
             "\u26A0\uFE0F \uC2B9\uC778\uB418\uC9C0 \uC54A\uC740 \uC18C\uC2A4\uCF54\uB4DC \uBCC0\uACBD \uB610\uB294 \uC800\uC791\uAD8C \uD45C\uC2DC \uD6FC\uC190\uC774 \uAC10\uC9C0\uB418\uC5C8\uC2B5\uB2C8\uB2E4.",
             "\u2022 **core.ts (\uC800\uC791\uAD8C \uD5E4\uB354 \uC704\uBCC0\uC870 \uBAA8\uC758 \uD14C\uC2A4\uD2B8)**"
           ],
-          hint: "\uBCF8 \uC54C\uB9BC\uC740 Stevenkyjin \uBB34\uACB0\uC131 \uAC10\uC2DC \uC5D4\uC9C4\uC758 \uC815\uC0C1 \uB3D9\uC791 \uD655\uC778\uC6A9 \uD14C\uC2A4\uD2B8\uC785\uB2C8\uB2E4. \uC7A0\uC2DC \uD6C4 \uC790\uB3D9\uC73C\uB85C \uBCF5\uAD6C \uC54C\uB9BC\uC774 \uC804\uC1A1\uB429\uB2C8\uB2E4."
+          hint: "\uBCF8 \uC54C\uB9BC\uC740 TheNoir Inc. \uBB34\uACB0\uC131 \uAC10\uC2DC \uC5D4\uC9C4\uC758 \uC815\uC0C1 \uB3D9\uC791 \uD655\uC778\uC6A9 \uD14C\uC2A4\uD2B8\uC785\uB2C8\uB2E4. \uC7A0\uC2DC \uD6C4 \uC790\uB3D9\uC73C\uB85C \uBCF5\uAD6C \uC54C\uB9BC\uC774 \uC804\uC1A1\uB429\uB2C8\uB2E4."
         }, {
           level: "critical"
         });
@@ -23640,7 +23640,7 @@ async function handleRequest(req, blob) {
     return applyGlobalSecurityHeaders(jsonResponse({
       ok: false,
       error: authCheck.reason,
-      copyright: "Copyright (c) 2026 Stevenkyjin. All rights reserved."
+      copyright: "Copyright (c) 2026 TheNoir Inc. All rights reserved."
     }, 403), url);
   }
   const isNightbotCmd = (url.pathname === "/" || !url.pathname.startsWith("/admin")) && url.searchParams.has("ch") && !url.pathname.startsWith("/api/");
