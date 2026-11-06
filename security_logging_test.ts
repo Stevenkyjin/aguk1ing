@@ -1,6 +1,6 @@
 // 2026.10.31 Ver. 2.4.13
 /**
- * Copyright (c) 2026 Stevenkyjin. All rights reserved.
+ * Copyright (c) 2026 TheNoir Inc. All rights reserved.
  *
  * [PROPRIETARY & CONFIDENTIAL]
  * 보안 감사 로깅 (시간, 요청 경로, 클라이언트 IP) 단위 테스트

@@ -1,9 +1,9 @@
 // 2026.11.04 Ver. 2.4.22
 /**
- * Copyright (c) 2026 Stevenkyjin. All rights reserved.
+ * Copyright (c) 2026 TheNoir Inc. All rights reserved.
  *
  * [PROPRIETARY & CONFIDENTIAL]
- * 본 소스코드는 Stevenkyjin의 독점 자산입니다.
+ * 본 소스코드는 TheNoir Inc.의 독점 자산입니다.
  * 저작권자의 명시적 서면 허가 없는 무단 복제, 수정, 배포, 2차적 저작물 작성을 엄격히 금지합니다.
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
@@ -1502,8 +1502,8 @@ function helpReply(): TgReply {
         "💡 한글 단독 입력으로도 즉시 실행됩니다: `오늘` · `스택` · `엑셀` · `방송` · `대기` · `점검` · `상태` · `진단` · `체크`",
         "​",
         "⚖️ **저작권 안내**",
-        "• Copyright (c) 2026 Stevenkyjin. All rights reserved.",
-        "• 본 시스템 및 소스코드는 Stevenkyjin의 독점 자산으로 무단 복제·수정·배포가 엄격히 금지됩니다.",
+        "• Copyright (c) 2026 TheNoir Inc. All rights reserved.",
+        "• 본 시스템 및 소스코드는 TheNoir Inc.의 독점 자산으로 무단 복제·수정·배포가 엄격히 금지됩니다.",
         "• [PROPRIETARY & CONFIDENTIAL]",
       ],
     },
@@ -1773,7 +1773,7 @@ export async function recordSecurityIncident(
           `• 클라이언트 IP: <code>${ip}</code>`,
           `• 차단 사유: <b>${clean(reason)}</b>`,
           ua ? `• 브라우저/UA: <code>${clean(ua.slice(0, 80))}</code>` : "",
-          "• 저작권자: Stevenkyjin (All rights reserved)",
+          "• 저작권자: TheNoir Inc. (All rights reserved)",
         ].filter(Boolean),
         hint: "시스템 보안 규칙(Security Guard)에 의해 즉각 차단되었으며 시스템은 안전합니다.",
       });

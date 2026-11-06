@@ -1,9 +1,9 @@
 // 2026.11.04 Ver. 2.4.22
 /**
- * Copyright (c) 2026 Stevenkyjin. All rights reserved.
+ * Copyright (c) 2026 TheNoir Inc. All rights reserved.
  *
  * [PROPRIETARY & CONFIDENTIAL]
- * 본 소스코드는 Stevenkyjin의 독점 자산입니다.
+ * 본 소스코드는 TheNoir Inc.의 독점 자산입니다.
  * 저작권자의 명시적 서면 허가 없는 무단 복제, 수정, 배포, 2차적 저작물 작성을 엄격히 금지합니다.
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
@@ -742,7 +742,7 @@ export function telegramCommands(blob: BlobStore, url: URL): TgCommandHook {
               "• **core.ts (저작권 헤더 위변조 모의 테스트)**",
             ],
             hint:
-              "본 알림은 Stevenkyjin 무결성 감시 엔진의 정상 동작 확인용 테스트입니다. 잠시 후 자동으로 복구 알림이 전송됩니다.",
+              "본 알림은 TheNoir Inc. 무결성 감시 엔진의 정상 동작 확인용 테스트입니다. 잠시 후 자동으로 복구 알림이 전송됩니다.",
           },
           { level: "critical" },
         );
