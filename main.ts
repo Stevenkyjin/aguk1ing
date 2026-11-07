@@ -1159,6 +1159,14 @@ export default async function (req: Request): Promise<Response> {
   return handleRequest(req, blob);
 }
 
+/**
+ * 나이트봇 채팅 명령어 쿼리 (?ch=... 및 공개 엔드포인트) 여부를 판별한다.
+ */
+export function isNightbotQuery(url: URL): boolean {
+  return (url.pathname === "/" || !url.pathname.startsWith("/admin")) &&
+    url.searchParams.has("ch") && !url.pathname.startsWith("/api/");
+}
+
 export async function handleRequest(
   req: Request,
   blob: BlobStore,
@@ -1174,9 +1182,7 @@ export async function handleRequest(
       req,
       authCheck.reason || "비인가 접근 차단",
     ).catch(() => {});
-    const isNightbot =
-      (url.pathname === "/" || !url.pathname.startsWith("/admin")) &&
-      url.searchParams.has("ch") && !url.pathname.startsWith("/api/");
+    const isNightbot = isNightbotQuery(url);
     if (isNightbot) {
       return applyGlobalSecurityHeaders(
         textResponse(`⛔ ${authCheck.reason}`),
@@ -1196,9 +1202,7 @@ export async function handleRequest(
   // 모니터링/크론/시스템 경로가 아닌 공개 엔드포인트에 대한 고속 플러딩(DDoS) 방어
   // Nightbot 명령(ch 파라미터)은 모든 시청자가 Nightbot 서버의 한 IP 로 들어오므로
   // IP 가 아니라 채널+유저로 제한한다. (안 그러면 붐비는 방송에서 전체 명령이 막힌다)
-  const isNightbotCmd =
-    (url.pathname === "/" || !url.pathname.startsWith("/admin")) &&
-    url.searchParams.has("ch") && !url.pathname.startsWith("/api/");
+  const isNightbotCmd = isNightbotQuery(url);
   const isExempt = url.pathname === "/health" ||
     url.pathname === "/ping" ||
     url.pathname === "/sw.js" ||
@@ -1240,9 +1244,7 @@ export async function handleRequest(
     // 아무것도 바뀌지 않았으므로 다시 하면 된다. Nightbot 명령은 채팅 안내, 그 밖에는 503.
     // (503 이면 후원 중계기·06시 크론이 다시 보낸다)
     if (err instanceof LockBusyError) {
-      const isNightbot =
-        (url.pathname === "/" || !url.pathname.startsWith("/admin")) &&
-        url.searchParams.has("ch") && !url.pathname.startsWith("/api/");
+      const isNightbot = isNightbotQuery(url);
       if (isNightbot) {
         return applyGlobalSecurityHeaders(
           textResponse(
@@ -1261,9 +1263,7 @@ export async function handleRequest(
       );
     }
     console.error("서버 내부 오류:", maskSensitive(String(err)));
-    const isNightbot =
-      (url.pathname === "/" || !url.pathname.startsWith("/admin")) &&
-      url.searchParams.has("ch") && !url.pathname.startsWith("/api/");
+    const isNightbot = isNightbotQuery(url);
     if (isNightbot) {
       return applyGlobalSecurityHeaders(
         textResponse(

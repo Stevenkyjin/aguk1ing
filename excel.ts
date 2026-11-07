@@ -74,8 +74,11 @@ import {
   type TgBody,
 } from "./notify.ts";
 import {
+  formatKstClock,
+  formatKstTime,
   isSafeChannelName,
   isSafeItemName,
+  KST_OFFSET_HOURS,
   normalizeChannel,
   ownValue,
   PRIMARY_CHANNEL,
@@ -127,7 +130,6 @@ const SETTINGS_TABLE = "excel_settings"; // 채널별 설정 (매일 06시 자�
 const DEFAULT_CHANNEL = PRIMARY_CHANNEL;
 const DECIMAL_PLACES = 6;
 const SCALE = 1_000_000;
-const KST_OFFSET_HOURS = 9;
 const NIGHTBOT_MAX = 390;
 
 const EMOJIS = [
@@ -430,12 +432,7 @@ async function resolvePeriod(
     : periodRange(period, today);
 }
 
-function kstClock(iso: string): string {
-  const t = Date.parse(iso);
-  return Number.isFinite(t)
-    ? new Date(t + KST_OFFSET_HOURS * 3600_000).toISOString().slice(11, 16)
-    : "";
-}
+const kstClock = formatKstClock;
 
 function customRange(from: string, to: string): Range {
   const [a, b] = from <= to ? [from, to] : [to, from];
@@ -1666,12 +1663,7 @@ function csvCell(value: unknown): string {
   return /[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
 }
 
-function kstTime(iso: string): string {
-  const t = Date.parse(iso);
-  if (!Number.isFinite(t)) return "";
-  return new Date(t + KST_OFFSET_HOURS * 3600_000).toISOString()
-    .slice(0, 19).replace("T", " "); // 24시간, 초까지
-}
+const kstTime = formatKstTime;
 
 function csvResponse(filename: string, rows: unknown[][]): Response {
   const body = "\uFEFF" +

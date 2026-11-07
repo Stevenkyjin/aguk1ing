@@ -30,7 +30,7 @@ import {
   listBlobKeys,
   type MaintenanceScope,
 } from "./core.ts";
-import { label, PRIMARY_CHANNEL } from "./shared.ts";
+import { formatKstStamp, label, PRIMARY_CHANNEL } from "./shared.ts";
 import { formatStackForChat, readStack, roundAmount } from "./stack.ts";
 import {
   listHeldDonations,
@@ -130,19 +130,7 @@ function dayLabel(day: string): string {
 }
 
 // 한국 시간 "10.11 21:30"
-function kstLabel(ms: number): string {
-  const p = Object.fromEntries(
-    new Intl.DateTimeFormat("en-GB", {
-      timeZone: "Asia/Seoul",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]),
-  );
-  return `${p.month}.${p.day} ${p.hour}:${p.minute}`;
-}
+const kstLabel = (ms: number) => formatKstStamp(ms);
 
 async function excelText(
   channel: string,

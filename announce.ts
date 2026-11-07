@@ -18,7 +18,7 @@
 //     (Cloudflare 크론과 관리자 "지금 보내기"가 겹쳐도 같은 예약을 두 번 보내지 않게)
 //   - 예약 상태를 바꿀 때는 항상 최신 목록을 다시 읽어 그 예약 하나만 고친다.
 //     (보내는 동안 관리자가 새로 넣은 예약을 옛 목록으로 덮어쓰지 않게)
-import { label, PRIMARY_CHANNEL, toNfc } from "./shared.ts";
+import { label, PRIMARY_CHANNEL, toKstIso, toNfc } from "./shared.ts";
 import {
   type BlobStore,
   checkAnnouncementCronKey,
@@ -1155,10 +1155,9 @@ export async function checkYouTube(
 
 // 한국시간 "HH:MM" (날짜가 다르면 "MM.DD HH:MM")
 function kstClock(iso: string, sameDayAs?: string): string {
-  const k = (v: string) => new Date(Date.parse(v) + 9 * HOUR_MS).toISOString();
-  const t = k(iso);
+  const t = toKstIso(iso);
   const time = t.slice(11, 16);
-  if (!sameDayAs || k(sameDayAs).slice(0, 10) === t.slice(0, 10)) return time;
+  if (!sameDayAs || toKstIso(sameDayAs).slice(0, 10) === t.slice(0, 10)) return time;
   return `${t.slice(5, 7)}.${t.slice(8, 10)} ${time}`;
 }
 
