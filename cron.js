@@ -45,7 +45,19 @@ function originOf(raw, fallback) {
 function escapeHtml(value) {
   return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
-var EMOJI_MAP, PRIMARY_CHANNEL, STACK_ORIGIN, RESERVED_NAMES, MAX_CHANNEL_LENGTH;
+function toKstDate(msOrIsoOrDate = Date.now()) {
+  const t = typeof msOrIsoOrDate === "number" ? msOrIsoOrDate : typeof msOrIsoOrDate === "string" ? Date.parse(msOrIsoOrDate) : msOrIsoOrDate.getTime();
+  return new Date(t + KST_OFFSET_MS);
+}
+function kstDateNow(ms = Date.now()) {
+  const d = toKstDate(ms);
+  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(d.getUTCDate()).padStart(2, "0");
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mi = String(d.getUTCMinutes()).padStart(2, "0");
+  return `${mm}.${dd} ${hh}:${mi} KST`;
+}
+var EMOJI_MAP, PRIMARY_CHANNEL, STACK_ORIGIN, RESERVED_NAMES, MAX_CHANNEL_LENGTH, KST_OFFSET_MS;
 var init_shared = __esm({
   "shared.ts"() {
     EMOJI_MAP = {
@@ -67,6 +79,7 @@ var init_shared = __esm({
       "prototype"
     ]);
     MAX_CHANNEL_LENGTH = 100;
+    KST_OFFSET_MS = 9 * 36e5;
   }
 });
 
@@ -347,14 +360,6 @@ var init_core = __esm({
 });
 
 // notify.ts
-function kstDateNow(ms = Date.now()) {
-  const d = new Date(ms + 9 * 36e5);
-  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
-  const dd = String(d.getUTCDate()).padStart(2, "0");
-  const hh = String(d.getUTCHours()).padStart(2, "0");
-  const mi = String(d.getUTCMinutes()).padStart(2, "0");
-  return `${mm}.${dd} ${hh}:${mi} KST`;
-}
 function clean(value) {
   if (value === null || value === void 0 || value === false) return "";
   return scrub(String(value)).replace(/(^|\n)(?:[A-Za-z]*Error): /g, "$1").trim();

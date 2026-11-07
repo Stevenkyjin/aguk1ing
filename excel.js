@@ -57,7 +57,47 @@ function escapeHtml(value) {
 function scriptJson(value) {
   return JSON.stringify(value).replace(/</g, "\\u003c");
 }
-var EMOJI_MAP, PRIMARY_CHANNEL, STACK_ORIGIN, RESERVED_NAMES, MAX_CHANNEL_LENGTH, MAX_ITEM_LENGTH;
+function toKstDate(msOrIsoOrDate = Date.now()) {
+  const t = typeof msOrIsoOrDate === "number" ? msOrIsoOrDate : typeof msOrIsoOrDate === "string" ? Date.parse(msOrIsoOrDate) : msOrIsoOrDate.getTime();
+  return new Date(t + KST_OFFSET_MS);
+}
+function toKstIso(msOrIsoOrDate = Date.now()) {
+  const d = toKstDate(msOrIsoOrDate);
+  return Number.isFinite(d.getTime()) ? d.toISOString() : "";
+}
+function kstClockNow(ms = Date.now()) {
+  const d = toKstDate(ms);
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mi = String(d.getUTCMinutes()).padStart(2, "0");
+  return `${hh}:${mi} KST`;
+}
+function kstDateNow(ms = Date.now()) {
+  const d = toKstDate(ms);
+  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(d.getUTCDate()).padStart(2, "0");
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mi = String(d.getUTCMinutes()).padStart(2, "0");
+  return `${mm}.${dd} ${hh}:${mi} KST`;
+}
+function kstFullNow(ms = Date.now()) {
+  const d = toKstDate(ms);
+  const yyyy = d.getUTCFullYear();
+  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(d.getUTCDate()).padStart(2, "0");
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mi = String(d.getUTCMinutes()).padStart(2, "0");
+  const ss = String(d.getUTCSeconds()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss} KST`;
+}
+function formatKstClock(msOrIso) {
+  const iso = toKstIso(msOrIso);
+  return iso ? iso.slice(11, 16) : "";
+}
+function formatKstTime(msOrIso) {
+  const iso = toKstIso(msOrIso);
+  return iso ? iso.slice(0, 19).replace("T", " ") : "";
+}
+var EMOJI_MAP, PRIMARY_CHANNEL, STACK_ORIGIN, RESERVED_NAMES, MAX_CHANNEL_LENGTH, MAX_ITEM_LENGTH, KST_OFFSET_MS;
 var init_shared = __esm({
   "shared.ts"() {
     EMOJI_MAP = {
@@ -80,6 +120,7 @@ var init_shared = __esm({
     ]);
     MAX_CHANNEL_LENGTH = 100;
     MAX_ITEM_LENGTH = 100;
+    KST_OFFSET_MS = 9 * 36e5;
   }
 });
 
@@ -748,30 +789,6 @@ __export(notify_exports, {
   telegramWebhookSecret: () => telegramWebhookSecret,
   won: () => won
 });
-function kstClockNow(ms = Date.now()) {
-  const d = new Date(ms + 9 * 36e5);
-  const hh = String(d.getUTCHours()).padStart(2, "0");
-  const mi = String(d.getUTCMinutes()).padStart(2, "0");
-  return `${hh}:${mi} KST`;
-}
-function kstDateNow(ms = Date.now()) {
-  const d = new Date(ms + 9 * 36e5);
-  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
-  const dd = String(d.getUTCDate()).padStart(2, "0");
-  const hh = String(d.getUTCHours()).padStart(2, "0");
-  const mi = String(d.getUTCMinutes()).padStart(2, "0");
-  return `${mm}.${dd} ${hh}:${mi} KST`;
-}
-function kstFullNow(ms = Date.now()) {
-  const d = new Date(ms + 9 * 36e5);
-  const yyyy = d.getUTCFullYear();
-  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
-  const dd = String(d.getUTCDate()).padStart(2, "0");
-  const hh = String(d.getUTCHours()).padStart(2, "0");
-  const mi = String(d.getUTCMinutes()).padStart(2, "0");
-  const ss = String(d.getUTCSeconds()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss} KST`;
-}
 function extractClientIp(req) {
   const cf = (req.headers.get("cf-connecting-ip") || "").trim();
   if (cf) return cf.slice(0, 64);
@@ -946,7 +963,7 @@ function alertKeyboard(key, once) {
   };
 }
 function kstText(ms) {
-  return new Date(ms + 9 * 36e5).toISOString();
+  return toKstIso(ms);
 }
 function stampTime(sentSec) {
   const now = kstText(Date.now());
@@ -3718,7 +3735,6 @@ var SETTINGS_TABLE = "excel_settings";
 var DEFAULT_CHANNEL = PRIMARY_CHANNEL;
 var DECIMAL_PLACES = 6;
 var SCALE = 1e6;
-var KST_OFFSET_HOURS = 9;
 var NIGHTBOT_MAX = 390;
 var EMOJIS = [
   "\u{1F34E}",
@@ -3974,10 +3990,7 @@ async function settlementRange(channel, today = broadcastDay()) {
 async function resolvePeriod(channel, period, today = broadcastDay()) {
   return period === "\uC815\uC0B0\uC774\uD6C4" ? await settlementRange(channel, today) : periodRange(period, today);
 }
-function kstClock(iso) {
-  const t = Date.parse(iso);
-  return Number.isFinite(t) ? new Date(t + KST_OFFSET_HOURS * 36e5).toISOString().slice(11, 16) : "";
-}
+var kstClock = formatKstClock;
 function customRange(from, to) {
   const [a, b] = from <= to ? [
     from,
@@ -5052,11 +5065,7 @@ function csvCell(value) {
   }
   return /[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
 }
-function kstTime(iso) {
-  const t = Date.parse(iso);
-  if (!Number.isFinite(t)) return "";
-  return new Date(t + KST_OFFSET_HOURS * 36e5).toISOString().slice(0, 19).replace("T", " ");
-}
+var kstTime = formatKstTime;
 function csvResponse(filename, rows) {
   const body = "\uFEFF" + rows.map((r) => r.map(csvCell).join(",")).join("\r\n");
   return new Response(body, {

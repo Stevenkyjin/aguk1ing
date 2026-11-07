@@ -143,7 +143,52 @@ function escapeHtml(value) {
 function scriptJson(value) {
   return JSON.stringify(value).replace(/</g, "\\u003c");
 }
-var EMOJI_MAP, PRIMARY_CHANNEL, STACK_ORIGIN, EXCEL_ORIGIN, RESERVED_NAMES, MAX_CHANNEL_LENGTH, MAX_ITEM_LENGTH;
+function toKstDate(msOrIsoOrDate = Date.now()) {
+  const t = typeof msOrIsoOrDate === "number" ? msOrIsoOrDate : typeof msOrIsoOrDate === "string" ? Date.parse(msOrIsoOrDate) : msOrIsoOrDate.getTime();
+  return new Date(t + KST_OFFSET_MS);
+}
+function toKstIso(msOrIsoOrDate = Date.now()) {
+  const d = toKstDate(msOrIsoOrDate);
+  return Number.isFinite(d.getTime()) ? d.toISOString() : "";
+}
+function kstClockNow(ms = Date.now()) {
+  const d = toKstDate(ms);
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mi = String(d.getUTCMinutes()).padStart(2, "0");
+  return `${hh}:${mi} KST`;
+}
+function kstDateNow(ms = Date.now()) {
+  const d = toKstDate(ms);
+  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(d.getUTCDate()).padStart(2, "0");
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mi = String(d.getUTCMinutes()).padStart(2, "0");
+  return `${mm}.${dd} ${hh}:${mi} KST`;
+}
+function kstFullNow(ms = Date.now()) {
+  const d = toKstDate(ms);
+  const yyyy = d.getUTCFullYear();
+  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(d.getUTCDate()).padStart(2, "0");
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mi = String(d.getUTCMinutes()).padStart(2, "0");
+  const ss = String(d.getUTCSeconds()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss} KST`;
+}
+function formatKstClock(msOrIso) {
+  const iso = toKstIso(msOrIso);
+  return iso ? iso.slice(11, 16) : "";
+}
+function formatKstStamp(msOrIso) {
+  const iso = toKstIso(msOrIso);
+  if (!iso) return String(msOrIso).slice(0, 16);
+  return `${iso.slice(5, 7)}.${iso.slice(8, 10)} ${iso.slice(11, 16)}`;
+}
+function formatKstTime(msOrIso) {
+  const iso = toKstIso(msOrIso);
+  return iso ? iso.slice(0, 19).replace("T", " ") : "";
+}
+var EMOJI_MAP, PRIMARY_CHANNEL, STACK_ORIGIN, EXCEL_ORIGIN, RESERVED_NAMES, MAX_CHANNEL_LENGTH, MAX_ITEM_LENGTH, KST_OFFSET_MS;
 var init_shared = __esm({
   "shared.ts"() {
     EMOJI_MAP = {
@@ -167,6 +212,7 @@ var init_shared = __esm({
     ]);
     MAX_CHANNEL_LENGTH = 100;
     MAX_ITEM_LENGTH = 100;
+    KST_OFFSET_MS = 9 * 36e5;
   }
 });
 
@@ -1578,30 +1624,6 @@ __export(notify_exports, {
   telegramWebhookSecret: () => telegramWebhookSecret,
   won: () => won
 });
-function kstClockNow(ms = Date.now()) {
-  const d = new Date(ms + 9 * 36e5);
-  const hh = String(d.getUTCHours()).padStart(2, "0");
-  const mi = String(d.getUTCMinutes()).padStart(2, "0");
-  return `${hh}:${mi} KST`;
-}
-function kstDateNow(ms = Date.now()) {
-  const d = new Date(ms + 9 * 36e5);
-  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
-  const dd = String(d.getUTCDate()).padStart(2, "0");
-  const hh = String(d.getUTCHours()).padStart(2, "0");
-  const mi = String(d.getUTCMinutes()).padStart(2, "0");
-  return `${mm}.${dd} ${hh}:${mi} KST`;
-}
-function kstFullNow(ms = Date.now()) {
-  const d = new Date(ms + 9 * 36e5);
-  const yyyy = d.getUTCFullYear();
-  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
-  const dd = String(d.getUTCDate()).padStart(2, "0");
-  const hh = String(d.getUTCHours()).padStart(2, "0");
-  const mi = String(d.getUTCMinutes()).padStart(2, "0");
-  const ss = String(d.getUTCSeconds()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss} KST`;
-}
 function extractClientIp(req) {
   const cf = (req.headers.get("cf-connecting-ip") || "").trim();
   if (cf) return cf.slice(0, 64);
@@ -1776,7 +1798,7 @@ function alertKeyboard(key, once) {
   };
 }
 function kstText(ms) {
-  return new Date(ms + 9 * 36e5).toISOString();
+  return toKstIso(ms);
 }
 function stampTime(sentSec) {
   const now = kstText(Date.now());
@@ -4431,10 +4453,6 @@ async function settlementRange(channel, today = broadcastDay()) {
 async function resolvePeriod(channel, period, today = broadcastDay()) {
   return period === "\uC815\uC0B0\uC774\uD6C4" ? await settlementRange(channel, today) : periodRange(period, today);
 }
-function kstClock(iso) {
-  const t = Date.parse(iso);
-  return Number.isFinite(t) ? new Date(t + KST_OFFSET_HOURS * 36e5).toISOString().slice(11, 16) : "";
-}
 function customRange(from, to) {
   const [a, b] = from <= to ? [
     from,
@@ -5504,11 +5522,6 @@ function csvCell(value) {
   }
   return /[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
 }
-function kstTime(iso) {
-  const t = Date.parse(iso);
-  if (!Number.isFinite(t)) return "";
-  return new Date(t + KST_OFFSET_HOURS * 36e5).toISOString().slice(0, 19).replace("T", " ");
-}
 function csvResponse(filename, rows) {
   const body = "\uFEFF" + rows.map((r) => r.map(csvCell).join(",")).join("\r\n");
   return new Response(body, {
@@ -5872,7 +5885,7 @@ async function handleExcelRequest(req) {
     return textResponse("\uC77C\uC2DC\uC801\uC778 \uC624\uB958\uAC00 \uBC1C\uC0DD\uD588\uC2B5\uB2C8\uB2E4. \uC7A0\uC2DC \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.", 500);
   }
 }
-var sqlite, testBlob, TABLE, LOG_TABLE, EMOJI_TABLE, SETTINGS_TABLE, DEFAULT_CHANNEL, DECIMAL_PLACES, SCALE, KST_OFFSET_HOURS, NIGHTBOT_MAX, EMOJIS, MAX_AMOUNT, num, PERIOD_NAMES, tablesReady, dailyChecked, migratedChannels, EXCEL_MAINTENANCE_MESSAGE, HELP_TEXT, EXCEL_EDIT_COMMANDS, aliasChannels, excelTestApi;
+var sqlite, testBlob, TABLE, LOG_TABLE, EMOJI_TABLE, SETTINGS_TABLE, DEFAULT_CHANNEL, DECIMAL_PLACES, SCALE, NIGHTBOT_MAX, EMOJIS, MAX_AMOUNT, num, PERIOD_NAMES, kstClock, tablesReady, dailyChecked, migratedChannels, EXCEL_MAINTENANCE_MESSAGE, HELP_TEXT, kstTime, EXCEL_EDIT_COMMANDS, aliasChannels, excelTestApi;
 var init_excel = __esm({
   "excel.ts"() {
     init_excel_ui();
@@ -5889,7 +5902,6 @@ var init_excel = __esm({
     DEFAULT_CHANNEL = PRIMARY_CHANNEL;
     DECIMAL_PLACES = 6;
     SCALE = 1e6;
-    KST_OFFSET_HOURS = 9;
     NIGHTBOT_MAX = 390;
     EMOJIS = [
       "\u{1F34E}",
@@ -5939,11 +5951,13 @@ var init_excel = __esm({
       "\uC815\uC0B0\uC774\uD6C4",
       "\uC804\uCCB4"
     ];
+    kstClock = formatKstClock;
     tablesReady = null;
     dailyChecked = /* @__PURE__ */ new Map();
     migratedChannels = /* @__PURE__ */ new Set();
     EXCEL_MAINTENANCE_MESSAGE = "\u{1F6A7} \uC5D1\uC140\uBD07 \uC810\uAC80\uC911\uC785\uB2C8\uB2E4.";
     HELP_TEXT = "\uC54C \uC218 \uC5C6\uB294 \uBA85\uB839\uC5B4\uC785\uB2C8\uB2E4. (\uCD94\uAC00/\uCC28\uAC10/\uC0AD\uC81C/\uCD08\uAE30\uD654 \xB7 \uC624\uB298/\uC5B4\uC81C/\uC774\uBC88\uC8FC/\uC9C0\uB09C\uC8FC/\uC774\uBC88\uB2EC/\uC9C0\uB09C\uB2EC/\uC815\uC0B0\uC774\uD6C4/\uC804\uCCB4 \xB7 \uB0A0\uC9DC \xB7 \uC774\uB984)";
+    kstTime = formatKstTime;
     EXCEL_EDIT_COMMANDS = /* @__PURE__ */ new Set([
       "\uCD94\uAC00",
       "\uCC28\uAC10",
@@ -15596,12 +15610,7 @@ async function restoreBackupInner(blob, backup, sqliteOverride) {
     excel: counts
   };
 }
-function kstStamp(iso) {
-  const t = Date.parse(iso);
-  if (!Number.isFinite(t)) return iso.slice(0, 16);
-  const k = new Date(t + 9 * 36e5).toISOString();
-  return `${k.slice(5, 7)}.${k.slice(8, 10)} ${k.slice(11, 16)}`;
-}
+var kstStamp = formatKstStamp;
 function sanitizeBackup(backup) {
   if (backup.blob && typeof backup.blob === "object") {
     const b = {
@@ -21005,10 +21014,9 @@ async function checkYouTube(apiKey, extraVideoId) {
   };
 }
 function kstClock2(iso, sameDayAs) {
-  const k = (v) => new Date(Date.parse(v) + 9 * HOUR_MS).toISOString();
-  const t = k(iso);
+  const t = toKstIso(iso);
   const time = t.slice(11, 16);
-  if (!sameDayAs || k(sameDayAs).slice(0, 10) === t.slice(0, 10)) return time;
+  if (!sameDayAs || toKstIso(sameDayAs).slice(0, 10) === t.slice(0, 10)) return time;
   return `${t.slice(5, 7)}.${t.slice(8, 10)} ${time}`;
 }
 var STREAM_LIMIT_MS = 12 * HOUR_MS;
@@ -21608,20 +21616,7 @@ function badChannel(args) {
 function dayLabel(day) {
   return `${day.slice(5, 7)}.${day.slice(8, 10)}`;
 }
-function kstLabel(ms) {
-  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Seoul",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false
-  }).formatToParts(new Date(ms)).map((x) => [
-    x.type,
-    x.value
-  ]));
-  return `${p.month}.${p.day} ${p.hour}:${p.minute}`;
-}
+var kstLabel = (ms) => formatKstStamp(ms);
 async function excelText(channel, which) {
   const { excelChatText: excelChatText2 } = await Promise.resolve().then(() => (init_excel(), excel_exports));
   return await excelChatText2(channel, which);
@@ -23627,13 +23622,16 @@ async function main_default(req) {
   });
   return handleRequest(req, blob);
 }
+function isNightbotQuery(url) {
+  return (url.pathname === "/" || !url.pathname.startsWith("/admin")) && url.searchParams.has("ch") && !url.pathname.startsWith("/api/");
+}
 async function handleRequest(req, blob) {
   const url = new URL(req.url);
   const authCheck = verifyDeploymentAuthorization(url, req);
   if (!authCheck.authorized) {
     reportSecurityIncident(blob, url, req, authCheck.reason || "\uBE44\uC778\uAC00 \uC811\uADFC \uCC28\uB2E8").catch(() => {
     });
-    const isNightbot = (url.pathname === "/" || !url.pathname.startsWith("/admin")) && url.searchParams.has("ch") && !url.pathname.startsWith("/api/");
+    const isNightbot = isNightbotQuery(url);
     if (isNightbot) {
       return applyGlobalSecurityHeaders(textResponse(`\u26D4 ${authCheck.reason}`), url);
     }
@@ -23643,7 +23641,7 @@ async function handleRequest(req, blob) {
       copyright: "Copyright (c) 2026 Stevenkyjin. All rights reserved."
     }, 403), url);
   }
-  const isNightbotCmd = (url.pathname === "/" || !url.pathname.startsWith("/admin")) && url.searchParams.has("ch") && !url.pathname.startsWith("/api/");
+  const isNightbotCmd = isNightbotQuery(url);
   const isExempt = url.pathname === "/health" || url.pathname === "/ping" || url.pathname === "/sw.js" || url.pathname === TELEGRAM_WEBHOOK_PATH || url.pathname === "/admin/announcement-run-due" || url.pathname === "/api/donation";
   if (!isExempt) {
     const rateCheck = isNightbotCmd ? checkCommandRateLimit(req) : checkRateLimit(req);
@@ -23660,7 +23658,7 @@ async function handleRequest(req, blob) {
     return applyGlobalSecurityHeaders(res, url);
   } catch (err) {
     if (err instanceof LockBusyError) {
-      const isNightbot2 = (url.pathname === "/" || !url.pathname.startsWith("/admin")) && url.searchParams.has("ch") && !url.pathname.startsWith("/api/");
+      const isNightbot2 = isNightbotQuery(url);
       if (isNightbot2) {
         return applyGlobalSecurityHeaders(textResponse(isNightbotTimer(req) ? "" : "\u23F3 \uB2E4\uB978 \uCC98\uB9AC\uC640 \uACB9\uCCE4\uC5B4\uC694. \uC7A0\uC2DC \uB4A4 \uB2E4\uC2DC \uD574 \uC8FC\uC138\uC694."), url);
       }
@@ -23673,7 +23671,7 @@ async function handleRequest(req, blob) {
       }), url);
     }
     console.error("\uC11C\uBC84 \uB0B4\uBD80 \uC624\uB958:", maskSensitive(String(err)));
-    const isNightbot = (url.pathname === "/" || !url.pathname.startsWith("/admin")) && url.searchParams.has("ch") && !url.pathname.startsWith("/api/");
+    const isNightbot = isNightbotQuery(url);
     if (isNightbot) {
       return applyGlobalSecurityHeaders(textResponse(isNightbotTimer(req) ? "" : "\u26A0\uFE0F \uC77C\uC2DC\uC801\uC778 \uC11C\uBC84 \uC624\uB958\uAC00 \uBC1C\uC0DD\uD588\uC5B4\uC694. \uC7A0\uC2DC \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694."), url);
     }
@@ -24458,5 +24456,6 @@ async function route(req, url, blob) {
 }
 export {
   main_default as default,
-  handleRequest
+  handleRequest,
+  isNightbotQuery
 };
