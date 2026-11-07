@@ -207,3 +207,89 @@ export function scriptJson(value: unknown): string {
   return JSON.stringify(value).replace(/</g, "\\u003c");
 }
 
+// ── KST(한국 표준시, UTC+9) 공통 시간 유틸리티 ──────────────────
+export const KST_OFFSET_HOURS = 9;
+export const KST_OFFSET_MS = 9 * 3_600_000;
+
+/**
+ * 주어진 시각(ms, ISO 문자열, Date)을 KST(+09:00) 기준 Date 객체로 변환한다.
+ */
+export function toKstDate(msOrIsoOrDate: number | string | Date = Date.now()): Date {
+  const t = typeof msOrIsoOrDate === "number"
+    ? msOrIsoOrDate
+    : typeof msOrIsoOrDate === "string"
+    ? Date.parse(msOrIsoOrDate)
+    : msOrIsoOrDate.getTime();
+  return new Date(t + KST_OFFSET_MS);
+}
+
+/**
+ * KST 기준 ISO 형태의 날짜-시간 문자열("YYYY-MM-DDTHH:mm:ss.sssZ")을 반환한다.
+ */
+export function toKstIso(msOrIsoOrDate: number | string | Date = Date.now()): string {
+  const d = toKstDate(msOrIsoOrDate);
+  return Number.isFinite(d.getTime()) ? d.toISOString() : "";
+}
+
+/**
+ * KST 기준 시:분 ("HH:mm KST") 반환
+ */
+export function kstClockNow(ms = Date.now()): string {
+  const d = toKstDate(ms);
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mi = String(d.getUTCMinutes()).padStart(2, "0");
+  return `${hh}:${mi} KST`;
+}
+
+/**
+ * KST 기준 월.일 시:분 ("MM.DD HH:mm KST") 반환
+ */
+export function kstDateNow(ms = Date.now()): string {
+  const d = toKstDate(ms);
+  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(d.getUTCDate()).padStart(2, "0");
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mi = String(d.getUTCMinutes()).padStart(2, "0");
+  return `${mm}.${dd} ${hh}:${mi} KST`;
+}
+
+/**
+ * KST 기준 전체 일시 ("YYYY-MM-DD HH:mm:ss KST") 반환
+ */
+export function kstFullNow(ms = Date.now()): string {
+  const d = toKstDate(ms);
+  const yyyy = d.getUTCFullYear();
+  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(d.getUTCDate()).padStart(2, "0");
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mi = String(d.getUTCMinutes()).padStart(2, "0");
+  const ss = String(d.getUTCSeconds()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss} KST`;
+}
+
+/**
+ * ISO 또는 밀리초 시각을 KST 시:분 ("HH:mm") 으로 포맷팅한다.
+ */
+export function formatKstClock(msOrIso: number | string): string {
+  const iso = toKstIso(msOrIso);
+  return iso ? iso.slice(11, 16) : "";
+}
+
+/**
+ * ISO 또는 밀리초 시각을 KST "MM.DD HH:mm" 으로 포맷팅한다.
+ */
+export function formatKstStamp(msOrIso: number | string): string {
+  const iso = toKstIso(msOrIso);
+  if (!iso) return String(msOrIso).slice(0, 16);
+  return `${iso.slice(5, 7)}.${iso.slice(8, 10)} ${iso.slice(11, 16)}`;
+}
+
+/**
+ * ISO 또는 밀리초 시각을 KST "YYYY-MM-DD HH:mm:ss" 으로 포맷팅한다.
+ */
+export function formatKstTime(msOrIso: number | string): string {
+  const iso = toKstIso(msOrIso);
+  return iso ? iso.slice(0, 19).replace("T", " ") : "";
+}
+
+

@@ -87,8 +87,16 @@
 // 알림은 절대로 원래 작업을 막지 않는다. 보내지 못해도 조용히 넘어가고 로그만 남긴다.
 // 버튼을 준비하지 못하면(웹훅 등록 실패 등) 버튼 없이 보낸다.
 // 토큰이 없으면 저장소도 읽지 않고 바로 끝난다.
-import { escapeHtml, label, PRIMARY_CHANNEL } from "./shared.ts";
-export { escapeHtml };
+import {
+  escapeHtml,
+  kstClockNow,
+  kstDateNow,
+  kstFullNow,
+  label,
+  PRIMARY_CHANNEL,
+  toKstIso,
+} from "./shared.ts";
+export { escapeHtml, kstClockNow, kstDateNow, kstFullNow };
 import {
   type BlobStore,
   forbiddenResponse,
@@ -231,33 +239,6 @@ const LEVEL_BADGE: Record<TgLevel, string> = {
   live: "LIVE",
   log: "관리 변경",
 };
-
-export function kstClockNow(ms = Date.now()): string {
-  const d = new Date(ms + 9 * 3_600_000);
-  const hh = String(d.getUTCHours()).padStart(2, "0");
-  const mi = String(d.getUTCMinutes()).padStart(2, "0");
-  return `${hh}:${mi} KST`;
-}
-
-export function kstDateNow(ms = Date.now()): string {
-  const d = new Date(ms + 9 * 3_600_000);
-  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
-  const dd = String(d.getUTCDate()).padStart(2, "0");
-  const hh = String(d.getUTCHours()).padStart(2, "0");
-  const mi = String(d.getUTCMinutes()).padStart(2, "0");
-  return `${mm}.${dd} ${hh}:${mi} KST`;
-}
-
-export function kstFullNow(ms = Date.now()): string {
-  const d = new Date(ms + 9 * 3_600_000);
-  const yyyy = d.getUTCFullYear();
-  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
-  const dd = String(d.getUTCDate()).padStart(2, "0");
-  const hh = String(d.getUTCHours()).padStart(2, "0");
-  const mi = String(d.getUTCMinutes()).padStart(2, "0");
-  const ss = String(d.getUTCSeconds()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss} KST`;
-}
 
 // 클라이언트 실제 접속 IP 추출 (Cloudflare > Real-IP > Forwarded-For > LoginClient)
 export function extractClientIp(req: Request): string {
@@ -455,7 +436,7 @@ export const telegramReady = () => !!botToken();
 
 // 한국 시각 "MM.DD HH:MM" (그 메시지를 보낸 날과 같은 날이면 "HH:MM")
 function kstText(ms: number): string {
-  return new Date(ms + 9 * 3_600_000).toISOString();
+  return toKstIso(ms);
 }
 function stampTime(sentSec?: number): string {
   const now = kstText(Date.now());

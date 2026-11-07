@@ -8,7 +8,7 @@ Val Town 코드와 함께 도는 Cloudflare Workers. 장애 대응·인수인계
 3. **aguking-health-monitor** — 외부 교차 감시 (안전망)
 
 - `aguking-announce-cron` 코드는 이제 GitHub 저장소 **`Steven-J-KY/aguk1ing_cloudflare`** 에 연결돼 있다.
-  (예전엔 대시보드에만 있었다. 예제: 이 레포의 `cf-worker.example.js`)
+  (독립 레포지토리 `announce-cron/worker.js` 에서 관리 및 자동 배포)
 - 정리된 워커: **`aguking-notice`**(구 올인원, announce-cron 과 중복)와 **`aguking-youtube-check`**(시간 기준 운영으로 전환 후 폐기)는
   삭제되어 더 이상 없다. (대시보드에서 사라짐 확인 — 2026-10)
 
@@ -25,8 +25,8 @@ Val Town 코드와 함께 도는 Cloudflare Workers. 장애 대응·인수인계
 - 확인된 동작 (외부에서 호출해 검증):
   - `GET /` → 상태 문구 ("예약 공지 발송기가 동작 중입니다…")
   - `GET /?key=<키>` → 키가 맞으면 run-due 1회 실행, 틀리면 403 (지금 배포된 코드)
-  - 1.3.0 예제(`cf-worker.example.js`)로 바꾸면: 직접 실행은 `POST /` + 헤더 `x-announcement-key` 로만,
-    `GET /?key=` 는 실행하지 않는다. (주소에 실린 키가 기록·로그에 남고, 링크만 눌러도 실행되던 문제) 키 비교는 같은 시간 비교.
+  - 직접 실행은 `POST /` + 헤더 `x-announcement-key` 로만 지원,
+    `GET /?key=` 는 실행하지 않는다. (주소에 실린 키가 기록·로그에 남고, 링크만 눌러도 실행되던 문제 방어) 키 비교는 같은 시간 비교.
 - 멈추면: 예약 공지·엑셀 자동 타이머가 안 돌고, 상태 점검이 "Cloudflare 크론이 멈췄어요"로 알린다.
   (5분 이상 수신 없으면 문제. `ops.ts` runDue)
 - 키 불일치 시: Val Town이 403을 돌려준다. 양쪽 `ANNOUNCEMENT_CRON_SECRET`이 같은지 확인할 것.

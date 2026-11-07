@@ -84,7 +84,7 @@ import {
   type TgReply,
   won,
 } from "./notify.ts";
-import { label } from "./shared.ts";
+import { formatKstStamp, label } from "./shared.ts";
 import { apiUsage, dailyRunLimit, readRuns } from "./usage.ts";
 import { runRestoreTransaction } from "./restore_transaction.ts";
 import { assertExcelTablesExist, replaceExcelTable } from "./restore_sqlite.ts";
@@ -1654,12 +1654,7 @@ async function restoreBackupInner(
 // ── 요청 처리 ─────────────────────────────────────────────────
 
 // ISO 시각 → 한국시간 "MM.DD HH:MM"
-function kstStamp(iso: string): string {
-  const t = Date.parse(iso);
-  if (!Number.isFinite(t)) return iso.slice(0, 16);
-  const k = new Date(t + 9 * 3_600_000).toISOString();
-  return `${k.slice(5, 7)}.${k.slice(8, 10)} ${k.slice(11, 16)}`;
-}
+const kstStamp = formatKstStamp;
 
 // 백업 파일 공유/보관 시 민감 정보(채널별 Nightbot 키, 텔레그램 설정 등)를 마스킹/제거한다.
 export function sanitizeBackup<T extends { blob?: unknown }>(backup: T): T {
