@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.11 Ver. 2.4.23
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { generateStreamSummary, SUMMARY_COOLDOWN_KEY } from "./summary.ts";
 import { YT_CHAT_STATE_KEY } from "./ytchat.ts";
@@ -54,3 +54,4 @@ Deno.test("generateStreamSummary: 팩트 기반 요약 생성 및 10분 쿨다�
   assertEquals(cd.videoId, "test_vid");
   assertEquals(typeof cd.lastAt, "number");
 });
+

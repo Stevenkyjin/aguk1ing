@@ -1,0 +1,14 @@
+{
+  "name": "aguking-stack",
+  "version": "2.4.23",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "24.x" },
+  "scripts": {
+    "build": "node scripts/build-vercel.mjs",
+    "test:vercel": "node --import tsx --test vercel/*_test.ts",
+    "check:vercel": "tsc -p vercel/tsconfig.json"
+  },
+  "dependencies": { "@libsql/client": "^0.17.0" },
+  "devDependencies": { "@types/node": "^24.0.0", "esbuild": "^0.25.0", "tsx": "^4.20.0", "typescript": "^5.9.0" }
+}

@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.11 Ver. 2.4.23
 // card_format_test.ts — 텔레그램 카드 렌더링 규약 및 직접 HTML 태그 사용 금지 가드.
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { escapeHtml as notifyEscapeHtml, renderCard } from "./notify.ts";
@@ -68,3 +68,4 @@ Deno.test("escapeHtml & scriptJson: shared.ts 표준 5-엔티티 이스케이프
   assert(!jsonWithScript.includes("<"), "scriptJson 결과에 날것의 < 가 포함됨");
   assert(jsonWithScript.includes("\\u003c/script>"), "scriptJson 이 < 를 \\u003c 로 치환하지 않음");
 });
+
