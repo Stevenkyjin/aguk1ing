@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.11 Ver. 2.4.23
 // monitor_drag_test.ts — 방송 화면 배지 자리 저장(POST /api/monitor-pos) 권한 회귀 테스트.
 import { handleMonitorPos } from "./monitor_drag.ts";
 import { type BlobStore, resetLoginLimits } from "./core.ts";
@@ -110,3 +110,4 @@ Deno.test("monitor-pos: 관리자 로그인이 있으면 채널 이름으로 저
     Deno.env.delete("ADMIN_ACCOUNTS");
   }
 });
+

@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.11 Ver. 2.4.23
 // restore_sqlite_test.ts — SQLite 교체 경계의 입력 검증과 순차 실행 실패 회귀 테스트.
 import { assertExcelTablesExist, replaceExcelTable, type RestoreSqlite } from "./restore_sqlite.ts";
 import { runRestoreTransaction } from "./restore_transaction.ts";
@@ -167,3 +167,4 @@ Deno.test("batch 실패는 호출자에게 전달하고 개별 execute로 재시
     );
   }
 });
+

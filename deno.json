@@ -19,7 +19,7 @@
       "exclude": ["no-explicit-any"]
     }
   },
-  "node_modules_dir": false,
+  "nodeModulesDir": "none",
   "experimental": {
     "unstable-node-globals": true,
     "unstable-temporal": true,

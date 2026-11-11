@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.11 Ver. 2.4.23
 // goal_test.ts — 후원 목표 바(goal.ts) 단위 테스트.
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { goalSnapshot, readGoalTarget, sanitizeTarget, writeGoalTarget } from "./goal.ts";
@@ -81,3 +81,4 @@ Deno.test("goalSnapshot: 목표가 없으면 percent 0, 모금액 초과해도 p
   assertEquals(over.current, 25000);
   assertEquals(over.percent, 100); // 250% 여도 표시용은 100
 });
+

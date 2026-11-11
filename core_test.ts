@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.11 Ver. 2.4.23
 // core_test.ts — KST 방송일 경계 및 자동 초기화 설정 안전성 회귀 테스트.
 import {
   broadcastDay,
@@ -476,3 +476,4 @@ Deno.test("isKst06Hour: 한국 시각 기준 06시대(06:00~06:59)만 정확히 
   if (isKst06Hour(kst1200)) throw new Error("12:00:00 KST가 true로 판정됨");
   if (isKst06Hour(kst0000)) throw new Error("00:00:00 KST가 true로 판정됨");
 });
+

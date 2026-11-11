@@ -642,3 +642,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Val Town 파일 80,000자 제한 대응을 위한 단일 기능별 파일 분할 아키텍처 확립.
 - 스택 장부 엔진(`stack.ts`), 메인 라우터(`main.ts`), 엑셀 장부(`excel.ts`), 텔레그램 알림(`notify.ts`) 통합.
 - 06:00 KST 일일 초기화 크론 및 방송용 모니터 UI 구축.
+
+# 2026.11.11 — 2.4.23 (Vercel 이전 준비)
+
+- Node.js 24 기반 Vercel Build Output API 빌드와 메인/엑셀 프로젝트 분리 지원.
+- Vercel 빌드에서만 Val Town Blob/SQLite를 공유 libSQL DB 어댑터로 교체.
+- EXCEL_URL과 STACK_URL을 사용해 두 관리 화면의 상호 링크 구성.
+- 기존 기능 OFF 상태 유지, 인증된 일일 크론 HTTP 진입점 추가(스케줄은 미등록).
+- 실제 앱 번들·로컬 libSQL DB를 사용하는 마이그레이션 테스트와 CI 추가.
+- 프로젝트 규칙에 따라 모든 TypeScript 파일 버전 헤더를 2.4.23으로 통일.
+- 기존 데이터 복사·서비스 전환·플랜 구매는 수행하지 않음.
+

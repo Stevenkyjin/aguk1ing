@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.11 Ver. 2.4.23
 // donation_test.ts — 후원 금액 분류와 룰렛 결과 회귀 테스트.
 import {
   donationCandidates,
@@ -41,3 +41,4 @@ Deno.test("등록된 룰렛 결과만 합산한다", () => {
   assertEqual(rouletteCandidates(["3잔", "짠", "꽝"]), [[{ item: "짠", count: 4 }]], "3잔 + 짠, 꽝은 제외");
   assertEqual(rouletteCandidates(["꽝", "나가리"]), [], "미등록 결과");
 });
+

@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.11 Ver. 2.4.23
 // ops_backup_test.ts — 백업 범위(배지 자리)와 복원 시 방송 화면 짧은 주소 유지 회귀 테스트.
 import { isBackupKey, restoreKeepCurrent } from "./ops.ts";
 import type { BlobStore } from "./core.ts";
@@ -60,3 +60,4 @@ Deno.test("복원: 지금 토큰이 없으면 백업 토큰을 그대로 넣는�
   assertEq({ ...(blob.data["monitor_tokens"] as Record<string, string>) }, { aguking: OLD }, "복원값");
   assertEq(r, { written: true, kept: 0 }, "결과");
 });
+

@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.11 Ver. 2.4.23
 // report_test.ts — "!신고" 접수 및 텔레그램 On/Off 토글 기능 테스트.
 import {
   addReportLog,
@@ -481,3 +481,4 @@ Deno.test("!신고: 대상자가 채금 중이면 대기 안내, 채금 만료 �
   assertEquals(hong?.count, 1);
   assertEquals(hong?.reporters, ["신고자1"]);
 });
+

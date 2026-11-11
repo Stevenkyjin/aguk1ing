@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.11 Ver. 2.4.23
 // loader_test.ts — Val Town 로더(valtown/loader.ts) 회귀 테스트 (1.9.0)
 import { assertEquals, assertRejects } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
@@ -117,3 +117,4 @@ Deno.test("integrity: 로더 번들로 실행 중이면 번들 해시로 정상 
     g.__AGUKING_BUNDLE__ = prev;
   }
 });
+

@@ -1,5 +1,8 @@
 # 🎙️ Aguking Stack (아구킹 스택)
 
+> **Vercel 이전 준비 (2.4.23)**: [설정·검증·전환 절차](./VERCEL_MIGRATION.md).
+> 기존 기능 OFF 상태를 유지한다. 아직 프로덕션 이전은 완료되지 않았다.
+
 <div align="center">
 
 ![Deno](https://img.shields.io/badge/Runtime-Deno%20v2.x-000000?style=for-the-badge&logo=deno&logoColor=white)
@@ -315,3 +318,4 @@ deno check --allow-import main.ts excel.ts cron.ts
 <div align="center">
   <sub>Copyright (c) 2026 Stevenkyjin. All rights reserved. 본 프로젝트는 허가 없이 무단 복제 및 전재를 금합니다.</sub>
 </div>
+

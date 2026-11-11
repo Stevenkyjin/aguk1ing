@@ -1,4 +1,4 @@
-// 2026.11.04 Ver. 2.4.22
+// 2026.11.11 Ver. 2.4.23
 // ytchat.ts — YouTube 라이브 채팅 리더 (기반) + #2 "채팅 폭발(ㅋㅋㅋ)" 하이라이트 타임라인.
 //
 // 설계
@@ -1203,3 +1203,4 @@ export async function ingestChatConsumers(
   const modHits = moderationEnabled() ? moderationHits(messages, bannedWords()) : [];
   return { modHits, reports, timeouts, quizWinner };
 }
+

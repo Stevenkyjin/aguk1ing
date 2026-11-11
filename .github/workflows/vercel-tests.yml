@@ -1,0 +1,26 @@
+name: Vercel migration tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run check:vercel
+      - run: npm run test:vercel
+      - run: npm run build
+        env:
+          APP_ENTRY: main
+      - run: npm run build
+        env:
+          APP_ENTRY: excel

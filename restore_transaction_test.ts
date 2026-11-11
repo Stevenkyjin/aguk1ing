@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.11 Ver. 2.4.23
 // restore_transaction_test.ts — 백업 복원 적용 실패 및 롤백 실패 주입 테스트.
 import { runRestoreTransaction } from "./restore_transaction.ts";
 
@@ -75,3 +75,4 @@ Deno.test("롤백 함수 자체가 예외를 던져도 복원 실패를 명확�
     throw new Error(`최초 복원 오류가 보존되지 않았습니다: ${caught}`);
   }
 });
+

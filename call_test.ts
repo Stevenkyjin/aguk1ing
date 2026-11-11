@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.11 Ver. 2.4.23
 // call_test.ts — "!호출" 동시 요청 시 알림이 한 번만 가는지 회귀 테스트.
 import { handleCall } from "./call.ts";
 import type { BlobStore } from "./core.ts";
@@ -66,3 +66,4 @@ Deno.test("등록되지 않은 대상은 사용법을 안내하고 호출하지 
   if (!reply.startsWith("사용법")) throw new Error(`사용법 안내가 아닙니다: ${JSON.stringify(reply)}`);
   if (blob.data[`call_cooldown_${CHANNEL}_없는사람`]) throw new Error("등록 안 된 대상에 쿨다운이 기록되었습니다.");
 });
+
