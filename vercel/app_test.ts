@@ -7,6 +7,8 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { pbkdf2Sync } from "node:crypto";
+import { createServer, request as httpRequest } from "node:http";
+import type { AddressInfo } from "node:net";
 // @ts-expect-error Build configuration is JavaScript.
 import { vercelBuildOptions } from "../scripts/vercel-build-options.mjs";
 
@@ -72,6 +74,30 @@ test("actual application bundles preserve authentication, OFF flags, cross-links
         assert.equal(undone.status, 200);
         const afterUndo = await db.execute({ sql: "SELECT qty FROM excel_items WHERE name = ?", args: ["테스트게스트"] });
         assert.equal(afterUndo.rows[0].qty, 0);
+        // Exercise the Node HTTP bridge too: the browser may use the unique
+        // deployment URL while EXCEL_URL still points to the branch alias.
+        const oldVercel = process.env.VERCEL;
+        const oldUrl = process.env.VERCEL_URL;
+        process.env.VERCEL = "1";
+        process.env.VERCEL_URL = "excel-immutable.example";
+        const server = createServer(module.default);
+        await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+        try {
+          const { port } = server.address() as AddressInfo;
+          const status = await new Promise<number | undefined>((resolve, reject) => {
+            const req = httpRequest({ hostname: "127.0.0.1", port, method: "POST",
+              path: `/admin?${query}`, headers: { ...auth, host: "excel-immutable.example", origin: "https://excel-immutable.example" },
+            }, (res) => { res.resume(); res.on("end", () => resolve(res.statusCode)); });
+            req.on("error", reject); req.end();
+          });
+          assert.equal(status, 200);
+          const saved = await db.execute({ sql: "SELECT qty FROM excel_items WHERE name = ?", args: ["테스트게스트"] });
+          assert.equal(saved.rows[0].qty, 12.5);
+        } finally {
+          await new Promise<void>((resolve) => server.close(() => resolve()));
+          if (oldVercel === undefined) delete process.env.VERCEL; else process.env.VERCEL = oldVercel;
+          if (oldUrl === undefined) delete process.env.VERCEL_URL; else process.env.VERCEL_URL = oldUrl;
+        }
       }
     }
   } finally {

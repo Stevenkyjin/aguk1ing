@@ -3,7 +3,28 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { createNodeHandler } from "./bridge.ts";
+import { createNodeHandler, requestOrigin } from "./bridge.ts";
+
+test("Preview requests retain their exact deployment origin without trusting foreign hosts", () => {
+  const old = { VERCEL: process.env.VERCEL, VERCEL_URL: process.env.VERCEL_URL, VERCEL_BRANCH_URL: process.env.VERCEL_BRANCH_URL };
+  try {
+    process.env.VERCEL = "1";
+    process.env.VERCEL_URL = "excel-immutable-team.vercel.app";
+    process.env.VERCEL_BRANCH_URL = "excel-git-migrate-team.vercel.app";
+    const canonical = "https://excel-git-migrate-team.vercel.app";
+    assert.equal(requestOrigin(canonical, "excel-immutable-team.vercel.app").origin, "https://excel-immutable-team.vercel.app");
+    assert.equal(requestOrigin(canonical, "excel-git-migrate-team.vercel.app").origin, canonical);
+    assert.equal(requestOrigin(canonical, "attacker.vercel.app").origin, canonical);
+    assert.equal(requestOrigin(canonical, "attacker.example").origin, canonical);
+    assert.equal(requestOrigin(canonical, undefined).origin, canonical);
+    process.env.VERCEL = "0";
+    assert.equal(requestOrigin(canonical, "excel-immutable-team.vercel.app").origin, canonical);
+  } finally {
+    for (const [key, value] of Object.entries(old)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
+});
 
 test("Node bridge preserves body, query, status, cookies and trusted client identity", async () => {
   const server = createServer(createNodeHandler(async (request) => {

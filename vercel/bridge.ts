@@ -6,11 +6,25 @@ import { isIP } from "node:net";
 
 type WebHandler = (request: Request) => Promise<Response>;
 
+export function requestOrigin(configured: string, host: string | undefined): URL {
+  const canonical = new URL(configured);
+  if (canonical.protocol !== "https:" && canonical.protocol !== "http:") throw new Error("Invalid application origin");
+  // Browser Origin/Referer refer to the URL the user actually opened, which
+  // can be the immutable Preview URL instead of the configured branch alias.
+  // Trust exact Vercel-provided hosts only, never arbitrary forwarded headers.
+  if (process.env.VERCEL === "1" && host) {
+    const deployedHosts = [process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL]
+      .filter((value): value is string => !!value)
+      .map((value) => value.toLowerCase());
+    if (deployedHosts.includes(host.toLowerCase())) return new URL(`https://${host}`);
+  }
+  return canonical;
+}
+
 export function createNodeHandler(webHandler: WebHandler, origin: () => string) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     try {
-      const base = new URL(origin());
-      if (base.protocol !== "https:" && base.protocol !== "http:") throw new Error("Invalid application origin");
+      const base = requestOrigin(origin(), req.headers.host);
       const target = new URL(req.url || "/", base);
       // Ignore proxy Host headers and reject absolute-form URLs to another origin.
       if (target.origin !== base.origin) {
