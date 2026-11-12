@@ -4,10 +4,14 @@ name: Deploy to Val Town
 # Val Town 의 로더가 GITHUB_TOKEN 으로 dist 브랜치의 번들을 받아 실행한다. (자세한 내용은 .github/SYNC.md)
 
 on:
-  push:
-    branches:
-      - main
+  # Val Town remains live during migration; deployment requires explicit manual confirmation.
   workflow_dispatch:
+    inputs:
+      confirm_valtown_deploy:
+        description: 'Deploy to live Val Town service Steven_Jin/aguking-bot'
+        required: true
+        default: false
+        type: boolean
 
 concurrency:
   group: vt-sync
@@ -22,8 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
-    # 커밋 메시지에 [vt-sync] 가 있으면 배포하지 않는다.
-    if: ${{ !contains(github.event.head_commit.message, '[vt-sync]') }}
+    # Only confirmed manual runs on main may test and deploy to the live service.
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_valtown_deploy == true }}
 
     steps:
       - name: 체크아웃
@@ -42,6 +46,7 @@ jobs:
 
   push-to-val:
     needs: test
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_valtown_deploy == true && needs.test.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
