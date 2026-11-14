@@ -409,7 +409,7 @@ function paintTelegram(st) {
   paintTgEvents(st && st.events);
   tgTestBtn.hidden = !(st && st.tokenSet && st.chatSet);
   if (!st || !st.tokenSet) {
-    tgStatusEl.textContent = "1) 텔레그램 @BotFather 에게 /newbot 을 보내 봇을 만들고\\n2) 받은 토큰을 Val Town 환경 변수 TELEGRAM_BOT_TOKEN 에 넣은 뒤\\n3) \\"연결 확인\\"을 누르면 나오는 8자리 번호만 봇에게 보내고 한 번 더 눌러 주세요.";
+    tgStatusEl.textContent = "1) 텔레그램 @BotFather 에게 /newbot 을 보내 봇을 만들고\\n2) 받은 토큰을 Vercel 환경 변수 TELEGRAM_BOT_TOKEN 에 넣은 뒤\\n3) \\"연결 확인\\"을 누르면 나오는 8자리 번호만 봇에게 보내고 한 번 더 눌러 주세요.";
     return;
   }
   if (!st.chatSet) {
@@ -512,7 +512,7 @@ export const ADMIN_API_JS = `
 const apiListEl = document.getElementById("apiList");
 const apiCheckedEl = document.getElementById("apiCheckedAt");
 const API_ROWS = [
-  ["valtown", "Val Town", "회", "하루 실행"],
+  ["vercel", "Vercel", "회", "하루 실행"],
   ["cloudflare", "Cloudflare Workers", "회", "하루 요청"],
   ["youtube", "YouTube API", "단위", "하루 할당량"]
 ];
@@ -551,7 +551,7 @@ function apiRow(key, name, unit, what, u) {
 async function loadApiUsage() {
   try {
     const d = await fetchJson(API + "admin/api-usage");
-    apiListEl.replaceChildren(...API_ROWS.map(([k, n, unit, what]) => apiRow(k, n, unit, what, d[k])));
+    apiListEl.replaceChildren(...API_ROWS.map(([k, n, unit, what]) => apiRow(k, n, unit, what, d[k] || (k === "vercel" ? d["valtown"] : undefined))));
     apiCheckedEl.textContent = clockKST(Date.now()) + " 기준";
   } catch (e) {
     apiListEl.textContent = "불러오지 못했어요: " + errorMessage(e);

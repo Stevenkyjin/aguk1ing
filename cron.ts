@@ -125,7 +125,7 @@ export async function runCron(_interval?: unknown) {
     if (blob) {
       await reportProblem(blob, "daily_reset_secret", "06시 초기화 불가", {
         lines: ["STACK_API_SECRET 환경 변수가 없어요."],
-        hint: "Val Town 환경 변수에 STACK_API_SECRET 을 다시 넣어 주세요.",
+        hint: "Vercel 환경 변수에 STACK_API_SECRET 을 다시 넣어 주세요.",
       });
     }
     return;

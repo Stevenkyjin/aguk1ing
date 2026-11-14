@@ -1640,7 +1640,7 @@ async function route(
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.22",
+        version: "2.4.25",
         latencyMs: Date.now() - start,
         timestamp: kstIso,
       });

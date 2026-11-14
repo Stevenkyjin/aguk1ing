@@ -483,7 +483,7 @@ async function loadNightbotStatus() {
       nightbotDisconnectBtn.hidden = true;
       announceStatusEl.textContent = data.configured
         ? "봇 탭에서 Nightbot을 연결하면 공지를 보낼 수 있어요."
-        : "Val Town의 Nightbot OAuth 환경변수를 확인하세요.";
+        : "Vercel의 Nightbot OAuth 환경변수를 확인하세요.";
       announceStatusEl.className = "card-note" + (data.configured ? "" : " err");
     }
   } catch (e) {
@@ -863,7 +863,7 @@ async function loadOpsStatus() {
     }
     if (d.runs) {
       const pct = Math.floor(d.runs.count / d.runs.limit * 100);
-      rows.push(opsRow(pct < 70, "Val Town 하루 실행 (추정)",
+      rows.push(opsRow(pct < 70, "Vercel 하루 실행 (추정)",
         d.runs.count.toLocaleString("ko-KR") + " / " + d.runs.limit.toLocaleString("ko-KR") + "회 (" + pct + "%) · 오전 9시 초기화"));
     }
     if (d.excelTimer) {

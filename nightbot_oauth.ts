@@ -377,7 +377,7 @@ export async function handleNightbotOAuthConnect(
   const cfg = nightbotOAuthConfig(url);
   if (!cfg.clientId || !cfg.clientSecret) {
     return textResponse(
-      "Val Town 환경변수 NIGHTBOT_CLIENT_ID 와 NIGHTBOT_CLIENT_SECRET 을 먼저 설정해주세요.",
+      "Vercel 환경변수 NIGHTBOT_CLIENT_ID 와 NIGHTBOT_CLIENT_SECRET 을 먼저 설정해주세요.",
       500,
     );
   }

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.4.25] - 2026-11-14
+
+### Changed
+- **API 탭 및 시스템 사용량 모니터링 Vercel 전환**:
+  - 관리 화면 "API" 탭 사용량 지표를 Val Town에서 Vercel로 공식 전환 (`admin_panels.ts`, `usage.ts`).
+  - Vercel 서버리스 함수 일일 호출(요청) 수 추정치 및 한도 모니터링 제공.
+  - Vercel 일일 실행 한도 환경 변수 `VERCEL_DAILY_RUNS` 지원 (`VALTOWN_DAILY_RUNS` 레거시 폴백 유지).
+  - 텔레그램 `/ops`, `/status` 알림 및 운영 대시보드의 사용량 플랫폼 표기를 Vercel로 일원화 (`ops.ts`, `admin_parts.ts`).
+  - 관리자 안내 및 환경변수 누락 오류 메시지의 플랫폼 명칭을 Val Town에서 Vercel로 갱신 (`cron.ts`, `donation.ts`, `nightbot_oauth.ts`, `notify.ts`, `youtube_mod.ts`).
+  - 시스템 버전 2.4.25 동기화 (`main.ts`, `package.json`).
+
 ## [2.4.24] - 2026-11-14
 
 ### Changed

@@ -1158,7 +1158,7 @@ export async function handleTelegram(req: Request, url: URL, blob: BlobStore): P
       return jsonResponse({ ok: true, status: await telegramStatus(blob) });
     }
     if (!telegramReady()) {
-      throw new Error("Val Town 환경 변수에 TELEGRAM_BOT_TOKEN 을 먼저 넣어주세요.");
+      throw new Error("Vercel 환경 변수에 TELEGRAM_BOT_TOKEN 을 먼저 넣어주세요.");
     }
     if (action === "detect") {
       const current = await readLinkCode(blob);

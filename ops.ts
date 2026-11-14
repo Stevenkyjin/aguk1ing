@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.14 Ver. 2.4.25
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -305,7 +305,7 @@ async function checkSecurityConfig(blob: BlobStore): Promise<void> {
         "키가 누락된 해당 기능은 인증 거부로 동작하지 않습니다.",
       ],
       hint:
-        "Val Town 대시보드 Environment variables 설정에서 누락된 키를 등록해 주세요.",
+        "Vercel 대시보드 Environment variables 설정에서 누락된 키를 등록해 주세요.",
     });
   } else {
     await reportResolved(blob, "secrets_missing");
@@ -343,15 +343,15 @@ async function checkSecurityConfig(blob: BlobStore): Promise<void> {
   }
 }
 
-// 하루 한도(Val Town · Cloudflare Workers · YouTube): 70% · 90% 를 넘으면 한 번씩 알리고, 다음 날 줄어들면 해결로 바꾼다.
+// 하루 한도(Vercel · Cloudflare Workers · YouTube): 70% · 90% 를 넘으면 한 번씩 알리고, 다음 날 줄어들면 해결로 바꾼다.
 // 당장 고칠 수 없는 문제라 다시 알리지 않는다. (remind:false)
 // 90% 가 되면 70% 알림은 조용히 정리한다. (해결 알림이 두 번 오지 않게)
-// (Val Town 키 이름 runs_70 · runs_90 은 예전 버전과 이어지도록 그대로 둔다)
+// (실행 키 이름 runs_70 · runs_90 은 예전 버전과 이어지도록 그대로 둔다)
 const QUOTAS = {
-  valtown: {
+  vercel: {
     key: "runs",
-    title: "Val Town 실행 한도",
-    short: "Val Town",
+    title: "Vercel 실행 한도",
+    short: "Vercel",
     unit: "회",
     effect: "넘으면 방송 화면·명령어·후원 적립이 멈춰요.",
     fix: "새로고침 간격을 늘리고, 방송이 끝나면 방송 프로그램을 꺼 주세요.",

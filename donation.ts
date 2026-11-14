@@ -1669,7 +1669,7 @@ export async function handleDonationApi(
   if (!hasSecret("DONATION_API_SECRET")) {
     await reportProblem(blob, "donation_secret", "후원 적립 멈춤 · 키 없음", {
       lines: [
-        "Val Town 환경 변수에 DONATION_API_SECRET 이 없어서 후원을 받지 못하고 있어요.",
+        "Vercel 환경 변수에 DONATION_API_SECRET 이 없어서 후원을 받지 못하고 있어요.",
       ],
       hint:
         "중계기(toonation-listener)가 보내는 키와 같은 값을 DONATION_API_SECRET 에 넣어 주세요. 그동안의 후원은 중계기가 다시 보내요.",

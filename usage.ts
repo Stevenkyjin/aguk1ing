@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.14 Ver. 2.4.25
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -10,18 +10,19 @@
 
 // usage.ts — 하루 한도가 있는 서비스 사용량. 관리 화면 "API" 탭과 한도 경고(ops.ts)가 읽는다.
 //
-//   Val Town           하루 실행 수        서버가 직접 센다 (추정)              UTC 자정 = 한국 오전 9시
+//   Vercel             하루 실행(호출) 수   서버가 직접 센다 (추정)              UTC 자정 = 한국 오전 9시
 //   Cloudflare Workers 하루 요청 수        CLOUDFLARE_API_TOKEN 이 있으면 실제 값,  UTC 자정 = 한국 오전 9시
 //                                          없으면 1분 크론 도착 횟수로 센다 (추정)
 //   YouTube Data API   하루 할당량(단위)   방송 시간 알림이 부른 횟수로 센다 (추정)  태평양 자정 = 한국 오후 4·5시
 //
-// Val Town·YouTube 는 남은 한도를 알려주는 방법이 없어서 직접 센다.
+// Vercel·YouTube 는 남은 한도를 알려주는 방법이 없어서 직접 센다.
 //   - 요청마다 메모리에서 세고, 새로 뜬 워커는 첫 요청에서 바로, 그 뒤로는 30초마다 저장소(ops_usage)에 더한다.
-//     (요청마다 쓰면 그 자체가 부담이고, 한가할 때는 Val Town 이 워커를 금방 내려서 오래 모아 두면 잃는다)
+//     (요청마다 쓰면 그 자체가 부담이고, 인스턴스가 내려가면 오래 모아 두었을 때 잃는다)
 //   - 워커가 저장하기 전에 꺼지면 마지막 30초 안의 몇 건을 덜 셀 수 있어서 "추정"이다.
 //
 // 환경 변수 (모두 선택)
-//   VALTOWN_DAILY_RUNS          Val Town 하루 한도 (기본 100000, Pro 면 1000000)
+//   VERCEL_DAILY_RUNS           Vercel 하루 한도 (기본 100000)
+//   VALTOWN_DAILY_RUNS          Val Town 레거시 하루 한도 호환용
 //   CLOUDFLARE_API_TOKEN        Cloudflare API 토큰 (권한: Account Analytics 읽기)
 //   CLOUDFLARE_ACCOUNT_ID       Cloudflare 계정 ID
 //   CLOUDFLARE_DAILY_REQUESTS   Cloudflare Workers 하루 한도 (기본 100000)
@@ -41,7 +42,8 @@ const OLD_RUNS_KEY = "ops_runs"; // 예전 버전이 쓰던 키 (오늘 값 이�
 const flushMs = () => Number(Deno.env.get("RUNS_FLUSH_MS")) || 30_000; // 시험할 때만 줄여 쓴다
 
 const env = (k: string) => (Deno.env.get(k) || "").trim();
-export const dailyRunLimit = () => Number(env("VALTOWN_DAILY_RUNS")) || 100_000;
+export const dailyRunLimit = () =>
+  Number(env("VERCEL_DAILY_RUNS")) || Number(env("VALTOWN_DAILY_RUNS")) || 100_000;
 const cloudflareLimit = () => Number(env("CLOUDFLARE_DAILY_REQUESTS")) || 100_000;
 const youtubeLimit = () => Number(env("YOUTUBE_DAILY_QUOTA")) || 10_000;
 
@@ -190,16 +192,20 @@ async function cloudflareUsage(estimate: number): Promise<ServiceUsage> {
   return value;
 }
 
-export async function apiUsage(blob: BlobStore): Promise<Record<"valtown" | "cloudflare" | "youtube", ServiceUsage>> {
+export async function apiUsage(
+  blob: BlobStore,
+): Promise<Record<"vercel" | "valtown" | "cloudflare" | "youtube", ServiceUsage>> {
   const u = await readUsage(blob);
+  const vercelUsage: ServiceUsage = {
+    used: u.runs,
+    limit: dailyRunLimit(),
+    source: "estimate",
+    reset: "매일 오전 9시",
+    note: "Vercel 서버리스 함수가 받은 요청(호출)을 직접 센 값이에요. 방송 화면이 가장 많이 써요.",
+  };
   return {
-    valtown: {
-      used: u.runs,
-      limit: dailyRunLimit(),
-      source: "estimate",
-      reset: "매일 오전 9시",
-      note: "서버가 받은 요청을 직접 센 값이에요. 방송 화면이 가장 많이 써요.",
-    },
+    vercel: vercelUsage,
+    valtown: vercelUsage, // 레거시 하위 호환
     cloudflare: await cloudflareUsage(u.worker),
     youtube: {
       used: u.youtube,
