@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.4.23] - 2026-11-14
+
+### Added
+- **Vercel 배포 설정 및 진입점 구성**:
+  - `vercel.json` (Serverless Edge 라우팅 및 일일 06시 크론 스케줄 구성).
+  - Vercel 전용 진입점 핸들러: `api/main.ts`, `api/excel.ts`, `api/cron.ts`.
+- **플랫폼 독립형 스토리지 어댑터 계층 (`storage.ts`)**:
+  - `getBlobStore()`: Vercel KV / Upstash Redis REST 클라이언트 및 MemoryStore 자동 감지 fallback.
+  - `getSqliteClient()`: SQLite 추상 인터페이스 마련.
+- **채팅 폴리스 독립 모듈 분리 (`admin_police.ts`)**:
+  - `admin_parts.ts`에서 채팅 폴리스 클라이언트 스크립트(`ADMIN_POLICE_JS`, 약 550줄)를 분리하여 Val Town 80,000자 제한 전 파일 해소 및 모듈화.
+
+### Changed
+- **공식 도메인 및 도메인 잠금(Domain-Lock) `agu.thenoir.dev` 적용**:
+  - `integrity.ts`: 비인가 복제본 차단 공식 도메인을 `agu.thenoir.dev`로 변경 (타 Vercel/Val Town 계정 불법 복제 시 자동 차단).
+  - `shared.ts`, `admin_parts.ts`, `excel_ui.ts`: `STACK_ORIGIN`, `EXCEL_ORIGIN`, `EXCEL_ADMIN_URL` 기본값을 `https://agu.thenoir.dev`로 일원화.
+  - `timers.ts`: 나이트봇 기존 등록 타이머 및 신규 도메인 타이머 동시 인식 지원.
+- **공통 유틸리티 중앙화 (`shared.ts`)**:
+  - KST 시간 연산(`toKstDate`, `toKstIso`, `formatKstClock`) 및 CSV 인젝션 방어(`csvCell`) 공통 함수 일원화.
+- **Val Town 배포 자산 안전 아카이브**:
+  - `valtown/`, `.vt/`, `scripts/build-valtown.sh`, `deploy-valtown.yml`, `loader_test.ts`를 `archive/valtown/`으로 안전 이동 보존.
+
 ## [2.4.22] - 2026-11-04
 
 ### Changed

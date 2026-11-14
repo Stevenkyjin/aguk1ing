@@ -1,23 +1,23 @@
-You are an advanced assistant specialized in generating Val Town code.
+You are an advanced assistant specialized in maintaining and developing the Aguking_Stack system on Vercel and Deno/Node.js.
 
 ## 이 프로젝트(Aguking_Stack) 메모 — 아래 일반 가이드보다 우선한다
 
-- 일자형 backend/frontend/shared 구조가 아니라 **기능별 단일 파일 분할**이다.
-  (Val Town 파일 80,000자 제한 대응. main.ts 헤더의 "파일 구성" 주석이 최신 구조이다)
-- 진입점이 3개이다: `main.ts`(HTTP), `excel.ts`(HTTP, 별도 val), `cron.ts`(Cron).
+- **공식 도메인 및 런타임**: 공식 도메인은 `https://agu.thenoir.dev`이며, Vercel Serverless / Edge Functions (`api/*.ts`) 및 Deno/Node 런타임에서 동작한다.
+- 진입점이 3개이다: `main.ts`(HTTP), `excel.ts`(HTTP), `cron.ts`(Vercel Cron).
   React·Tailwind는 쓰지 않는다. (서버 렌더 HTML + 바닐라 JS)
-- 저장소는 Val Town std blob(JSON key-value) + std sqlite(엑셀만)이다. Deno KV 금지.
-- 모든 파일의 첫 줄 헤더(`// 날짜 Ver. x.y.z`)는 **하나의 버전으로 통일**한다. (2026.09.30 Ver. 1.0.0부터)
+- 저장소는 `storage.ts`의 `getBlobStore()`(Vercel KV / Upstash / Val Town / Memory) + `getSqliteClient()`이다. 직접 특정 플랫폼의 SDK를 하드코딩하지 않고 `storage.ts` 단일 인터페이스를 통한다.
+- 모든 파일의 첫 줄 헤더(`// 날짜 Ver. x.y.z`)는 **하나의 버전으로 통일**한다.
   파일을 하나라도 고치면 모든 파일의 날짜·버전을 같은 값으로 함께 올리고, 모든 파일을 함께 배포한다.
 - `core.ts`는 `shared.ts` 외의 다른 서버 파일을 import하지 않는다. (순환 참조 금지)
-  공통 상수·입력 검사(기본 채널, 이모지, 채널/항목 이름 검사)는 `shared.ts`에 둔다. 화면 파일(`ui.ts`)에 두지 않는다.
+  공통 상수·입력 검사(기본 채널, 이모지, 채널/항목 이름 검사, KST 시간 함수)는 `shared.ts`에 둔다. 화면 파일(`ui.ts`)에 두지 않는다.
 - blob 키는 채널 이름이 뒤에 붙는 키와 겹치지 않게 짓는다. (예: 잠금은 `lock_stack_<채널>`, 스택은 `stack_<채널>`)
 - 스택·기록을 바꾸는 코드는 반드시 `withStackGuard()` 안에서 실행한다.
-  1.3.0 부터 이 잠금은 strict 라서, 못 얻으면 실행하지 않고 `LockBusyError` 를 던진다. (`main.ts` 가 잡아서 채팅 안내 / 503)
+  못 얻으면 실행하지 않고 `LockBusyError` 를 던진다. (`main.ts` 가 잡아서 채팅 안내 / 503)
 - 사용자 값(채널·항목·게스트 이름)을 키로 일반 객체에서 꺼내지 않는다. `Object.create(null)` 로 만들거나
-  `ownValue()`·`Object.hasOwn()` 을 쓴다. (`constructor` 같은 이름이 Object 의 함수를 꺼내던 key 우회, 1.3.0)
-- 각 API 키는 자기 환경 변수만 본다. 다른 키(`STACK_API_SECRET`)로 대신하지 않는다. (1.3.0)
+  `ownValue()`·`Object.hasOwn()` 을 쓴다.
+- 각 API 키는 자기 환경 변수만 본다. 다른 키(`STACK_API_SECRET`)로 대신하지 않는다.
 - 관리 화면처럼 버튼으로 무언가를 바꾸는 HTML 응답에는 `NO_FRAME_HEADERS` 를 붙인다. (방송 화면 오버레이는 빼고)
+- 공식 도메인 잠금(`integrity.ts`)은 `agu.thenoir.dev`를 공식 호스트로 인가하며, 타 도메인 임의 복제 배포를 차단한다.
 
 ## Core Guidelines
 

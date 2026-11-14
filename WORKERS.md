@@ -15,7 +15,7 @@ Val Town 코드와 함께 도는 Cloudflare Workers. 장애 대응·인수인계
 ## 1. aguking-announce-cron (1분 크론, 핵심)
 
 - 주소: https://aguking-announce-cron.qscesz0102.workers.dev/
-- 역할: 1분마다 `POST https://aguking-stack.val.run/admin/announcement-run-due`
+- 역할: 1분마다 `POST https://agu.thenoir.dev/admin/announcement-run-due`
   (헤더 `x-announcement-key: <ANNOUNCEMENT_CRON_SECRET>`)
 - 받는 쪽이 한 번에 처리한다: 예약 공지 발송 + 방송 시간 알림(리방)·방송 시작/종료·결산 + 엑셀 자동 타이머 + 상태 점검
   (`main.ts` → `handleAnnouncementRunDue`, `announce.ts`, `syncExcelTimer`, `checkHealth`)
@@ -63,7 +63,7 @@ Val Town 코드와 함께 도는 Cloudflare Workers. 장애 대응·인수인계
 
 - 주소: https://aguking-health-monitor.qscesz0102.workers.dev/
 - 역할: Val Town 밖에서 1분마다 세 곳을 핑해 장애를 외부에서 감지한다. (Val Town 자체가 죽어도 알림이 온다)
-  1. Val Town `GET /health` (`HEALTH_CHECK_URL`, 기본 https://aguking-stack.val.run/health) — JSON 응답
+  1. 메인 앱 `GET /health` (`HEALTH_CHECK_URL`, 기본 https://agu.thenoir.dev/health) — JSON 응답
   2. 투네이션 중계기 `GET /health` (`TOONATION_HEALTH_URL`) — `connected === true` 인지 검증 (웹소켓 끊김 감지)
   3. announce-cron `GET /` (`CRON_HEALTH_URL`)
 - 판정: 각 대상 5초 타임아웃. **3회 연속 실패** 시 텔레그램 🔴 경보(대상별 30분 쿨다운),
