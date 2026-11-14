@@ -8,7 +8,7 @@
 ![Vercel](https://img.shields.io/badge/Host-Vercel%20(agu.thenoir.dev)-000000?style=for-the-badge&logo=vercel&logoColor=white)
 ![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?style=for-the-badge&logo=cloudflare&logoColor=white)
 ![Tests](https://img.shields.io/badge/Tests-183%20Passed%20(100%25)-brightgreen?style=for-the-badge&logo=checkmarx&logoColor=white)
-![Version](https://img.shields.io/badge/Version-v2.4.23%20(Vercel)-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-v2.4.25%20(Vercel)-blue?style=for-the-badge)
 
 <p align="center">
   <b>유튜브 라이브 방송 · 투네이션 후원 중계 · 나이트봇 채팅 · 텔레그램 관리자를 결합한 고가용성 방송 도우미 분산 봇 시스템</b><br>
@@ -20,17 +20,18 @@
 ---
 
 > [!NOTE]  
-> **현재 운영 버전: `2026.11.14 Ver. 2.4.23 (Vercel Migration & agu.thenoir.dev)`**  
-> - **공식 도메인**: `https://agu.thenoir.dev` (Vercel Serverless / Edge Runtime 배포)  
+> **현재 운영 버전: `2026.11.14 Ver. 2.4.25 (Vercel Production & agu.thenoir.dev)`**  
+> - **공식 도메인**: `https://agu.thenoir.dev` (Vercel Serverless Node 24 / Tokyo Turso libSQL SQLite 배포)  
+> - **운영 원칙**: 수맘 랭킹 및 시청 체류시간 집계를 제외한 **모든 핵심 서비스(나이트봇, 투네이션, OBS, 텔레그램, 크론, 채금)가 전면 가동(ON)** 상태입니다.  
 > - 상세 동작 명세는 [`WORKERS.md`](./WORKERS.md)(외부 워커 연동 계약), [`AGENTS.md`](./AGENTS.md)(개발자 및 에이전트 가이드), [`VERCEL_MIGRATION.md`](./VERCEL_MIGRATION.md)(Vercel 이전 가이드)를 참고하세요.  
-> - 2026-11-04 셧다운된 기능을 복구할 때는 [**`RESTORATION_WORKBOOK_20261104.md`**](./RESTORATION_WORKBOOK_20261104.md) 지시서를 따릅니다.
+> - 시스템 복구 상세 내역은 [**`RESTORATION_WORKBOOK_20261104.md`**](./RESTORATION_WORKBOOK_20261104.md)를 참고합니다.
 
 ---
 
 ## 📌 목차 (Table of Contents)
 
 1. [시스템 아키텍처](#-시스템-아키텍처-system-architecture)
-2. [현재 시스템 상태 요약](#-현재-시스템-상태-요약-v2422)
+2. [현재 시스템 상태 요약](#-현재-시스템-상태-요약-v2425)
 3. [핵심 기능 안내](#-핵심-기능-key-features)
    - [채널 잠금 (Channel-Lock) & 라이선스 가드](#1-채널-잠금-channel-lock--라이선스-가드)
    - [유튜브 스튜디오 영구 차단 대조기](#2-유튜브-스튜디오-영구-차단-대조기-match-tool)
@@ -106,20 +107,23 @@ flowchart TB
 
 ---
 
-## ⚡ 현재 시스템 상태 요약 (v2.4.22)
+## ⚡ 현재 시스템 상태 요약 (v2.4.25)
 
-현재 시스템은 사용자 요구에 따라 **3대 핵심 관리 기능만 가동(ON)**하고, 방송 채팅 및 백그라운드 리소스는 **완전 무음 및 셧다운(OFF)** 상태로 운영됩니다.
+수맘 랭킹/체류 시간 집계를 제외한 **모든 핵심 서비스가 전면 복구(ON)**되어 Vercel 프로덕션 환경(`https://agu.thenoir.dev`)에서 안정적으로 가동 중입니다.
 
 | 기능 영역 | 컴포넌트 | 현재 상태 | 동작 설명 |
 | :--- | :--- | :---: | :--- |
 | **핵심 보안** | **채널 잠금 (Channel-Lock)** | **🟢 ON** | `ch=아구`, `ch=암본이수혁aguking` 외 비인가 채널 무단 호출 즉각 차단 |
 | **관리 도구** | **스튜디오 영구 차단 대조기** | **🟢 ON** | `/admin/youtube-match-bans` 유튜브 스튜디오 명단 대조 및 영구 보존 DB 관리 |
-| **관리 도구** | **텔레그램 원격 봇 명령어** | **🟡 대기/선택** | 봇 알림 및 `/status`, `/today` 등 원격 조작 인터페이스 (`TG_COMMANDS_ENABLED`) |
-| **방송 채팅** | **나이트봇 실시간 명령어** | **⚪ OFF (무음)** | `!스택`, `!엑셀` 등 호출 시 에러 노출 없이 `200 OK` 빈 응답 반환 |
-| **방송 채팅** | **수맘 랭킹 / 체류 시간 집계** | **🔴 OFF (영구제외)** | `!수맘`, `!수맘시청`, `!내시청`, VOD 댓글, 텔레그램 결산 완전 제거 |
-| **후원 연동** | **투네이션 실시간 자동 적립** | **⚪ OFF** | 투네이션 웹훅 수신 및 스택 자동 가산 일시 정지 |
-| **배경 작업** | **1분 주기 크론 & 리셋** | **⚪ OFF** | Cloudflare 크론 `crons: []` 및 06시 자동 초기화 크론 정지 |
-| **화면 송출** | **OBS 3종 오버레이** | **⚪ OFF** | `/monitor`(배지), `/goal`(후원바), `/draw`(추첨기) 403 차단 |
+| **관리 도구** | **텔레그램 원격 봇 명령어** | **🟢 ON** | 봇 알림 및 `/status`, `/today`, `/stack`, `/excel` 등 원격 조작 인터페이스 |
+| **방송 채팅** | **나이트봇 실시간 명령어** | **🟢 ON** | `!스택`, `!엑셀`, `!출석`, `!참여`, `!정답`, `!호출`, `!신고`, `!요약` 정상 가동 |
+| **방송 채팅** | **수맘 랭킹 / 체류 시간 집계** | **🔴 OFF (영구 제외)** | `!수맘`, `!수맘시청`, `!내시청`, `!내기록`, VOD 수맘 댓글 완전 차단(빈 응답 200 무음) |
+| **후원 연동** | **투네이션 실시간 자동 적립** | **🟢 ON** | 실시간 후원 수신 API 및 스택 자동 가산 정상 가동 |
+| **배경 작업** | **06:00 스택 리셋 & 1분 크론** | **🟢 ON** | 매일 06:00 KST 스택 초기화 및 예약 공지/엑셀 타이머 수신 가동 |
+| **화면 송출** | **OBS 3종 오버레이** | **🟢 ON** | `/monitor`(배지), `/goal`(후원바), `/draw`(추첨기) 정상 송출 |
+| **제재 방어** | **도배 3단계 제재 & 자동 채금** | **🟢 ON** | 9자 이상 반복 도배 3단계 타임아웃 및 3인 이상 신고 누적 자동 채금 |
+| **방송 종료** | **VOD 하이라이트 댓글 & 결산** | **🟢 ON** | 방송 종료 시 타임라인 댓글 생성 및 텔레그램 결산 리포트 발송 (수맘 제외) |
+| **사용량 집계**| **API 탭 및 사용량 지표** | **🟢 ON (Vercel)**| Val Town에서 Vercel 일일 서버리스 호출량 집계로 공식 전환 |
 
 ---
 
@@ -164,10 +168,10 @@ flowchart TB
 
 ## 💬 명령어 가이드 (Commands Reference)
 
-### 1. 나이트봇 채팅 명령어 (현재 무음 대기)
+### 1. 나이트봇 채팅 명령어 (🟢 정상 가동)
 
-> [!TIP]
-> 복구 시 `main.ts`의 `NIGHTBOT_CHAT_COMMANDS_ENABLED = true` 설정으로 즉시 정상 가동됩니다.
+> [!NOTE]
+> 나이트봇 실시간 채팅 명령어는 전면 활성화되어 정상 가동 중입니다 (단, 수맘 랭킹 및 체류시간 집계는 영구 제외).
 
 | 명령어 | 매개변수 | 설명 |
 | :--- | :--- | :--- |

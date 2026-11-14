@@ -1,11 +1,19 @@
 # 2026-11-04 시스템 원상 복구 작업지시서 (Restoration Runbook)
 
-> **작성 일자**: 2026년 11월 4일  
+> **작성 일자**: 2026년 11월 4일 (최종 갱신: 2026년 11월 14일 복구 완료)  
 > **작성자**: Stevenkyjin / Antigravity AI  
-> **문서 버전**: 1.0.0  
+> **문서 버전**: 2.0.0 (복구 완료 및 Vercel 이전 반영)  
 > **대상 저장소**:
-> 1. `Stevenkyjin/aguk1ing` (Val Town 백엔드 및 웹 메인 서버)
+> 1. `Stevenkyjin/aguk1ing` (Vercel Node 24 백엔드 `https://agu.thenoir.dev`)
 > 2. `Stevenkyjin/aguk1ing_cloudflare` (Cloudflare Workers 크론 및 투네이션 중계기)
+
+---
+
+> [!IMPORTANT]
+> **2026-11-14 복구 완료 및 실운영 현황**:
+> 본 작업지시서에 명시된 원칙에 따라, **수맘 랭킹/체류 시간 집계 기능만을 영구 제외(OFF)한 채 모든 핵심 서비스가 v2.4.24 / v2.4.25로 전면 복구 및 Vercel(`https://agu.thenoir.dev`) 이전을 완료**했습니다.
+> - 나이트봇 채팅 명령어, 투네이션 실시간 후원 자동 적립, OBS 오버레이 3종, 06:00 KST 스택 리셋 크론, 1분 공지 크론 수신, 도배 3단계 채금, VOD 하이라이트 댓글 & 결산 카드 전면 가동 중 (🟢 ON)
+> - `!수맘`, `!수맘시청`, `!내시청`, `!내기록` 및 VOD 수맘 댓글은 완전 차단 상태 유지 (🔴 OFF)
 
 ---
 
