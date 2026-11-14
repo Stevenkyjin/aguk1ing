@@ -84,7 +84,7 @@ import {
   type TgReply,
   won,
 } from "./notify.ts";
-import { formatKstStamp, label } from "./shared.ts";
+import { formatKstStamp, label, toKstDate } from "./shared.ts";
 import { apiUsage, dailyRunLimit, readRuns } from "./usage.ts";
 import { runRestoreTransaction } from "./restore_transaction.ts";
 import { assertExcelTablesExist, replaceExcelTable } from "./restore_sqlite.ts";
@@ -1036,7 +1036,7 @@ export async function checkDailyMorningBriefing(
   force = false,
 ): Promise<TgReply | null> {
   const now = Date.now();
-  const d = new Date(now + 9 * 3_600_000); // KST
+  const d = toKstDate(now);
   const dateStr = d.toISOString().slice(0, 10); // YYYY-MM-DD
   const hour = d.getUTCHours();
 

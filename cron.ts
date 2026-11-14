@@ -22,6 +22,7 @@
 import { isKst06Hour, readAutoResetChannels } from "./core.ts";
 import { reportProblem, reportResolved } from "./notify.ts";
 import { checkHealth, dailyResetTitle } from "./ops.ts";
+import { toKstDate } from "./shared.ts";
 
 const getBlob = async () => (await import("https://esm.town/v/std/blob")).blob;
 
@@ -112,7 +113,7 @@ export default async function (_interval: Interval) {
   }
   // 매일 06:00 KST 시간대가 아니면 즉시 건너뜀 (Val Town 크론이 매시간 또는 잘못 트리거되어도 오작동 방지)
   if (!isKst06Hour()) {
-    const kstH = new Date(Date.now() + 9 * 3_600_000).getUTCHours();
+    const kstH = toKstDate().getUTCHours();
     console.log(`[cron] 현재 시각(${kstH}시 KST)은 스택 자동 초기화 시각(06시 KST)이 아니므로 안전하게 건너뜁니다.`);
     return;
   }

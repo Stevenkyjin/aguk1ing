@@ -292,4 +292,18 @@ export function formatKstTime(msOrIso: number | string): string {
   return iso ? iso.slice(0, 19).replace("T", " ") : "";
 }
 
+/**
+ * 엑셀·구글 시트가 =, +, -, @, \t, \r 로 시작하는 칸을 수식(Formula Injection)으로 실행하지 않게 방어한다.
+ */
+export function csvCell(value: unknown): string {
+  let s = String(value ?? "");
+  if (
+    typeof value === "string" && /^[=+\-@\t\r]/.test(s) &&
+    !/^[+-]?\d+(?:\.\d+)?$/.test(s)
+  ) {
+    s = "'" + s;
+  }
+  return /[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+}
+
 

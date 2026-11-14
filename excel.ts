@@ -74,6 +74,7 @@ import {
   type TgBody,
 } from "./notify.ts";
 import {
+  csvCell,
   formatKstClock,
   formatKstTime,
   isSafeChannelName,
@@ -1650,18 +1651,7 @@ async function renameGuest(
 
 // ── CSV ───────────────────────────────────────────────────────
 
-// 엑셀·구글 시트가 = + - @ (탭·CR) 로 시작하는 칸을 수식으로 실행하지 않게 앞에 ' 를 붙인다. (1.3.0)
-// 게스트 이름·메모는 채팅에서 들어오므로 "=HYPERLINK(…)" 같은 값이 올 수 있다. 숫자(-3 등)는 그대로 둔다.
-function csvCell(value: unknown): string {
-  let s = String(value ?? "");
-  if (
-    typeof value === "string" && /^[=+\-@\t\r]/.test(s) &&
-    !/^[+-]?\d+(?:\.\d+)?$/.test(s)
-  ) {
-    s = "'" + s;
-  }
-  return /[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
-}
+export { csvCell };
 
 const kstTime = formatKstTime;
 

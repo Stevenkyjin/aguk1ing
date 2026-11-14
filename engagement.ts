@@ -30,6 +30,7 @@ import {
 import { escapeHtml } from "./notify.ts";
 import {
   cleanReporterDisplayName,
+  formatKstClock,
   normalizeReporterName,
   toNfc,
 } from "./shared.ts";
@@ -532,11 +533,7 @@ export function formatDurationKst(ms: number): string {
  */
 export function formatTimeKst(iso?: string): string {
   if (!iso) return "-";
-  const date = new Date(Date.parse(iso) + 9 * 3600000);
-  if (isNaN(date.getTime())) return "-";
-  const h = String(date.getUTCHours()).padStart(2, "0");
-  const m = String(date.getUTCMinutes()).padStart(2, "0");
-  return `${h}:${m}`;
+  return formatKstClock(iso) || "-";
 }
 
 export function getTopChatters(
