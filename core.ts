@@ -19,6 +19,7 @@ import {
   normalizeChannel,
   ownValue,
   PRIMARY_CHANNEL,
+  toKstDate,
   toNfc,
 } from "./shared.ts";
 
@@ -78,7 +79,7 @@ export function lastResetBoundary(now: number = Date.now()): number {
 }
 // 주어진 시각(기본값: 현재)이 한국 표준시(KST) 기준 06시대(06:00:00 ~ 06:59:59)인지 확인합니다.
 export function isKst06Hour(time: number = Date.now()): boolean {
-  return new Date(time + 9 * 3_600_000).getUTCHours() === 6;
+  return toKstDate(time).getUTCHours() === 6;
 }
 
 // ── 문자열·해시 ──────────────────────────────────────────────

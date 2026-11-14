@@ -94,13 +94,19 @@ Deno.test("checkCodeIntegrity: 정상 상태에서는 tamper 경보가 해결(�
   }
 });
 
-Deno.test("verifyDeploymentAuthorization: 도메인 잠금(Domain-Lock) - 타 Val Town 계정 복제본 차단", () => {
+Deno.test("verifyDeploymentAuthorization: 도메인 잠금(Domain-Lock) - 타 Val Town/Vercel 계정 복제본 차단", () => {
   const foreignUrl = new URL("https://hacker-copy.val.run/api/stack");
   const req = new Request(foreignUrl.href);
 
   const res = verifyDeploymentAuthorization(foreignUrl, req);
   assertEquals(res.authorized, false);
   assertEquals(res.reason?.includes("불법 복제본 차단"), true);
+
+  const vercelCopyUrl = new URL("https://hacker-copy.vercel.app/api/stack");
+  const vercelReq = new Request(vercelCopyUrl.href);
+  const vercelRes = verifyDeploymentAuthorization(vercelCopyUrl, vercelReq);
+  assertEquals(vercelRes.authorized, false);
+  assertEquals(vercelRes.reason?.includes("불법 복제본 차단"), true);
 });
 
 Deno.test("verifyDeploymentAuthorization: 채널 잠금(Channel-Lock) - 타 채널 무단 나이트봇 명령어 차단", () => {
@@ -125,6 +131,12 @@ Deno.test("verifyDeploymentAuthorization: 정품 승인 환경에서는 정상 �
   Deno.env.set("STACK_API_SECRET", "mock_secret");
 
   try {
+    // 0. 신규 공식 호스트 (agu.thenoir.dev)
+    const thenoirUrl = new URL("https://agu.thenoir.dev/?ch=아구킹");
+    const thenoirReq = new Request(thenoirUrl.href);
+    const thenoirRes = verifyDeploymentAuthorization(thenoirUrl, thenoirReq);
+    assertEquals(thenoirRes.authorized, true);
+
     // 1. 공식 호스트 + 기본 채널
     const officialUrl = new URL("https://aguking-stack.val.run/?ch=아구킹");
     const req = new Request(officialUrl.href);

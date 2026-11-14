@@ -18,8 +18,8 @@
 import { escapeHtml, scriptJson } from "./shared.ts";
 import { icon, THEME_CSS, THEME_JS, themeHead } from "./theme.ts";
 
-// 스택 관리 화면 주소. 엑셀은 다른 주소(aguking-excel)에서 돌아서 절대 주소로 링크한다.
-const STACK_ORIGIN = "https://aguking-stack.val.run";
+// 스택 관리 화면 주소.
+const STACK_ORIGIN = "https://agu.thenoir.dev";
 
 const EXCEL_CSS = `
 .topbar { display:flex; align-items:center; gap:6px; min-height:60px; }

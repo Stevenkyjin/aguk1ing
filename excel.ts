@@ -63,6 +63,7 @@
 // 서버 간 호출은 헤더 권장. 채널 전용 key로 blast radius를 채널 하나로 제한하고,
 // 노출이 의심되면 관리자 화면에서 다시 만들 것.
 import { sqlite as valSqlite } from "https://esm.town/v/std/sqlite/main.ts";
+import { getBlobStore } from "./storage.ts";
 import { renderExcelPage } from "./excel_ui.ts";
 import { countRun } from "./usage.ts";
 import {
@@ -74,6 +75,7 @@ import {
   type TgBody,
 } from "./notify.ts";
 import {
+  csvCell,
   formatKstClock,
   formatKstTime,
   isSafeChannelName,
@@ -1170,7 +1172,7 @@ const EXCEL_MAINTENANCE_MESSAGE = "🚧 엑셀봇 점검중입니다.";
 
 async function excelBlob() {
   if (testBlob) return testBlob;
-  return (await import("https://esm.town/v/std/blob")).blob;
+  return await getBlobStore();
 }
 
 async function toggleExcelBot(
@@ -1650,18 +1652,7 @@ async function renameGuest(
 
 // ── CSV ───────────────────────────────────────────────────────
 
-// 엑셀·구글 시트가 = + - @ (탭·CR) 로 시작하는 칸을 수식으로 실행하지 않게 앞에 ' 를 붙인다. (1.3.0)
-// 게스트 이름·메모는 채팅에서 들어오므로 "=HYPERLINK(…)" 같은 값이 올 수 있다. 숫자(-3 등)는 그대로 둔다.
-function csvCell(value: unknown): string {
-  let s = String(value ?? "");
-  if (
-    typeof value === "string" && /^[=+\-@\t\r]/.test(s) &&
-    !/^[+-]?\d+(?:\.\d+)?$/.test(s)
-  ) {
-    s = "'" + s;
-  }
-  return /[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
-}
+export { csvCell };
 
 const kstTime = formatKstTime;
 
@@ -2092,7 +2083,7 @@ async function handleExcelRequest(req: Request): Promise<Response> {
     console.error("excel error", error);
     // 텔레그램으로 알린다. (같은 오류는 한 번. 계속되면 20분·40분·80분… 간격으로 답장. notify.ts)
     try {
-      const { blob } = await import("https://esm.town/v/std/blob");
+      const blob = await getBlobStore();
       const { reportProblem } = await import("./notify.ts");
       await reportProblem(blob, "excel_http", "엑셀 페이지 오류", {
         quote: String(error),

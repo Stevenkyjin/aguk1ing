@@ -34,7 +34,8 @@
 // 예약 공지는 Val Town 크론을 하나밖에 못 써서 Cloudflare Workers(cf-worker.js)가
 // 1분마다 /admin/announcement-run-due 를 호출하는 방식으로 보낸다.
 // Val Town 파일 크기 제한(80,000자) 때문에 기능별로 파일을 나눠 두었다.
-import { hasEmoji } from "./shared.ts";
+import { hasEmoji, toKstDate, toKstIso } from "./shared.ts";
+import { getBlobStore } from "./storage.ts";
 import {
   label,
   MONITOR_LOOK_KEY_PREFIX,
@@ -627,7 +628,7 @@ async function handleStackJsonApi(
 
       // 1. 현재 시각이 KST 06시대(06:00:00 ~ 06:59:59)가 아니면 거부 (비인가 시간대 자동 초기화 차단)
       if (!isKst06Hour(now)) {
-        const kstH = new Date(now + 9 * 3_600_000).getUTCHours();
+        const kstH = toKstDate(now).getUTCHours();
         return jsonResponse(
           {
             ok: true,
@@ -1154,8 +1155,8 @@ async function handleNightbotRequest(
 // Main (HTTP)
 
 export default async function (req: Request): Promise<Response> {
-  const { blob } = await import("https://esm.town/v/std/blob");
-  countRun().catch(() => {}); // Val Town 하루 실행 한도 확인용 (기다리지 않음)
+  const blob = await getBlobStore();
+  countRun().catch(() => {}); // 실행 한도 확인용 (기다리지 않음)
   return handleRequest(req, blob);
 }
 
@@ -1632,7 +1633,7 @@ async function route(
     const start = Date.now();
     try {
       await blob.getJSON("health_ping").catch(() => null);
-      const kstIso = new Date(Date.now() + 9 * 3_600_000).toISOString().replace(
+      const kstIso = toKstIso().replace(
         "Z",
         "+09:00",
       );

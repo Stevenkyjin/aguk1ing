@@ -16,7 +16,8 @@ import {
   EMOJI_MAP,
   PRIMARY_CHANNEL,
 } from "./ui.ts";
-import { ADMIN_POLICE_JS, ADMIN_SIDE_JS, ADMIN_TABS_HTML } from "./admin_parts.ts";
+import { ADMIN_SIDE_JS, ADMIN_TABS_HTML } from "./admin_parts.ts";
+import { ADMIN_POLICE_JS } from "./admin_police.ts";
 import {
   ADMIN_API_JS,
   ADMIN_FOLD_JS,

@@ -22,8 +22,10 @@
 import { isKst06Hour, readAutoResetChannels } from "./core.ts";
 import { reportProblem, reportResolved } from "./notify.ts";
 import { checkHealth, dailyResetTitle } from "./ops.ts";
+import { toKstDate } from "./shared.ts";
+import { getBlobStore } from "./storage.ts";
 
-const getBlob = async () => (await import("https://esm.town/v/std/blob")).blob;
+const getBlob = getBlobStore;
 
 // 스택 서버 주소. val 이름을 바꾸거나 포크하면 STACK_URL 환경 변수로 맞춘다.
 // (Cloudflare aguking-announce-cron 의 STACK_URL 과 같은 값)
@@ -105,14 +107,14 @@ export function cronResetEnabled(): boolean {
   return CRON_RESET_DEFAULT;
 }
 
-export default async function (_interval: Interval) {
+export async function runCron(_interval?: unknown) {
   if (!cronResetEnabled()) {
     console.log("[cron] 스택 자동 초기화 크론이 전면 비활성화(OFF)되어 즉시 종료합니다.");
     return;
   }
   // 매일 06:00 KST 시간대가 아니면 즉시 건너뜀 (Val Town 크론이 매시간 또는 잘못 트리거되어도 오작동 방지)
   if (!isKst06Hour()) {
-    const kstH = new Date(Date.now() + 9 * 3_600_000).getUTCHours();
+    const kstH = toKstDate().getUTCHours();
     console.log(`[cron] 현재 시각(${kstH}시 KST)은 스택 자동 초기화 시각(06시 KST)이 아니므로 안전하게 건너뜁니다.`);
     return;
   }
@@ -163,3 +165,16 @@ export default async function (_interval: Interval) {
   }
   if (blob) await checkHealth(blob);
 }
+
+export default runCron;
+
+/**
+ * Vercel Cron 또는 HTTP 요청으로 크론 작업을 트리거할 수 있는 표준 핸들러
+ */
+export async function handleCron(_req?: Request): Promise<Response> {
+  await runCron();
+  return new Response(JSON.stringify({ ok: true }), {
+    headers: { "content-type": "application/json" },
+  });
+}
+

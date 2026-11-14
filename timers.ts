@@ -689,9 +689,13 @@ export function timerBot(message: string, stackOrigins: string[]): { bot: BotNam
     } catch {
       continue;
     }
-    const bot: BotName | null = u.origin === EXCEL_ORIGIN
+    const isExcel = u.origin === EXCEL_ORIGIN ||
+      u.origin === "https://aguking-excel.val.run" ||
+      u.pathname.startsWith("/excel") ||
+      u.pathname.startsWith("/api/excel");
+    const bot: BotName | null = isExcel
       ? "excel"
-      : stackOrigins.includes(u.origin)
+      : (stackOrigins.includes(u.origin) || u.origin === STACK_ORIGIN || u.origin === "https://agu.thenoir.dev")
       ? "stack"
       : null;
     if (!bot) continue;
