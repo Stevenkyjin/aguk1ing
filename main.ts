@@ -35,6 +35,7 @@
 // 1분마다 /admin/announcement-run-due 를 호출하는 방식으로 보낸다.
 // Val Town 파일 크기 제한(80,000자) 때문에 기능별로 파일을 나눠 두었다.
 import { hasEmoji, toKstDate, toKstIso } from "./shared.ts";
+import { getBlobStore } from "./storage.ts";
 import {
   label,
   MONITOR_LOOK_KEY_PREFIX,
@@ -1154,8 +1155,8 @@ async function handleNightbotRequest(
 // Main (HTTP)
 
 export default async function (req: Request): Promise<Response> {
-  const { blob } = await import("https://esm.town/v/std/blob");
-  countRun().catch(() => {}); // Val Town 하루 실행 한도 확인용 (기다리지 않음)
+  const blob = await getBlobStore();
+  countRun().catch(() => {}); // 실행 한도 확인용 (기다리지 않음)
   return handleRequest(req, blob);
 }
 

@@ -23,7 +23,7 @@ jobs:
           deno-version: v2.x
 
       - name: HTTP·Cron 진입점 타입 검사
-        run: deno check --allow-import main.ts excel.ts cron.ts valtown/*.ts
+        run: deno check --allow-import main.ts excel.ts cron.ts
 
       - name: 회귀 테스트 실행
         run: deno test --allow-env --allow-import --allow-net --allow-read *_test.ts

@@ -63,6 +63,7 @@
 // 서버 간 호출은 헤더 권장. 채널 전용 key로 blast radius를 채널 하나로 제한하고,
 // 노출이 의심되면 관리자 화면에서 다시 만들 것.
 import { sqlite as valSqlite } from "https://esm.town/v/std/sqlite/main.ts";
+import { getBlobStore } from "./storage.ts";
 import { renderExcelPage } from "./excel_ui.ts";
 import { countRun } from "./usage.ts";
 import {
@@ -1171,7 +1172,7 @@ const EXCEL_MAINTENANCE_MESSAGE = "🚧 엑셀봇 점검중입니다.";
 
 async function excelBlob() {
   if (testBlob) return testBlob;
-  return (await import("https://esm.town/v/std/blob")).blob;
+  return await getBlobStore();
 }
 
 async function toggleExcelBot(
@@ -2082,7 +2083,7 @@ async function handleExcelRequest(req: Request): Promise<Response> {
     console.error("excel error", error);
     // 텔레그램으로 알린다. (같은 오류는 한 번. 계속되면 20분·40분·80분… 간격으로 답장. notify.ts)
     try {
-      const { blob } = await import("https://esm.town/v/std/blob");
+      const blob = await getBlobStore();
       const { reportProblem } = await import("./notify.ts");
       await reportProblem(blob, "excel_http", "엑셀 페이지 오류", {
         quote: String(error),

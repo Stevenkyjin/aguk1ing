@@ -1,0 +1,28 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "crons": [
+    {
+      "path": "/api/cron",
+      "schedule": "0 21 * * *"
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/api/cron",
+      "destination": "/api/cron"
+    },
+    {
+      "source": "/excel",
+      "destination": "/api/excel"
+    },
+    {
+      "source": "/excel/:path*",
+      "destination": "/api/excel"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/api/main"
+    }
+  ]
+}
