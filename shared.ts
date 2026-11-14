@@ -33,8 +33,8 @@ export const PRIMARY_CHANNEL =
   (Deno.env.get("PRIMARY_CHANNEL") || "").trim() || "암본이수혁aguking";
 
 // 스택(메인) · 엑셀 서버 주소. Nightbot 타이머 메시지가 어느 봇을 부르는지 가릴 때 쓴다. (timers.ts)
-export const STACK_ORIGIN = originOf(Deno.env.get("STACK_URL"), "https://aguking-stack.val.run");
-export const EXCEL_ORIGIN = "https://aguking-excel.val.run";
+export const STACK_ORIGIN = originOf(Deno.env.get("STACK_URL"), "https://agu.thenoir.dev");
+export const EXCEL_ORIGIN = originOf(Deno.env.get("EXCEL_URL"), "https://agu.thenoir.dev");
 
 // Object.prototype 에 있는 이름 (constructor · toString · __proto__ …).
 // 일반 객체에서 이 이름으로 꺼내면 저장한 적 없는 함수·객체가 나온다.

@@ -14,7 +14,7 @@
 import { icon } from "./theme.ts";
 import { PRIMARY_CHANNEL } from "./ui.ts";
 
-export const EXCEL_ADMIN_URL = "https://aguking-excel.val.run/admin";
+export const EXCEL_ADMIN_URL = "https://agu.thenoir.dev/excel/admin";
 
 // 탭 목록. 각 패널은 data-tab 속성으로 어느 탭에 보일지 정한다.
 export const ADMIN_TABS_HTML =

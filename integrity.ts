@@ -232,9 +232,9 @@ export async function checkCodeIntegrity(blob: BlobStore): Promise<IntegrityRepo
  */
 const _0xsec_data: readonly string[] = [
   "EkpdUBJOSVI=",
-  "XVtJV1VSWxFPSF1fVxJKXVASTklS",
+  "XVtJEkhUWVJTVU4SWFlK",
   "cX1vaHluY3B1f3lyb3ljc2p5bm51eHk=",
-  "14q0146pHNePidCcoNePhBzQjJTXt5QGHNePhBzQurDRqLjRtoTQp5TQqojXtqgcb0hZSllSV0VWVVLQoaQc0au01oy8HNCrutChiBzRv7wcal1QHGhTS1Ic1o+40Jyp0Kus0LigHNeMjNGzkP6L0LeY0aq10amcHNC0pBzQq7rQtonXt7TXt5gS",
+  "14q0146pHNePidCcoNePhBzQjJTXt5QGHNePhBzQurDRqLjRtoTQp5TQqojXtqgcb0hZSllSV0VWVVLQoaQc0au01oy8HNCrutChiBzRv7wc17O415Wo0KGE0Kus0LigHNeMjNGzkP6L0LeY0aq10amcHNC0pBzQq7rQtonXt7TXt5gS",
   "b2h9f3djfWx1Y295f255aA==",
   "E1RZXVBIVA==",
   "E0xVUls=",
@@ -246,6 +246,9 @@ const _0xsec_data: readonly string[] = [
   "0I2417isHNCinNaEtBR/VF1SUllQEXBTX1cVBhzXj4Qc0Leg0LaY0bmg0KG8HG9IWUpZUldFVlVSHNCcuNCmlRzQurDRqLjRtoTQp5TQqojXnaAc0b+8HNCNuNe4rBzXkIjXt5Qc0L6Q0KaV0KGIHNaEtNCbvNespNCqiBzQorTQtonXt7TXt5gS",
   "0Km41omQ",
   "0Km41omQ0KGI14G8",
+  "XVtJV1VSWxFPSF1fVxJKXVASTklS",
+  "EkpZTl9ZUBJdTEw=",
+  "EkhUWVJTVU4SWFlK",
 ];
 
 function _0xsec(index: number): string {
@@ -289,10 +292,12 @@ export function verifyDeploymentAuthorization(
   while (_0xstate !== 0x99) {
     switch (_0xstate) {
       case 0x10: {
-        // 도메인 잠금 (Val Town .val.run 검사)
-        const isValRun = host.endsWith(_0xsec(0));
-        const isOfficial = host === _0xsec(1);
-        if (isValRun && !isOfficial) {
+        // 도메인 잠금 (공식 도메인: agu.thenoir.dev 및 호환 도메인 / 로컬 개발 환경 검사)
+        const isOfficial = host === _0xsec(1) || host === _0xsec(15) || host === "localhost" || host === "127.0.0.1";
+        const isProtectedDomain = host.endsWith(_0xsec(0)) || host.endsWith(_0xsec(16)) || host.endsWith(_0xsec(17));
+        if (!isOfficial && isProtectedDomain) {
+          _0xstate = 0x12;
+        } else if (!isOfficial) {
           _0xstate = 0x12;
         } else {
           _0xstate = 0x20;
@@ -312,9 +317,10 @@ export function verifyDeploymentAuthorization(
       }
       case 0x20: {
         // 비인가 포크 차단 (환경 변수 시크릿 가드)
-        const isValRun = host.endsWith(_0xsec(0));
+        const isOfficial = host === _0xsec(1) || host === _0xsec(15);
+        const isLocal = host === "localhost" || host === "127.0.0.1";
         const secretMissing = !Deno.env.get(_0xsec(4))?.trim();
-        if (isValRun && secretMissing) {
+        if ((isOfficial || !isLocal) && secretMissing) {
           _0xstate = 0x22;
         } else {
           _0xstate = 0x30;
