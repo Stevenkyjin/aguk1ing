@@ -1289,8 +1289,8 @@ export async function handleTelegramWebhook(
 }
 
 // ── [기능 OFF] 텔레그램 원격 봇 명령어 전면 비활성화 및 완전 셧다운 (2.4.21) ──
-// 다시 켤 때는 환경변수 TG_COMMANDS_ENABLED=1 로 설정하거나 아래 TELEGRAM_COMMANDS_DEFAULT = true 로 변경
-export const TELEGRAM_COMMANDS_DEFAULT = false;
+// 2.4.24 시스템 복구: 텔레그램 원격 관리자 명령어 활성화 (기본값 true)
+export const TELEGRAM_COMMANDS_DEFAULT = true;
 
 export function telegramCommandsEnabled(): boolean {
   const env = typeof Deno !== "undefined" ? Deno.env.get("TG_COMMANDS_ENABLED") : undefined;

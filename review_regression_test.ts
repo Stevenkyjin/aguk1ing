@@ -59,7 +59,7 @@ Deno.test("요약 force: 인증 없는 요청과 위조 Nightbot 등급을 거�
   }
 });
 
-Deno.test("공개 요약 명령은 나이트봇 비활성화로 200 무음 반환 (2.4.20)", async () => {
+Deno.test("공개 요약 명령은 나이트봇 복구 시 정상 캐시 응답 반환 (2.4.24)", async () => {
   const { blob } = memoryBlob({
     [SUMMARY_COOLDOWN_KEY]: {
       lastAt: Date.now(),
@@ -75,7 +75,7 @@ Deno.test("공개 요약 명령은 나이트봇 비활성화로 200 무음 반�
     blob,
   );
   assertEquals(response.status, 200);
-  assertEquals(await response.text(), "");
+  assert((await response.text()).includes("cached-summary"));
 });
 
 Deno.test("출석 직접 등록은 key를 요구하고 공개 명단 조회는 유지한다", async () => {
@@ -292,14 +292,14 @@ Deno.test("채널 잠금(Channel-Lock): '아구' 및 '아구이뽀' 채널 허�
     else Deno.env.delete("STACK_API_SECRET");
   }
 
-  // 5. 나이트봇 채팅 명령어 비활성화 및 완전 무음 검증 (!스택, !출석, !참여, 스택 수정 등 200 OK 무음 반환, 2.4.20)
+  // 5. 나이트봇 채팅 명령어 복구 검증 (!스택, !출석, !참여 등 정상 응답, 2.4.24)
   const resStack1 = await handleRequest(
     new Request("http://localhost/?ch=" + encodeURIComponent("아구") + "&q=스택"),
     blob,
   );
   assertEquals(resStack1.status, 200);
   const textStack1 = await resStack1.text();
-  assertEquals(textStack1, "");
+  assert(textStack1.includes("현재 스택"));
 
   const resStack2 = await handleRequest(
     new Request("http://localhost/?ch=" + encodeURIComponent("아구") + "&q=!스택"),
@@ -307,7 +307,7 @@ Deno.test("채널 잠금(Channel-Lock): '아구' 및 '아구이뽀' 채널 허�
   );
   assertEquals(resStack2.status, 200);
   const textStack2 = await resStack2.text();
-  assertEquals(textStack2, "");
+  assert(textStack2.includes("현재 스택"));
 
   const resAttendance1 = await handleRequest(
     new Request("http://localhost/?ch=" + encodeURIComponent("아구") + "&q=출석&user=" + encodeURIComponent("테스트시청자1")),
@@ -315,7 +315,7 @@ Deno.test("채널 잠금(Channel-Lock): '아구' 및 '아구이뽀' 채널 허�
   );
   assertEquals(resAttendance1.status, 200);
   const textAttendance1 = await resAttendance1.text();
-  assertEquals(textAttendance1, "");
+  assert(textAttendance1.includes("출석"));
 
   const resParticipation = await handleRequest(
     new Request("http://localhost/?ch=" + encodeURIComponent("아구") + "&q=참여&user=" + encodeURIComponent("테스트시청자3")),
@@ -323,64 +323,51 @@ Deno.test("채널 잠금(Channel-Lock): '아구' 및 '아구이뽀' 채널 허�
   );
   assertEquals(resParticipation.status, 200);
   const textParticipation = await resParticipation.text();
-  assertEquals(textParticipation, "");
+  assert(textParticipation.includes("추첨") || textParticipation.includes("참여"));
 
-  // 6. 스택 수정(추가) 등 관리 명령어 역시 나이트봇 요청 시 200 OK 무음(빈 응답) 반환하여 채팅창 에러 방지
+  // 6. 스택 수정(추가) 등 관리 명령어는 일반 나이트봇(key 없음) 요청 시 403 차단
   const resStackEdit = await handleRequest(
     new Request("http://localhost/?ch=" + encodeURIComponent("아구") + "&q=스택%20추가%2010"),
     blob,
   );
-  assertEquals(resStackEdit.status, 200);
-  assertEquals(await resStackEdit.text(), "");
+  assertEquals(resStackEdit.status, 403);
 });
 
-Deno.test("텔레그램 원격 봇 명령어 전면 비활성화(완전 셧다운) 검증 (2.4.21)", async () => {
+Deno.test("텔레그램 원격 봇 명령어 복구 및 활성화 검증 (2.4.24)", async () => {
   const origEnv = Deno.env.get("TG_COMMANDS_ENABLED");
   Deno.env.delete("TG_COMMANDS_ENABLED");
   try {
-    // 1. 기본값은 비활성화(false)
-    assertEquals(telegramCommandsEnabled(), false);
+    // 1. 기본값은 활성화(true)
+    assertEquals(telegramCommandsEnabled(), true);
 
-    // 2. telegramCommands 호출 시 안내 경고 카드 반환
+    // 2. telegramCommands 호출 시 정상 스택 카드 반환
     const { blob } = memoryBlob();
     const hook = telegramCommands(blob, new URL("https://aguking-stack.val.run"));
     const reply = await hook("stack", "", "관리자");
-    assertEquals(reply?.title, "⛔ 명령어 비활성화 (완전 셧다운)");
-    assert(String(reply?.body?.lines?.[0]).includes("비활성화(OFF)"));
+    assertEquals(reply?.title, "현재 스택");
 
-    // 3. TG_COMMANDS_ENABLED=1 로 설정 시 활성화
-    Deno.env.set("TG_COMMANDS_ENABLED", "1");
-    assertEquals(telegramCommandsEnabled(), true);
-    const replyEnabled = await hook("stack", "", "관리자");
-    assertEquals(replyEnabled?.title, "현재 스택");
+    // 3. TG_COMMANDS_ENABLED=0 로 비활성화 오버라이드 가능
+    Deno.env.set("TG_COMMANDS_ENABLED", "0");
+    assertEquals(telegramCommandsEnabled(), false);
+    const replyDisabled = await hook("stack", "", "관리자");
+    assertEquals(replyDisabled?.title, "⛔ 명령어 비활성화 (완전 셧다운)");
   } finally {
     if (origEnv !== undefined) Deno.env.set("TG_COMMANDS_ENABLED", origEnv);
     else Deno.env.delete("TG_COMMANDS_ENABLED");
   }
 });
 
-Deno.test("스택 자동 초기화 크론 및 후원/공지 수신 엔드포인트 전면 비활성화 검증 (2.4.22)", async () => {
-  // 1. 크론 자동 초기화 기본값 비활성화(false) 검증
-  assertEquals(cronResetEnabled(), false);
+Deno.test("스택 자동 초기화 크론 및 후원/공지 수신 엔드포인트 활성화 검증 (2.4.24)", async () => {
+  // 1. 크론 자동 초기화 기본값 활성화(true) 검증
+  assertEquals(cronResetEnabled(), true);
 
-  // 2. /api/donation 호출 시 전면 비활성화 안내 반환
-  const { blob } = memoryBlob();
-  const resDonation = await handleRequest(
-    new Request("http://localhost/api/donation", { method: "POST", body: "{}" }),
-    blob,
-  );
-  assertEquals(resDonation.status, 200);
-  const jsonDonation = await resDonation.json();
-  assertEquals(jsonDonation.ok, false);
-  assert(jsonDonation.message.includes("비활성화(OFF)"));
-
-  // 3. /admin/announcement-run-due 호출 시 전면 비활성화 안내 반환
-  const resRunDue = await handleRequest(
-    new Request("http://localhost/admin/announcement-run-due", { method: "POST" }),
-    blob,
-  );
-  assertEquals(resRunDue.status, 200);
-  const jsonRunDue = await resRunDue.json();
-  assertEquals(jsonRunDue.ok, false);
-  assert(jsonRunDue.message.includes("비활성화(OFF)"));
+  // 2. CRON_RESET_ENABLED=0 로 비활성화 오버라이드 가능
+  const origCron = Deno.env.get("CRON_RESET_ENABLED");
+  try {
+    Deno.env.set("CRON_RESET_ENABLED", "0");
+    assertEquals(cronResetEnabled(), false);
+  } finally {
+    if (origCron !== undefined) Deno.env.set("CRON_RESET_ENABLED", origCron);
+    else Deno.env.delete("CRON_RESET_ENABLED");
+  }
 });

@@ -1689,8 +1689,8 @@ export async function handleDonationApi(
 
   // ── [기능 OFF] 투네이션 후원 자동 적립 전면 비활성화 (2.4.20) ──
   // 중계기가 503/403 재시도로 루프를 돌지 않도록 200 OK 로 정상 응답하되 적립 로직을 건너뜀
-  // 다시 켤 때는 아래 DONATION_AUTO_ACCUMULATE_ENABLED = true 로 변경
-  const DONATION_AUTO_ACCUMULATE_ENABLED = false;
+  // 2.4.24 시스템 복구: 투네이션 후원 자동 적립 활성화
+  const DONATION_AUTO_ACCUMULATE_ENABLED = true;
   if (!DONATION_AUTO_ACCUMULATE_ENABLED) {
     return jsonResponse({
       ok: true,

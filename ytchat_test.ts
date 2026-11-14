@@ -677,7 +677,7 @@ Deno.test("checkSpamMessages: 서로 다른 사용자, 단순 웃음, 명령어�
   assertEquals(timeouts.length, 0);
 });
 
-Deno.test("ingestChatConsumers: 자동 채금 기본 비활성화 검증 (2.4.20)", async () => {
+Deno.test("ingestChatConsumers: 자동 채금 기본 활성화 및 도배 제재 검증 (2.4.24)", async () => {
   const store = new Map<string, unknown>();
   const blob = {
     getJSON: (k: string) => Promise.resolve(store.has(k) ? JSON.parse(JSON.stringify(store.get(k))) : undefined),
@@ -693,9 +693,10 @@ Deno.test("ingestChatConsumers: 자동 채금 기본 비활성화 검증 (2.4.20
     { publishedAt: "2026-10-25T12:00:20.000Z", text: "링크 홍보합니다 도배글입니다^^", authorId: "UC_spammer_test", author: "도배꾼" },
   ];
 
-  // 환경 변수 설정 없을 시(기본값 OFF) 자동 채금은 발생하지 않음
+  // 기본값 활성화(ON) 상태에서 5회 도배 시 60분 자동 채금 발생
   const res = await ingestChatConsumers(blob as never, "vid_spam_test", msgs);
-  assertEquals(res.timeouts.length, 0);
+  assertEquals(res.timeouts.length, 1);
+  assertEquals(res.timeouts[0].durationSeconds, 3600);
 });
 
 Deno.test("ingestChatConsumers: 9자 이상 긴 문장 5회 도배 시 60분 자동 채금 전달 (YT_SPAM_TIMEOUT=1 활성화 시)", async () => {

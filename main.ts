@@ -841,8 +841,8 @@ async function handleNightbotRequest(
 
   // ── [기능 OFF] 나이트봇 실시간 채팅 명령어 전면 비활성화 및 완전 무음 처리 (2.4.20) ──
   // 채널 잠금(Channel-Lock) 통과 후 모든 나이트봇 쿼리에 대해 빈 문자열 200 OK 반환 (어떠한 에러나 정보도 채팅창 송출 안 됨)
-  // 다시 켤 때는 아래 NIGHTBOT_CHAT_COMMANDS_ENABLED = true 로 변경
-  const NIGHTBOT_CHAT_COMMANDS_ENABLED = false;
+  // 2.4.24 시스템 복구: 나이트봇 채팅 명령어 활성화 (단, !수맘/!수맘시청은 제외하고 계속 OFF 유지)
+  const NIGHTBOT_CHAT_COMMANDS_ENABLED = true;
   if (!NIGHTBOT_CHAT_COMMANDS_ENABLED) {
     return textResponse("");
   }
@@ -1324,8 +1324,8 @@ async function route(
   }
   // ── 방송 화면 배지 (monitor.ts / monitor_drag.ts) ─────────────
   // [기능 OFF] OBS 방송 화면 배지 오버레이 비활성화 (2.4.20)
-  // 다시 켤 때는 아래 MONITOR_OVERLAY_ENABLED = true 로 변경
-  const MONITOR_OVERLAY_ENABLED = false;
+  // 2.4.24 시스템 복구: 모니터 오버레이 활성화
+  const MONITOR_OVERLAY_ENABLED = true;
   if (url.pathname === "/monitor") {
     // 방송 화면은 저장된 모양과 지금 숫자를 페이지에 같이 넣어 보낸다.
     // 그래서 주소를 넣자마자(숫자를 따로 받아 오기 전에) 바로 그려진다.
@@ -1358,8 +1358,8 @@ async function route(
 
   // ── 후원 목표 바 (goal.ts) ──────────────────────────────────
   // [기능 OFF] OBS 후원 목표 바 오버레이 비활성화 (2.4.20)
-  // 다시 켤 때는 아래 GOAL_OVERLAY_ENABLED = true 로 변경
-  const GOAL_OVERLAY_ENABLED = false;
+  // 2.4.24 시스템 복구: 골 오버레이 활성화
+  const GOAL_OVERLAY_ENABLED = true;
   // /goal?ch= : OBS 방송 화면용 투명 오버레이 (공개). 채널이 없거나 잘못되면 빈 페이지.
   if (url.pathname === "/goal") {
     if (!GOAL_OVERLAY_ENABLED) {
@@ -1427,8 +1427,8 @@ async function route(
 
   // ── 시청자 참여: 즉석 추첨기 오버레이 & API (engagement.ts) ────────
   // [기능 OFF] OBS 즉석 추첨기 오버레이 비활성화 (2.4.20)
-  // 다시 켤 때는 아래 DRAW_OVERLAY_ENABLED = true 로 변경
-  const DRAW_OVERLAY_ENABLED = false;
+  // 2.4.24 시스템 복구: 추첨 오버레이 활성화
+  const DRAW_OVERLAY_ENABLED = true;
   if (url.pathname === "/draw" || url.pathname === "/overlay/draw") {
     if (!DRAW_OVERLAY_ENABLED) {
       return htmlResponse("<!-- OBS Draw Overlay Disabled (2.4.20) -->", 200);
@@ -1670,7 +1670,8 @@ async function route(
   }
   if (url.pathname === "/api/donation") {
     // ── [기능 OFF] 후원 중계 및 적립 API 전면 비활성화 (2.4.22) ──
-    const DONATION_API_ENABLED = false;
+    // 2.4.24 시스템 복구: 투네이션 후원 웹훅 활성화
+    const DONATION_API_ENABLED = true;
     if (!DONATION_API_ENABLED) {
       return jsonResponse({
         ok: false,
@@ -1788,7 +1789,8 @@ async function route(
   }
   if (url.pathname === "/admin/announcement-run-due") {
     // ── [기능 OFF] 예약 공지 및 크론 1분 발송기 전면 비활성화 (2.4.22) ──
-    const RUN_DUE_ENABLED = false;
+    // 2.4.24 시스템 복구: 1분 크론 공지 발송 활성화
+    const RUN_DUE_ENABLED = true;
     if (!RUN_DUE_ENABLED) {
       return jsonResponse({
         ok: false,

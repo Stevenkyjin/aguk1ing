@@ -105,7 +105,7 @@ Deno.test("buildStreamSettlement: 후원이 없어도 안전하게 결산한다"
   if (!text.includes("적립한 것 없음")) throw new Error("빈 적립 안내 없음");
 });
 
-Deno.test("prepareVodComments: VOD 댓글 전면 비활성화(null) 검증 (2.4.20)", () => {
+Deno.test("prepareVodComments: VOD 하이라이트 댓글 복구 및 수맘 댓글 영구 제외 검증 (2.4.24)", () => {
   const highlights = [
     { atMs: 120_000, msgs: 35, laughPct: 70, kind: "super" as const, score: 90 },
   ];
@@ -116,17 +116,17 @@ Deno.test("prepareVodComments: VOD 댓글 전면 비활성화(null) 검증 (2.4.
     },
   };
 
-  // 1. 하이라이트와 수맘 데이터가 모두 있어도 VOD 댓글 비활성화로 둘 다 null
+  // 1. 하이라이트와 수맘 데이터가 모두 있을 때: 하이라이트만 생성, 수맘은 계속 null (영구 제외)
   const both = prepareVodComments(highlights, chatAct);
-  assertEquals(both.highlightComment, null);
+  assertNotEquals(both.highlightComment, null);
   assertEquals(both.sumamComment, null);
 
-  // 2. 하이라이트만 있을 때도 null
+  // 2. 하이라이트만 있을 때: 하이라이트 생성, 수맘 null
   const onlyHl = prepareVodComments(highlights, null);
-  assertEquals(onlyHl.highlightComment, null);
+  assertNotEquals(onlyHl.highlightComment, null);
   assertEquals(onlyHl.sumamComment, null);
 
-  // 3. 수맘 데이터만 있을 때도 null
+  // 3. 수맘 데이터만 있을 때: 하이라이트 없으므로 둘 다 null
   const onlySm = prepareVodComments([], chatAct);
   assertEquals(onlySm.highlightComment, null);
   assertEquals(onlySm.sumamComment, null);

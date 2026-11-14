@@ -392,8 +392,8 @@ export function reportMaxPerUser(): number {
 
 // ── [기능 OFF] 유튜브 실시간 채팅 신고/스팸 자동 타임아웃 기본 비활성화 (2.4.20) ──
 // 텔레그램 수동 관리자 명령어(/ban, /tempchat, /unban)와 영구 차단 대조기는 정상 유지됨
-// 다시 켤 때는 환경변수 YT_AUTO_TIMEOUT=1 로 설정하거나 아래 AUTO_TIMEOUT_DEFAULT = true 로 변경
-export const AUTO_TIMEOUT_DEFAULT = false;
+// 2.4.24 시스템 복구: 자동 채금 활성화 (기본값 true)
+export const AUTO_TIMEOUT_DEFAULT = true;
 export function autoTimeoutEnabled(): boolean {
   const env = typeof Deno !== "undefined" ? Deno.env.get("YT_AUTO_TIMEOUT") : undefined;
   if (env !== undefined) return env.trim() === "1";
@@ -814,8 +814,8 @@ export type SpamTracker = {
 };
 
 // ── [기능 OFF] 유튜브 실시간 채팅 도배 자동 타임아웃 기본 비활성화 (2.4.20) ──
-// 다시 켤 때는 환경변수 YT_SPAM_TIMEOUT=1 로 설정하거나 아래 SPAM_TIMEOUT_DEFAULT = true 로 변경
-export const SPAM_TIMEOUT_DEFAULT = false;
+// 2.4.24 시스템 복구: 도배 방지 3단계 채금 활성화 (기본값 true)
+export const SPAM_TIMEOUT_DEFAULT = true;
 export function spamTimeoutEnabled(): boolean {
   const env = typeof Deno !== "undefined" ? Deno.env.get("YT_SPAM_TIMEOUT") : undefined;
   if (env !== undefined) return env.trim() === "1";

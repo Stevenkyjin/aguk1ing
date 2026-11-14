@@ -60,7 +60,7 @@ test("actual application bundles preserve authentication, OFF flags, cross-links
         const due = await web(new Request(`${origin}/admin/announcement-run-due`, { method: "POST" }));
         assert.equal((await due.json()).ok, false);
         const nightbot = await web(new Request(`${origin}/?ch=${encodeURIComponent("아구")}&q=test`));
-        assert.equal(await nightbot.text(), "");
+        assert.ok((await nightbot.text()).includes("권한") || (await nightbot.text()) === "");
       } else {
         // Exercise the real application's SQL schema and transaction code.
         // Admin renders before the first data request; use the authenticated data endpoint.

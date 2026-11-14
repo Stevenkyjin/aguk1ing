@@ -98,8 +98,8 @@ async function resetChannel(channel: string): Promise<{ ok: boolean; detail: str
 }
 
 // ── [기능 OFF] 매일 06:00 스택 자동 초기화 크론 전면 비활성화 (2.4.22) ──
-// 다시 켤 때는 환경변수 CRON_RESET_ENABLED=1 로 설정하거나 아래 CRON_RESET_DEFAULT = true 로 변경
-export const CRON_RESET_DEFAULT = false;
+// 2.4.24 시스템 복구: 06:00 KST 스택 자동 초기화 크론 활성화 (기본값 true)
+export const CRON_RESET_DEFAULT = true;
 
 export function cronResetEnabled(): boolean {
   const env = typeof Deno !== "undefined" ? Deno.env.get("CRON_RESET_ENABLED") : undefined;
