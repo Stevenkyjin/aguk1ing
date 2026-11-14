@@ -107,10 +107,14 @@ export async function getBlobStore(): Promise<BlobStore> {
   if (cachedBlobStore) return cachedBlobStore;
 
   const kvUrl = (typeof Deno !== "undefined"
-    ? Deno.env.get("KV_REST_API_URL") || Deno.env.get("UPSTASH_REDIS_REST_URL")
+    ? Deno.env.get("KV_REST_API_URL") ||
+      Deno.env.get("STORAGE_REST_API_URL") ||
+      Deno.env.get("UPSTASH_REDIS_REST_URL")
     : undefined)?.trim();
   const kvToken = (typeof Deno !== "undefined"
-    ? Deno.env.get("KV_REST_API_TOKEN") || Deno.env.get("UPSTASH_REDIS_REST_TOKEN")
+    ? Deno.env.get("KV_REST_API_TOKEN") ||
+      Deno.env.get("STORAGE_REST_API_TOKEN") ||
+      Deno.env.get("UPSTASH_REDIS_REST_TOKEN")
     : undefined)?.trim();
 
   if (kvUrl && kvToken) {

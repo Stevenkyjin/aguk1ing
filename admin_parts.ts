@@ -13,8 +13,9 @@
 // 색·부품·확인 시트(uiSheet, uiConfirm)는 ./theme.ts 에 있다. 모든 파일은 같은 버전끼리 배포할 것.
 import { icon } from "./theme.ts";
 import { PRIMARY_CHANNEL } from "./ui.ts";
+import { EXCEL_ORIGIN as CONFIGURED_EXCEL_ORIGIN, scriptJson } from "./shared.ts";
 
-export const EXCEL_ADMIN_URL = "https://agu.thenoir.dev/excel/admin";
+export const EXCEL_ADMIN_URL = CONFIGURED_EXCEL_ORIGIN + "/admin";
 
 // 탭 목록. 각 패널은 data-tab 속성으로 어느 탭에 보일지 정한다.
 export const ADMIN_TABS_HTML =
@@ -153,7 +154,7 @@ const chKeyRegenBtn = document.getElementById("chKeyRegenBtn");
 const chKeyDeleteBtn = document.getElementById("chKeyDeleteBtn");
 const chCmdListEl = document.getElementById("chCmdList");
 const chSetStatusEl = document.getElementById("chSetStatus");
-const EXCEL_ORIGIN = "https://aguking-excel.val.run";
+const EXCEL_ORIGIN = ${scriptJson(CONFIGURED_EXCEL_ORIGIN)};
 let chSetChannel = "";
 let chSetKey = null;
 

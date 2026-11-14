@@ -1,3 +1,4 @@
 build/
 scratch/
-
+node_modules/
+.vercel/
