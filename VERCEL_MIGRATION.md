@@ -1,0 +1,76 @@
+# Vercel 마이그레이션 및 운영 가이드 (v2.4.23)
+
+본 문서는 Val Town에서 **Vercel (`https://agu.thenoir.dev`)**로의 이전 진행 상황, 설정 방법, 그리고 현재 단계의 점검 체크리스트를 정리한 기술 명세입니다.
+
+---
+
+## 📌 현재 마이그레이션 진행 단계: [3단계 - OAuth 및 스패너 인증 갱신]
+
+| 단계 | 항목 | 상태 | 설명 |
+| :---: | :--- | :---: | :--- |
+| **1단계** | **코드 준비 & 경량화** | **✅ 완료** | Val Town 파일 크기 제한 해소(`admin_police.ts` 분리), KST/csvCell 중앙화 |
+| **2단계** | **Vercel 구성 & 스토리지 계층** | **✅ 완료** | `vercel.json`, `api/*.ts` 진입점, 플랫폼 독립형 `storage.ts` 구축 |
+| **3단계** | **도메인 변경 & 보안 잠금** | **✅ 완료** | 공식 도메인 `agu.thenoir.dev` 설정, `integrity.ts` 도메인 락 갱신 |
+| **4단계** | **OAuth & 스패너(모더레이터) 인증** | **🔄 현재 진행 중** | **Google Cloud 및 Nightbot 포털의 Redirect URI 갱신 및 계정 재연결** |
+| **5단계** | **외부 트래픽 전환 (Cutover)** | **⏳ 예정** | Cloudflare Workers, Webhook URL, 나이트봇 타이머 URL 전환 |
+| **6단계** | **Val Town 완전 종료** | **⏳ 예정** | 레거시 Val Town 리소스 및 워크플로우 삭제 |
+
+---
+
+## 🔑 4단계: 스패너(모더레이터) 및 Nightbot 인증 상세 절차
+
+현재 시스템의 실시간 채팅 제재(타임아웃/숨김), 공지 전송, VOD 댓글 작성을 위해서는 **스패너 계정의 Google OAuth 토큰**이 필요합니다.
+
+### 1. Google Cloud Console (YouTube 스패너 OAuth) 설정
+1. [Google Cloud Console](https://console.cloud.google.com/) 접속
+2. 프로젝트의 **API 및 서비스 > 사용자 인증 정보** 이동
+3. 사용하는 OAuth 2.0 클라이언트 ID 선택
+4. **승인된 리디렉션 URI (Authorized Redirect URIs)**에 다음 주소 추가:
+   - `https://agu.thenoir.dev/youtube/callback`
+   - (로컬 테스트용: `http://localhost:8000/youtube/callback`)
+5. 저장 후, 관리자 웹 대시보드(`https://agu.thenoir.dev/admin`) 접속
+6. **봇(Nightbot/YouTube)** 탭에서 **스패너(모더레이터) 전용 유튜브 계정**으로 1회 로그인하여 인증 완료
+
+> [!IMPORTANT]
+> - 스패너 인증은 반드시 **방송 채널 소유자 계정이 아닌, 모더레이터 권한을 부여받은 별도 계정**으로 연결해야 합니다 (`youtube_mod.ts` 권장 사항).
+> - Google OAuth 동의 화면이 "테스트" 상태인 경우 7일마다 토큰이 만료되므로 "프로덕션"으로 게시해야 합니다.
+
+### 2. Nightbot 개발자 포털 설정
+1. [Nightbot Developer Portal](https://nightbot.tv/account/applications) 접속
+2. 등록된 애플리케이션의 **Redirect URI**에 다음 주소 추가:
+   - `https://agu.thenoir.dev/oauth/callback/nightbot`
+3. 관리자 대시보드에서 Nightbot 재연결 수행
+
+---
+
+## ⚙️ Vercel 환경 변수 (Environment Variables)
+
+Vercel 대시보드 (`Settings > Environment Variables`)에 등록할 필수 목록:
+
+| 변수명 | 권장 값 / 형식 | 설명 |
+| :--- | :--- | :--- |
+| `PRIMARY_CHANNEL` | `암본이수혁aguking` | 기본 대상 방송 채널 |
+| `STACK_URL` | `https://agu.thenoir.dev` | 메인 스택 서버 오리진 |
+| `EXCEL_URL` | `https://agu.thenoir.dev` | 게스트 엑셀 서버 오리진 |
+| `ADMIN_ACCOUNTS` | `admin:pbkdf2$...` | 관리자 로그인 해시 계정 |
+| `STACK_API_SECRET` | *(비공개 키)* | 내부 서버 간 통신 및 초기화 시크릿 |
+| `DONATION_API_SECRET` | *(비공개 키)* | 투네이션 웹훅 인증 키 |
+| `ANNOUNCEMENT_CRON_SECRET` | *(비공개 키)* | 1분 크론 전용 인증 키 |
+| `KV_REST_API_URL` | `https://...upstash.io` | Vercel KV 또는 Upstash Redis REST URL |
+| `KV_REST_API_TOKEN` | *(비공개 토큰)* | Vercel KV 또는 Upstash Redis REST Token |
+| `YOUTUBE_CLIENT_ID` | *(GCP 클라이언트 ID)* | 유튜브 OAuth 클라이언트 ID |
+| `YOUTUBE_CLIENT_SECRET` | *(GCP 클라이언트 시크릿)* | 유튜브 OAuth 클라이언트 시크릿 |
+| `TELEGRAM_BOT_TOKEN` | *(텔레그램 봇 토큰)* | 관리자 텔레그램 알림 봇 |
+| `TELEGRAM_CHAT_ID` | *(텔레그램 방 ID)* | 관리자 알림 수신 대화방 |
+
+---
+
+## 🧪 로컬 검증 및 테스트
+
+```bash
+# 전체 회귀 단위 테스트 (183개 전수 통과 확인)
+deno test --allow-env --allow-import --allow-net --allow-read *_test.ts
+
+# Vercel 진입점 및 코어 타입 검사
+deno check --allow-import main.ts excel.ts cron.ts api/*.ts
+```

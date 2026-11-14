@@ -3,14 +3,16 @@
 <div align="center">
 
 ![Deno](https://img.shields.io/badge/Runtime-Deno%20v2.x-000000?style=for-the-badge&logo=deno&logoColor=white)
+![Node.js](https://img.shields.io/badge/Runtime-Node.js%2024.x-339933?style=for-the-badge&logo=node.js&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
+![Vercel](https://img.shields.io/badge/Host-Vercel%20(agu.thenoir.dev)-000000?style=for-the-badge&logo=vercel&logoColor=white)
 ![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?style=for-the-badge&logo=cloudflare&logoColor=white)
-![Val Town](https://img.shields.io/badge/Host-Val%20Town-4E42D4?style=for-the-badge&logo=serverless&logoColor=white)
-![Tests](https://img.shields.io/badge/Tests-190%20Passed%20(100%25)-brightgreen?style=for-the-badge&logo=checkmarx&logoColor=white)
-![Version](https://img.shields.io/badge/Version-v2.4.22-blue?style=for-the-badge)
+![Tests](https://img.shields.io/badge/Tests-183%20Passed%20(100%25)-brightgreen?style=for-the-badge&logo=checkmarx&logoColor=white)
+![Version](https://img.shields.io/badge/Version-v2.4.23%20(Vercel)-blue?style=for-the-badge)
 
 <p align="center">
-  <b>유튜브 라이브 방송 · 투네이션 후원 중계 · 나이트봇 채팅 · 텔레그램 관리자를 결합한 고가용성 방송 도우미 분산 봇 시스템</b>
+  <b>유튜브 라이브 방송 · 투네이션 후원 중계 · 나이트봇 채팅 · 텔레그램 관리자를 결합한 고가용성 방송 도우미 분산 봇 시스템</b><br>
+  <code>https://agu.thenoir.dev</code>
 </p>
 
 </div>
@@ -18,9 +20,10 @@
 ---
 
 > [!NOTE]  
-> **현재 운영 버전: `2026.11.04 Ver. 2.4.22`**  
-> 상세 동작 명세는 [`WORKERS.md`](./WORKERS.md)(외부 워커 연동 계약), [`AGENTS.md`](./AGENTS.md)(개발자 및 에이전트 가이드)를 참고하세요.  
-> 2026-11-04 셧다운된 기능을 복구할 때는 [**`RESTORATION_WORKBOOK_20261104.md`**](./RESTORATION_WORKBOOK_20261104.md) 지시서를 따릅니다.
+> **현재 운영 버전: `2026.11.14 Ver. 2.4.23 (Vercel Migration & agu.thenoir.dev)`**  
+> - **공식 도메인**: `https://agu.thenoir.dev` (Vercel Serverless / Edge Runtime 배포)  
+> - 상세 동작 명세는 [`WORKERS.md`](./WORKERS.md)(외부 워커 연동 계약), [`AGENTS.md`](./AGENTS.md)(개발자 및 에이전트 가이드), [`VERCEL_MIGRATION.md`](./VERCEL_MIGRATION.md)(Vercel 이전 가이드)를 참고하세요.  
+> - 2026-11-04 셧다운된 기능을 복구할 때는 [**`RESTORATION_WORKBOOK_20261104.md`**](./RESTORATION_WORKBOOK_20261104.md) 지시서를 따릅니다.
 
 ---
 
@@ -64,8 +67,8 @@ flowchart TB
         CF_MON["aguking-health-monitor<br>(24시간 3각 감시망)"]
     end
 
-    subgraph Core["Val Town Serverless Core (main.ts / Deno)"]
-        GUARD["integrity.ts<br>(Channel-Lock / Anti-Tamper)"]
+    subgraph Core["Vercel Serverless / Edge Core (agu.thenoir.dev)"]
+        GUARD["integrity.ts<br>(Channel-Lock / agu.thenoir.dev)"]
         AUTH["core.ts<br>(PBKDF2 / CSRF / Rate-Limit)"]
         ROUTER{"main.ts 라우터"}
         
@@ -75,9 +78,9 @@ flowchart TB
         NOTIFY["notify.ts<br>(텔레그램 카드 알림)"]
     end
 
-    subgraph Storage["영속 데이터 계층 (Persistence)"]
-        BLOB[("Val Town Blob Storage<br>(스택 장부 / 락 / 7일 TTL)")]
-        SQLITE[("Val Town SQLite<br>(게스트 엑셀 / 영구차단 DB)")]
+    subgraph Storage["영속 데이터 계층 (Persistence - storage.ts)"]
+        BLOB[("Vercel KV / Upstash / Blob<br>(스택 장부 / 분산 락)")]
+        SQLITE[("Turso libSQL / SQLite<br>(게스트 엑셀 / 영구차단 DB)")]
     end
 
     YT --> CF_CRON
@@ -242,16 +245,16 @@ Aguking Stack은 실시간 방송의 특수 환경(순간 트래픽 폭증, 다�
 
 ---
 
-## 🧪 테스트 스위트 (190 Tests)
+## 🧪 테스트 스위트 (183 Tests)
 
-본 프로젝트는 20개 테스트 스위트에서 **총 190개의 단위 및 통합 테스트가 100% 통과**하는 상태를 유지합니다.
+본 프로젝트는 23개 테스트 스위트에서 **총 183개의 단위 및 통합 테스트가 100% 통과**하는 상태를 유지합니다. (Val Town 로더 전용 7개 테스트는 `archive/valtown/`에 보존)
 
 ```bash
 # 전체 테스트 실행
 deno test --allow-env --allow-import --allow-net --allow-read *_test.ts
 
 # 타입 검사 실행
-deno check --allow-import main.ts excel.ts cron.ts
+deno check --allow-import main.ts excel.ts cron.ts api/*.ts
 ```
 
 ```
