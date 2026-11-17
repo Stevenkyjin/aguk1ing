@@ -2005,9 +2005,14 @@ async function handleExcelRequest(req: Request): Promise<Response> {
     }
 
     if (q !== null) {
-      // ── [기능 OFF] 나이트봇 실시간 !엑셀 명령어 전면 비활성화 및 무음 처리 (2.4.20) ──
-      // 2.4.24 시스템 복구: 나이트봇 !엑셀 명령어 활성화
-      const EXCEL_CHAT_COMMANDS_ENABLED = true;
+      // ── [기능 OFF] 나이트봇 실시간 !엑셀 명령어 전면 비활성화 및 무음 처리 ──
+      // 환경 변수 EXCEL_CHAT_COMMANDS_ENABLED=1 설정 시 활성화 가능 (기본값 false)
+      const envExcel = typeof Deno !== "undefined"
+        ? Deno.env.get("EXCEL_CHAT_COMMANDS_ENABLED")
+        : undefined;
+      const EXCEL_CHAT_COMMANDS_ENABLED = envExcel !== undefined
+        ? envExcel.trim() === "1"
+        : false;
       if (!EXCEL_CHAT_COMMANDS_ENABLED && !isAdminPath) {
         return textResponse("");
       }

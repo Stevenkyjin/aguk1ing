@@ -5,13 +5,13 @@ import { build } from "esbuild";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-// @ts-expect-error Build configuration is JavaScript.
+// @ts-ignore Build configuration is JavaScript.
 import { vercelBuildOptions } from "../scripts/vercel-build-options.mjs";
 
 test("bundled real libSQL driver cold-starts and performs HTTP queries", async () => {
   await mkdir("build/test", { recursive: true });
   const out = "build/test/real-driver.mjs";
-  await build({ ...vercelBuildOptions("main"), entryPoints: ["vercel/database.ts"], outfile: out });
+  await build({ ...vercelBuildOptions("main") as any, entryPoints: ["vercel/database.ts"], outfile: out });
   process.env.TURSO_DATABASE_URL = "https://database.example";
   process.env.TURSO_AUTH_TOKEN = "test-only-placeholder";
   const previousFetch = globalThis.fetch;

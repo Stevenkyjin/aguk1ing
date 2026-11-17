@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 import { pbkdf2Sync } from "node:crypto";
 import { createServer, request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
-// @ts-expect-error Build configuration is JavaScript.
+// @ts-ignore Build configuration is JavaScript.
 import { vercelBuildOptions } from "../scripts/vercel-build-options.mjs";
 
 test("actual application bundles preserve authentication, OFF flags, cross-links and SQLite schema", async () => {
@@ -31,7 +31,7 @@ test("actual application bundles preserve authentication, OFF flags, cross-links
       await db.execute("DELETE FROM app_json_store WHERE key LIKE 'lock_%'").catch(() => {});
       const options = vercelBuildOptions(app);
       const out = `build/test/${app}.mjs`;
-      await build({ ...options, outfile: out, plugins: [
+      await build({ ...options as any, outfile: out, plugins: [
         { name: "local-test-database", setup(builder) {
           builder.onLoad({ filter: /vercel[/\\]database\.ts$/ }, () => ({ contents: "export const getDatabase = () => globalThis.__migrationTestDatabase", loader: "ts" }));
         } }, ...options.plugins,
@@ -60,7 +60,8 @@ test("actual application bundles preserve authentication, OFF flags, cross-links
         const due = await web(new Request(`${origin}/admin/announcement-run-due`, { method: "POST" }));
         assert.equal((await due.json()).ok, false);
         const nightbot = await web(new Request(`${origin}/?ch=${encodeURIComponent("아구")}&q=test`));
-        assert.ok((await nightbot.text()).includes("권한") || (await nightbot.text()) === "");
+        const nightbotText = await nightbot.text();
+        assert.ok(nightbotText.includes("권한") || nightbotText === "");
       } else {
         // Exercise the real application's SQL schema and transaction code.
         // Admin renders before the first data request; use the authenticated data endpoint.
