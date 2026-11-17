@@ -109,7 +109,7 @@ Deno.test("integrity: 로더 번들로 실행 중이면 번들 해시로 정상 
   const prev = g.__AGUKING_BUNDLE__;
   g.__AGUKING_BUNDLE__ = { file: "main.js", sha256: "f".repeat(64) };
   try {
-    const { runIntegrityCheck } = await import("./integrity.ts");
+    const { runIntegrityCheck } = await import("../../integrity.ts");
     const report = await runIntegrityCheck();
     assertEquals(report.ok, true);
     assertEquals(report.results[0].file, "main.js");

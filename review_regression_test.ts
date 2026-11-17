@@ -59,7 +59,7 @@ Deno.test("요약 force: 인증 없는 요청과 위조 Nightbot 등급을 거�
   }
 });
 
-Deno.test("공개 요약 명령은 나이트봇 복구 시 정상 캐시 응답 반환 (2.4.24)", async () => {
+Deno.test("공개 요약 명령은 나이트봇 비활성화로 200 무음 반환", async () => {
   const { blob } = memoryBlob({
     [SUMMARY_COOLDOWN_KEY]: {
       lastAt: Date.now(),
@@ -75,7 +75,7 @@ Deno.test("공개 요약 명령은 나이트봇 복구 시 정상 캐시 응답 
     blob,
   );
   assertEquals(response.status, 200);
-  assert((await response.text()).includes("cached-summary"));
+  assertEquals(await response.text(), "");
 });
 
 Deno.test("출석 직접 등록은 key를 요구하고 공개 명단 조회는 유지한다", async () => {
@@ -292,14 +292,14 @@ Deno.test("채널 잠금(Channel-Lock): '아구' 및 '아구이뽀' 채널 허�
     else Deno.env.delete("STACK_API_SECRET");
   }
 
-  // 5. 나이트봇 채팅 명령어 복구 검증 (!스택, !출석, !참여 등 정상 응답, 2.4.24)
+  // 5. 나이트봇 채팅 명령어 전면 비활성화 및 완전 무음 검증 (!스택, !출석, !참여, 스택 수정 등 200 OK 무음 반환)
   const resStack1 = await handleRequest(
     new Request("http://localhost/?ch=" + encodeURIComponent("아구") + "&q=스택"),
     blob,
   );
   assertEquals(resStack1.status, 200);
   const textStack1 = await resStack1.text();
-  assert(textStack1.includes("현재 스택"));
+  assertEquals(textStack1, "");
 
   const resStack2 = await handleRequest(
     new Request("http://localhost/?ch=" + encodeURIComponent("아구") + "&q=!스택"),
@@ -307,7 +307,7 @@ Deno.test("채널 잠금(Channel-Lock): '아구' 및 '아구이뽀' 채널 허�
   );
   assertEquals(resStack2.status, 200);
   const textStack2 = await resStack2.text();
-  assert(textStack2.includes("현재 스택"));
+  assertEquals(textStack2, "");
 
   const resAttendance1 = await handleRequest(
     new Request("http://localhost/?ch=" + encodeURIComponent("아구") + "&q=출석&user=" + encodeURIComponent("테스트시청자1")),
@@ -315,7 +315,7 @@ Deno.test("채널 잠금(Channel-Lock): '아구' 및 '아구이뽀' 채널 허�
   );
   assertEquals(resAttendance1.status, 200);
   const textAttendance1 = await resAttendance1.text();
-  assert(textAttendance1.includes("출석"));
+  assertEquals(textAttendance1, "");
 
   const resParticipation = await handleRequest(
     new Request("http://localhost/?ch=" + encodeURIComponent("아구") + "&q=참여&user=" + encodeURIComponent("테스트시청자3")),
@@ -323,14 +323,15 @@ Deno.test("채널 잠금(Channel-Lock): '아구' 및 '아구이뽀' 채널 허�
   );
   assertEquals(resParticipation.status, 200);
   const textParticipation = await resParticipation.text();
-  assert(textParticipation.includes("추첨") || textParticipation.includes("참여"));
+  assertEquals(textParticipation, "");
 
-  // 6. 스택 수정(추가) 등 관리 명령어는 일반 나이트봇(key 없음) 요청 시 403 차단
+  // 6. 스택 수정(추가) 등 관리 명령어 역시 나이트봇 요청 시 200 OK 무음(빈 응답) 반환하여 채팅창 에러 방지
   const resStackEdit = await handleRequest(
     new Request("http://localhost/?ch=" + encodeURIComponent("아구") + "&q=스택%20추가%2010"),
     blob,
   );
-  assertEquals(resStackEdit.status, 403);
+  assertEquals(resStackEdit.status, 200);
+  assertEquals(await resStackEdit.text(), "");
 });
 
 Deno.test("텔레그램 원격 봇 명령어 복구 및 활성화 검증 (2.4.24)", async () => {

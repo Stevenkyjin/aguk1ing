@@ -833,19 +833,24 @@ async function handleNightbotRequest(
   url: URL,
   blob: BlobStore,
 ): Promise<Response> {
+  // ── [기능 OFF] 나이트봇 실시간 채팅 명령어 전면 비활성화 및 완전 무음 처리 ──
+  // 채널 잠금(Channel-Lock) 통과 후 모든 나이트봇 쿼리에 대해 빈 문자열 200 OK 반환 (어떠한 에러나 정보도 채팅창 송출 안 됨)
+  // 환경 변수 NIGHTBOT_CHAT_COMMANDS_ENABLED=1 설정 시 활성화 가능 (기본값 false)
+  const envVal = typeof Deno !== "undefined"
+    ? Deno.env.get("NIGHTBOT_CHAT_COMMANDS_ENABLED")
+    : undefined;
+  const NIGHTBOT_CHAT_COMMANDS_ENABLED = envVal !== undefined
+    ? envVal.trim() === "1"
+    : false;
+  if (!NIGHTBOT_CHAT_COMMANDS_ENABLED) {
+    return textResponse("");
+  }
+
   const rawQ = (url.searchParams.get("q") || "").trim();
   const requestedQuery = toNfc(rawQ.replace(/^!\s*/, ""));
   const channel = getValidatedChannel(url.searchParams.get("ch"));
 
   if (!channel) return textResponse("채널명을 입력해주세요.", 200);
-
-  // ── [기능 OFF] 나이트봇 실시간 채팅 명령어 전면 비활성화 및 완전 무음 처리 (2.4.20) ──
-  // 채널 잠금(Channel-Lock) 통과 후 모든 나이트봇 쿼리에 대해 빈 문자열 200 OK 반환 (어떠한 에러나 정보도 채팅창 송출 안 됨)
-  // 2.4.24 시스템 복구: 나이트봇 채팅 명령어 활성화 (단, !수맘/!수맘시청은 제외하고 계속 OFF 유지)
-  const NIGHTBOT_CHAT_COMMANDS_ENABLED = true;
-  if (!NIGHTBOT_CHAT_COMMANDS_ENABLED) {
-    return textResponse("");
-  }
   // 시청자 조회 및 참여용 공개 쿼리는 API Key 없이도 안전하게 허용:
   // 1) 순위/기록 조회: 수맘, 수맘시청, 내시청, 내기록, 요약, 출석명단
   // 2) 현재 스택 단순 조회: '스택', '현재스택', '스택조회', '스택 조회/현황'
@@ -1224,6 +1229,9 @@ export async function handleRequest(
           rateCheck.retryAfter ?? 10
         }초)`,
       ).catch(() => {});
+      if (isNightbotCmd) {
+        return applyGlobalSecurityHeaders(textResponse(""), url);
+      }
       return applyGlobalSecurityHeaders(
         textResponse(
           "⏳ 요청이 너무 빠릅니다. 잠시 뒤 다시 시도해 주세요.",
@@ -1242,17 +1250,13 @@ export async function handleRequest(
     return applyGlobalSecurityHeaders(res, url);
   } catch (err) {
     // 스택 잠금을 얻지 못해 실행하지 않은 경우 (core.ts LockBusyError, 1.3.0)
-    // 아무것도 바뀌지 않았으므로 다시 하면 된다. Nightbot 명령은 채팅 안내, 그 밖에는 503.
+    // 아무것도 바뀌지 않았으므로 다시 하면 된다. Nightbot 명령은 완전 무음, 그 밖에는 503.
     // (503 이면 후원 중계기·06시 크론이 다시 보낸다)
     if (err instanceof LockBusyError) {
       const isNightbot = isNightbotQuery(url);
       if (isNightbot) {
         return applyGlobalSecurityHeaders(
-          textResponse(
-            isNightbotTimer(req)
-              ? ""
-              : "⏳ 다른 처리와 겹쳤어요. 잠시 뒤 다시 해 주세요.",
-          ),
+          textResponse(""),
           url,
         );
       }
@@ -1267,11 +1271,7 @@ export async function handleRequest(
     const isNightbot = isNightbotQuery(url);
     if (isNightbot) {
       return applyGlobalSecurityHeaders(
-        textResponse(
-          isNightbotTimer(req)
-            ? ""
-            : "⚠️ 일시적인 서버 오류가 발생했어요. 잠시 뒤 다시 시도해 주세요.",
-        ),
+        textResponse(""),
         url,
       );
     }
