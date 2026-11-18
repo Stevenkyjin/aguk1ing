@@ -1,8 +1,8 @@
 # 2026-11-04 시스템 원상 복구 작업지시서 (Restoration Runbook)
 
-> **작성 일자**: 2026년 11월 4일 (최종 갱신: 2026년 11월 14일 복구 완료)  
+> **작성 일자**: 2026년 11월 4일 (최종 갱신: 2026년 11월 17일 PR #69 정책 반영)\
 > **작성자**: Stevenkyjin / Antigravity AI  
-> **문서 버전**: 2.0.0 (복구 완료 및 Vercel 이전 반영)  
+> **문서 버전**: 2.0.1 (나이트봇 기본 OFF 및 검증 범위 구분)\
 > **대상 저장소**:
 > 1. `Stevenkyjin/aguk1ing` (Vercel Node 24 백엔드 `https://agu.thenoir.dev`)
 > 2. `Stevenkyjin/aguk1ing_cloudflare` (Cloudflare Workers 크론 및 투네이션 중계기)
@@ -10,9 +10,9 @@
 ---
 
 > [!IMPORTANT]
-> **2026-11-14 복구 완료 및 실운영 현황**:
-> 본 작업지시서에 명시된 원칙에 따라, **수맘 랭킹/체류 시간 집계 기능만을 영구 제외(OFF)한 채 모든 핵심 서비스가 v2.4.24 / v2.4.25로 전면 복구 및 Vercel(`https://agu.thenoir.dev`) 이전을 완료**했습니다.
-> - 나이트봇 채팅 명령어, 투네이션 실시간 후원 자동 적립, OBS 오버레이 3종, 06:00 KST 스택 리셋 크론, 1분 공지 크론 수신, 도배 3단계 채금, VOD 하이라이트 댓글 & 결산 카드 전면 가동 중 (🟢 ON)
+> **2026-11-17 정책 갱신 — 소스 기본값과 운영 상태 구분**:
+> [PR #69](https://github.com/Stevenkyjin/aguk1ing/pull/69)는 2026-11-17 09:25:36 KST에 병합됐습니다. 나이트봇 채팅 명령어는 `main.ts`와 `excel.ts` 모두 **기본 OFF**이며, 아래 환경변수로만 선택적으로 활성화합니다. 기존의 나이트봇 ON 기록과 무조건 활성화하는 복구 지시는 이 정책으로 대체합니다.
+> - **기존 2026-11-14 복구 기록 유지**: 투네이션 실시간 후원 자동 적립, OBS 오버레이 3종, 06:00 KST 스택 리셋 크론, 1분 공지 크론 수신, 도배 3단계 채금, VOD 하이라이트 댓글 & 결산 카드는 ON으로 기록되어 있습니다. 이번 문서 수정에서 해당 기능의 상태를 재검증하거나 변경하지 않았습니다.
 > - `!수맘`, `!수맘시청`, `!내시청`, `!내기록` 및 VOD 수맘 댓글은 완전 차단 상태 유지 (🔴 OFF)
 
 ---
@@ -22,7 +22,8 @@
 본 문서는 **2026년 11월 4일 전면 셧다운(OFF)**된 모든 시스템 인프라 및 기능들을 차후 정상 가동 상태로 되돌리기 위한 **표준 작업지시서(Runbook)**입니다.
 
 ### 🚨 핵심 원칙 (제외 대상 엄수)
-* **복구 대상**: 나이트봇 실시간 명령어, 텔레그램 원격 명령어, 투네이션 자동 적립 및 리스너, Cloudflare 1분 크론, 24시간 교차 감시망, 06시 스택 자동 초기화 크론, OBS 오버레이, 하이라이트 타임라인 VOD 댓글, 자동 채금.
+* **나이트봇 채팅 명령어**: 기본 OFF 유지. 운영상 활성화가 필요할 때만 아래 환경변수를 `1`로 설정합니다. 일반 복구 과정에서 상수를 `true`로 바꾸지 않습니다.
+* **복구 대상**: 텔레그램 원격 명령어, 투네이션 자동 적립 및 리스너, Cloudflare 1분 크론, 24시간 교차 감시망, 06시 스택 자동 초기화 크론, OBS 오버레이, 하이라이트 타임라인 VOD 댓글, 자동 채금.
 * **영구 제외 (계속 OFF 유지)**:
   * ❌ **`!수맘`** (오늘의 수맘 TOP 10 채팅량 점유율 랭킹 기능)
   * ❌ **`!수맘시청`** / **`!내시청`** / **`!내기록`** (시청기록 및 체류 시간 집계 기능)
@@ -34,7 +35,7 @@
 
 | 구분 | 컴포넌트/기능 | 복구 후 상태 | 복구 위치 및 설정값 |
 | :--- | :--- | :---: | :--- |
-| **나이트봇 채팅** | `!스택`, `!엑셀`, `!출석`, `!참여`, `!정답`, `!호출`, `!신고`, `!요약` | **ON** | `main.ts`: `NIGHTBOT_CHAT_COMMANDS_ENABLED = true`<br>`excel.ts`: `EXCEL_CHAT_COMMANDS_ENABLED = true` |
+| **나이트봇 채팅** | `!스택`, `!엑셀`, `!출석`, `!참여`, `!정답`, `!호출`, `!신고`, `!요약` | **기본 OFF** | `main.ts`: 환경변수 `NIGHTBOT_CHAT_COMMANDS_ENABLED`<br>`excel.ts`: 환경변수 `EXCEL_CHAT_COMMANDS_ENABLED`<br>각각 미설정 또는 `1` 이외 값이면 OFF, 앞뒤 공백 제거 후 `1`이면 ON. Production 적용값은 미확인 |
 | **나이트봇 채팅** | `!수맘`, `!수맘시청`, `!내시청`, `!내기록` | **OFF (제외)** | `main.ts` 내부 차단 로직 유지 (빈 응답 200 무음) |
 | **텔레그램 원격** | `/today`, `/stack`, `/excel`, `/stream`, `/quiz`, `/draw`, `/ban`, `/unban`, `/maint`, `/pause` 등 | **ON** | `notify.ts`: `TELEGRAM_COMMANDS_DEFAULT = true` |
 | **후원 자동 적립** | 투네이션 실시간 후원 스택/엑셀 자동 적립 | **ON** | `main.ts`: `DONATION_API_ENABLED = true`<br>`donation.ts`: `DONATION_AUTO_ACCUMULATE_ENABLED = true` |
@@ -48,16 +49,36 @@
 
 ---
 
+### 나이트봇 환경변수와 무음 처리 범위 (PR #69)
+
+| 환경변수 | 소스 위치 | 기본 동작 | 선택적 활성화 |
+| :--- | :--- | :--- | :--- |
+| `NIGHTBOT_CHAT_COMMANDS_ENABLED` | `main.ts`의 `handleNightbotRequest` | 미설정 또는 `1` 이외 값이면 OFF | 앞뒤 공백 제거 후 `1`일 때만 ON |
+| `EXCEL_CHAT_COMMANDS_ENABLED` | `excel.ts`의 `handleExcelRequest` | 미설정 또는 `1` 이외 값이면 OFF | 앞뒤 공백 제거 후 `1`일 때만 ON |
+
+- `true`는 활성화 값이 아닙니다. 기본 OFF를 명시하려면 `0`을 사용하거나 변수를 제거합니다. 변경 후 대상 프로젝트·환경에 재배포하고 실제 적용 여부를 확인합니다.
+- 기본 OFF에서 메인 나이트봇 핸들러는 명령 실행 전에 HTTP 200과 빈 본문을 반환합니다. 엑셀은 `q`가 있는 비관리자 경로가 OFF 분기에 도달하면 같은 방식으로 응답합니다.
+- `main.ts`에서 `isNightbotQuery(url)`로 판정한 요청의 속도 제한, `LockBusyError`, 최상위 예외는 HTTP 200과 빈 본문으로 처리하여 해당 오류 안내를 채팅 응답에 노출하지 않습니다. 이 처리는 활성화 플래그와 별개이며 서버 로그·관리자 알림을 끈다는 뜻은 아닙니다.
+- 이 범위를 모든 오류 경로의 무음 보장으로 확대하지 않습니다. 엑셀의 채널 검증·DB 준비 등 OFF 분기 이전 오류와, 선택적 활성화 후 개별 명령 내부에서 처리하는 오류는 별도 확인 대상입니다.
+- 이 플래그는 채팅 명령어용입니다. Nightbot OAuth, 공지 전송, 타이머, 관리자 기능, 후원·OBS·크론·채금의 상태까지 OFF라고 해석하지 않습니다. 수맘 관련 영구 제외 정책도 유지합니다.
+
+### 검증 근거와 운영 확인 대기
+
+- **확인 완료(소스/CI)**: 기준 커밋 [`d4c14c94bbf4366033238dcf0d495acd72de2228`](https://github.com/Stevenkyjin/aguk1ing/commit/d4c14c94bbf4366033238dcf0d495acd72de2228), [PR #69](https://github.com/Stevenkyjin/aguk1ing/pull/69)의 기본 OFF 및 위 무음 처리. 병합 후 [GitHub Actions 실행](https://github.com/Stevenkyjin/aguk1ing/actions/runs/43987524507)의 `test` 작업과 타입 검사·회귀 테스트 단계는 success입니다. CI 성공은 Production 배포·환경변수·실제 채팅 동작을 증명하지 않습니다.
+- **미확인(운영)**: Production의 두 플래그 적용값, 실제 배포 커밋, Nightbot 등록 URL과 실제 응답. 현재 서비스가 ON/OFF라고 확정하지 않습니다.
+- **후속 확인 절차**: 두 요청 처리 프로젝트 각각의 Production 적용값과 배포 커밋을 확인하고, 실제 등록된 스택·엑셀 URL에 조회 요청을 보내 HTTP 상태와 본문 바이트 수를 기록합니다. 기본 OFF 정상 경로는 `200` 및 `0바이트`가 기대값입니다. 빈 본문만으로 OFF가 증명되지는 않으므로 환경변수·배포 정보와 함께 판단합니다. 속도 제한·잠금·예외 검증은 격리된 테스트 환경에서 수행하고 결과를 기록합니다.
+
+---
+
 ## 3. 1단계: Val Town 메인 저장소 (`Stevenkyjin/aguk1ing`) 복구 절차
 
 작업 디렉터리: `aguk1ing` (로컬 또는 작업 브랜치)
 
 ### 3.1 `main.ts` 수정
-1. **나이트봇 채팅 명령어 활성화 (라인 ~840)**:
-   ```ts
-   // 변경 전: const NIGHTBOT_CHAT_COMMANDS_ENABLED = false;
-   const NIGHTBOT_CHAT_COMMANDS_ENABLED = true;
-   ```
+1. **나이트봇 채팅 명령어 기본 OFF 유지**:
+   * `main.ts`의 환경변수 판정(`envVal.trim() === "1"`, 미설정 시 `false`)을 그대로 유지합니다.
+   * Vercel의 메인 요청 처리 프로젝트에서 `NIGHTBOT_CHAT_COMMANDS_ENABLED`를 미설정 또는 `0`으로 유지합니다. 선택적으로 활성화할 때만 `1`로 설정하고 대상 환경에 재배포한 뒤 적용값과 응답을 확인합니다.
+   * 소스 상수를 `true`로 고정하는 이전 복구 절차는 사용하지 않습니다.
 2. **OBS 오버레이 3종 활성화**:
    ```ts
    // 라인 ~1330:
@@ -94,12 +115,10 @@
    }
    ```
 
-### 3.2 `excel.ts` 수정
-* **나이트봇 실시간 `!엑셀` 명령어 활성화 (라인 ~75)**:
-  ```ts
-  // 변경 전: const EXCEL_CHAT_COMMANDS_ENABLED = false;
-  const EXCEL_CHAT_COMMANDS_ENABLED = true;
-  ```
+### 3.2 `excel.ts` 나이트봇 기본 OFF 유지
+* `excel.ts`의 환경변수 판정(`envExcel.trim() === "1"`, 미설정 시 `false`)을 그대로 유지합니다.
+* 엑셀 요청을 처리하는 프로젝트에서 `EXCEL_CHAT_COMMANDS_ENABLED`를 미설정 또는 `0`으로 유지합니다. 선택적으로 활성화할 때만 `1`로 설정하고 재배포 후 확인합니다. 메인 플래그와 별개이며, 프로젝트 간 환경변수가 자동 공유된다고 가정하지 않습니다.
+* OFF이면 `q`가 있는 비관리자 경로 요청이 해당 분기에 도달했을 때 HTTP 200, 빈 본문을 반환합니다. `/admin` 경로는 이 OFF 조건의 대상이 아니며 기존 인증·권한 검사는 유지됩니다.
 
 ### 3.3 `donation.ts` 수정
 * **투네이션 후원 자동 적립 활성화 (상단 상수)**:
@@ -248,14 +267,14 @@ curl.exe -i -s -X POST "https://toonation-listener.qscesz0102.workers.dev/start"
 
 ## 5. 3단계: 전수 검증 절차 (Verification Checklist)
 
-복구 완료 후 아래 6개 항목을 터미널에서 순서대로 호출하여 기대 결과와 일치하는지 확인합니다:
+아래는 실행할 검증 절차이며, 이번 문서 수정에서 실행 완료를 의미하지 않습니다. 나이트봇 검증 전 Production 배포 커밋과 두 환경변수의 실제 적용값을 확인합니다. 그 외 항목은 기존 복구 절차를 유지합니다:
 
 | 순번 | 검증 항목 | 명령어 | 기대 응답 |
 | :---: | :--- | :--- | :--- |
 | **1** | **Val Town 메인 헬스체크** | `curl.exe -s "https://aguking-stack.val.run/health"` | `{"ok":true,"service":"aguking-stack"}` |
 | **2** | **투네이션 중계기 상태** | `curl.exe -s "https://toonation-listener.qscesz0102.workers.dev/health"` | `{"ok":true,"connected":true,"stopped":false}` |
 | **3** | **공지 크론 워커 상태** | `curl.exe -s "https://aguking-announce-cron.qscesz0102.workers.dev/"` | `"예약 공지 발송기가 동작 중입니다..."` |
-| **4** | **나이트봇 명령어 정상 복구** | `curl.exe -s "https://aguking-stack.val.run/?ch=아구&q=스택"` | 정상 스택 현황 텍스트 반환 |
+| **4** | **나이트봇 기본 OFF 확인** | `curl.exe -sS -o nightbot-body.txt -w "%{http_code} %{size_download}" --get "https://agu.thenoir.dev/" --data-urlencode "ch=아구" --data-urlencode "q=스택"` | OFF 적용 및 정상 처리 시 `200 0` (본문 0바이트). `1` 적용 시 기존 인증·권한 조건에 따른 명령 응답 |
 | **5** | **🚨 수맘 랭킹 차단 유지 확인** | `curl.exe -s "https://aguking-stack.val.run/?ch=아구&q=수맘"` | **빈 문자열 (`""`) 무음 반환** |
 | **6** | **🚨 수맘시청 차단 유지 확인** | `curl.exe -s "https://aguking-stack.val.run/?ch=아구&q=수맘시청"` | **빈 문자열 (`""`) 무음 반환** |
 
@@ -264,5 +283,6 @@ curl.exe -i -s -X POST "https://toonation-listener.qscesz0102.workers.dev/start"
 ## 6. 비상 셧다운 재적용 (Emergency Shutdown)
 만약 복구 후 다시 모든 기능을 전면 정지해야 할 경우:
 1. `toonation-listener`: `curl.exe -X POST "https://toonation-listener.qscesz0102.workers.dev/stop" -H "x-control-key: shutdown_control_key_20261104"`
-2. `aguk1ing` (Val Town): `main.ts` / `cron.ts` / `notify.ts`의 플래그를 `false`로 되돌리고 배포.
-3. `aguk1ing_cloudflare`: `wrangler.jsonc`의 `crons`를 `[]`로 변경 후 재배포.
+2. 나이트봇만 중지할 때는 두 환경변수의 `1` 설정을 제거하거나 `0`으로 바꾸고 각 대상 프로젝트에 재배포합니다. 소스 기본값만으로 운영 OFF를 단정하지 않습니다.
+3. `aguk1ing` (Val Town): `main.ts` / `cron.ts` / `notify.ts`의 플래그를 `false`로 되돌리고 배포.
+4. `aguk1ing_cloudflare`: `wrangler.jsonc`의 `crons`를 `[]`로 변경 후 재배포.
