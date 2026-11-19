@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.4.26] - 2026-11-19
+
+### Added
+- **나이트봇 운영 가이드 및 런북 추가 (`operation_Guide.md`)**:
+  - 나이트봇 운영 정책, HTTP 요청 경로별 분기, 환경 변수 체크리스트, Vercel cron 및 Cloudflare 공지 cron 운영 가이드 문서화.
+  - 긴급 채팅 중지, 배포 롤백, 데이터 복구 절차 수립.
+
+### Changed
+- **나이트봇 실시간 채팅 명령어 기본 무응답(OFF / Silent) 전환 (`main.ts`, `excel.ts`)**:
+  - 사용자 요청에 따라 모든 나이트봇 실시간 채팅 명령어 응답을 기본 무음(Silent OFF)으로 설정.
+  - `NIGHTBOT_CHAT_COMMANDS_ENABLED = false` 및 `EXCEL_CHAT_COMMANDS_ENABLED = false` 기본값 적용. 필요 시 환경 변수(`NIGHTBOT_CHAT_COMMANDS_ENABLED=1`, `EXCEL_CHAT_COMMANDS_ENABLED=1`)로만 활성화.
+  - 나이트봇 쿼리(`isNightbotQuery`) 처리 중 속도 제한(Rate-Limit), `LockBusyError`, 500 서버 예외 발생 시 에러 메시지 대신 200 OK 빈 응답(`""`)을 반환하여 채팅창 노출 완전 차단.
+- **KST 시각 연산 중앙화 및 코드 경량화 리팩토링 (`shared.ts`, `notify.ts`, `excel.ts`, `announce.ts`, `ops.ts`, `tg_commands.ts`, `main.ts`)**:
+  - `shared.ts`에 KST 시간 처리 함수(`toKstDate`, `toKstIso`, `kstClockNow`, `kstDateNow`, `kstFullNow`, `formatKstClock`, `formatKstStamp`, `formatKstTime`) 전면 일원화.
+  - `notify.ts`, `excel.ts`, `announce.ts`, `ops.ts`, `tg_commands.ts`의 중복 KST 함수 제거 및 `shared.ts`로 통합.
+  - `main.ts` 내 4개 중복 나이트봇 분기 조건을 `isNightbotQuery(url)` 공통 헬퍼로 통합.
+  - 레거시 미사용 파일 `cf-worker.example.js` 삭제 및 `WORKERS.md` 참조 정리.
+- **전체 문서 2026-11-19 최신화 및 레거시/중복 내용 정리**:
+  - `README.md`, `VERCEL_MIGRATION.md`, `RESTORATION_WORKBOOK_20261104.md`, `WORKERS.md`, `AGENTS.md` 일괄 최신화.
+  - `AGENTS.md` 내 구형 Val Town 보일러플레이트(250+줄) 정리 및 Vercel/Node 24 개발 가이드 고도화.
+  - `operation_Guide.md` 내 사설 외부 세션 링크 제거 및 기술 명세 표준화.
+  - 시스템 버전 2.4.26 동기화 (`main.ts`, `package.json`).
+
+### Fixed
+- **Vercel 테스트 스위트 타입 안정성 및 모듈 경로 수정 (`vercel/app_test.ts`, `vercel/driver_test.ts`, `archive/valtown/loader_test.ts`)**:
+  - `vercel/app_test.ts`: Response 본문 다중 읽기(`body already consumed`) 버그 수정.
+  - `vercel/driver_test.ts`: esbuild `BuildOptions` 타입 검사 오류 해결.
+  - `archive/valtown/loader_test.ts`: `integrity.ts` 모듈 상대 경로 수정.
+  - 전체 단위/통합 테스트 198개 전원 통과 (100%).
+
 ## [2.4.25] - 2026-11-14
 
 ### Changed

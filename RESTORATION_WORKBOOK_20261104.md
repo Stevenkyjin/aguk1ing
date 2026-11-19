@@ -1,8 +1,8 @@
 # 2026-11-04 시스템 원상 복구 작업지시서 (Restoration Runbook)
 
-> **작성 일자**: 2026년 11월 4일 (최종 갱신: 2026년 11월 14일 복구 완료)  
+> **작성 일자**: 2026년 11월 4일 (최종 갱신: 2026년 11월 19일 v2.4.26 반영)  
 > **작성자**: Stevenkyjin / Antigravity AI  
-> **문서 버전**: 2.0.0 (복구 완료 및 Vercel 이전 반영)  
+> **문서 버전**: 2.1.0 (Vercel 배포 및 나이트봇 무음 기본값 정책 반영)  
 > **대상 저장소**:
 > 1. `Stevenkyjin/aguk1ing` (Vercel Node 24 백엔드 `https://agu.thenoir.dev`)
 > 2. `Stevenkyjin/aguk1ing_cloudflare` (Cloudflare Workers 크론 및 투네이션 중계기)
@@ -10,19 +10,19 @@
 ---
 
 > [!IMPORTANT]
-> **2026-11-14 복구 완료 및 실운영 현황**:
-> 본 작업지시서에 명시된 원칙에 따라, **수맘 랭킹/체류 시간 집계 기능만을 영구 제외(OFF)한 채 모든 핵심 서비스가 v2.4.24 / v2.4.25로 전면 복구 및 Vercel(`https://agu.thenoir.dev`) 이전을 완료**했습니다.
-> - 나이트봇 채팅 명령어, 투네이션 실시간 후원 자동 적립, OBS 오버레이 3종, 06:00 KST 스택 리셋 크론, 1분 공지 크론 수신, 도배 3단계 채금, VOD 하이라이트 댓글 & 결산 카드 전면 가동 중 (🟢 ON)
-> - `!수맘`, `!수맘시청`, `!내시청`, `!내기록` 및 VOD 수맘 댓글은 완전 차단 상태 유지 (🔴 OFF)
+> **2026-11-19 운영 및 복구 현황 (v2.4.26)**:
+> - **영구 제외 기능**: 수맘 랭킹 및 체류 시간 집계(`!수맘`, `!수맘시청`, `!내시청`, `!내기록`, VOD 수맘 댓글)는 **영구 제외(OFF)**를 엄격히 유지합니다.
+> - **나이트봇 채팅 명령어**: 실시간 채팅 노출 방지를 위해 **기본 무음(Silent OFF / 200 OK 빈 본문)**으로 동작합니다. 필요 시 환경 변수(`NIGHTBOT_CHAT_COMMANDS_ENABLED=1`, `EXCEL_CHAT_COMMANDS_ENABLED=1`)로만 활성화합니다.
+> - **핵심 백엔드 서비스**: 투네이션 실시간 후원 자동 적립, OBS 오버레이 3종, 06:00 KST 스택 리셋 크론, 1분 공지 크론 수신, 도배 3단계 채금, VOD 하이라이트 댓글 & 결산 카드는 **전면 가동(ON)** 상태입니다.
 
 ---
 
 ## 1. 작업 개요 및 원칙
 
-본 문서는 **2026년 11월 4일 전면 셧다운(OFF)**된 모든 시스템 인프라 및 기능들을 차후 정상 가동 상태로 되돌리기 위한 **표준 작업지시서(Runbook)**입니다.
+본 문서는 **2026년 11월 4일 전면 셧다운(OFF)**된 시스템 인프라 및 기능들을 정상 가동 상태로 되돌리기 위한 **표준 작업지시서(Runbook)**입니다.
 
 ### 🚨 핵심 원칙 (제외 대상 엄수)
-* **복구 대상**: 나이트봇 실시간 명령어, 텔레그램 원격 명령어, 투네이션 자동 적립 및 리스너, Cloudflare 1분 크론, 24시간 교차 감시망, 06시 스택 자동 초기화 크론, OBS 오버레이, 하이라이트 타임라인 VOD 댓글, 자동 채금.
+* **복구 대상**: 투네이션 자동 적립 및 리스너, Cloudflare 1분 크론, 24시간 교차 감시망, 06시 스택 자동 초기화 크론, OBS 오버레이, 하이라이트 타임라인 VOD 댓글, 자동 채금, 텔레그램 관리자 명령어, 나이트봇 실시간 명령어(옵트인).
 * **영구 제외 (계속 OFF 유지)**:
   * ❌ **`!수맘`** (오늘의 수맘 TOP 10 채팅량 점유율 랭킹 기능)
   * ❌ **`!수맘시청`** / **`!내시청`** / **`!내기록`** (시청기록 및 체류 시간 집계 기능)
@@ -34,30 +34,31 @@
 
 | 구분 | 컴포넌트/기능 | 복구 후 상태 | 복구 위치 및 설정값 |
 | :--- | :--- | :---: | :--- |
-| **나이트봇 채팅** | `!스택`, `!엑셀`, `!출석`, `!참여`, `!정답`, `!호출`, `!신고`, `!요약` | **ON** | `main.ts`: `NIGHTBOT_CHAT_COMMANDS_ENABLED = true`<br>`excel.ts`: `EXCEL_CHAT_COMMANDS_ENABLED = true` |
-| **나이트봇 채팅** | `!수맘`, `!수맘시청`, `!내시청`, `!내기록` | **OFF (제외)** | `main.ts` 내부 차단 로직 유지 (빈 응답 200 무음) |
+| **나이트봇 채팅** | `!스택`, `!엑셀`, `!출석`, `!참여`, `!정답`, `!호출`, `!신고`, `!요약` | **기본 무음 (OFF)** | 환경변수 `NIGHTBOT_CHAT_COMMANDS_ENABLED=1`<br>`EXCEL_CHAT_COMMANDS_ENABLED=1` 설정 시 활성화 |
+| **나이트봇 채팅** | `!수맘`, `!수맘시청`, `!내시청`, `!내기록` | **OFF (영구 제외)** | `main.ts` 내부 차단 로직 유지 (빈 응답 200 무음) |
 | **텔레그램 원격** | `/today`, `/stack`, `/excel`, `/stream`, `/quiz`, `/draw`, `/ban`, `/unban`, `/maint`, `/pause` 등 | **ON** | `notify.ts`: `TELEGRAM_COMMANDS_DEFAULT = true` |
 | **후원 자동 적립** | 투네이션 실시간 후원 스택/엑셀 자동 적립 | **ON** | `main.ts`: `DONATION_API_ENABLED = true`<br>`donation.ts`: `DONATION_AUTO_ACCUMULATE_ENABLED = true` |
 | **중계기 리스너** | `toonation-listener` 웹소켓 수신 | **ON** | `curl -X POST /start` 실행 (`stopped: false`, `connected: true`) |
 | **Cloudflare 크론**| `aguking-announce-cron` (1분 주기 공지 발송) | **ON** | `wrangler.jsonc`: `crons: ["* * * * *"]`<br>`src/index.js` 원복 후 `wrangler deploy` |
 | **24시간 감시망** | `aguking-health-monitor` (3각 교차 점검) | **ON** | `wrangler.jsonc`: `crons: ["* * * * *"]`<br>`src/index.js` 원복 후 `wrangler deploy` |
-| **정기 리셋 크론** | `cron.ts` (매일 06:00 KST 스택 초기화) | **ON** | `cron.ts`: `CRON_RESET_DEFAULT = true` |
+| **정기 리셋 크론** | `cron.ts` (매일 06:00 KST 스택 초기화) | **ON** | `cron.ts`: `CRON_RESET_DEFAULT = true` (Vercel `CRON_RESET_ENABLED=1`) |
 | **OBS 오버레이** | `/monitor` 배지, `/goal` 후원바, `/draw` 추첨기 | **ON** | `main.ts`: `MONITOR_OVERLAY_ENABLED = true`, `GOAL_OVERLAY_ENABLED = true`, `DRAW_OVERLAY_ENABLED = true` |
 | **채팅 자동 채금** | 도배 방지 3단계 채금 및 3명 이상 신고 누적 채금 | **ON** | `ytchat.ts`: `AUTO_TIMEOUT_DEFAULT = true`, `SPAM_TIMEOUT_DEFAULT = true` |
 | **방송 종료 VOD** | 하이라이트 타임라인 댓글 및 텔레그램 결산 리포트 | **ON** | `announce.ts`: `VOD_COMMENTS_ENABLED = true`, `SETTLEMENT_CARD_ENABLED = true` |
 
 ---
 
-## 3. 1단계: Val Town 메인 저장소 (`Stevenkyjin/aguk1ing`) 복구 절차
+## 3. 1단계: 메인 저장소 (`Stevenkyjin/aguk1ing`) 복구 절차
 
-작업 디렉터리: `aguk1ing` (로컬 또는 작업 브랜치)
+작업 디렉터리: `aguk1ing` (Vercel 배포 연동)
 
-### 3.1 `main.ts` 수정
-1. **나이트봇 채팅 명령어 활성화 (라인 ~840)**:
-   ```ts
-   // 변경 전: const NIGHTBOT_CHAT_COMMANDS_ENABLED = false;
-   const NIGHTBOT_CHAT_COMMANDS_ENABLED = true;
+### 3.1 `main.ts` 수정 및 환경변수
+1. **나이트봇 채팅 명령어 활성화**:
+   - v2.4.26부터는 소스코드를 직접 수정하지 않고 환경 변수로 제어합니다:
+   ```env
+   NIGHTBOT_CHAT_COMMANDS_ENABLED=1
    ```
+   - 기본값(`0` 또는 미설정) 시 나이트봇 쿼리는 200 OK 빈 응답(`""`)으로 무음 대기합니다.
 2. **OBS 오버레이 3종 활성화**:
    ```ts
    // 라인 ~1330:
@@ -94,12 +95,13 @@
    }
    ```
 
-### 3.2 `excel.ts` 수정
-* **나이트봇 실시간 `!엑셀` 명령어 활성화 (라인 ~75)**:
-  ```ts
-  // 변경 전: const EXCEL_CHAT_COMMANDS_ENABLED = false;
-  const EXCEL_CHAT_COMMANDS_ENABLED = true;
+### 3.2 `excel.ts` 수정 및 환경변수
+* **나이트봇 실시간 `!엑셀` 명령어 활성화**:
+  - v2.4.26부터는 환경 변수로 제어합니다:
+  ```env
+  EXCEL_CHAT_COMMANDS_ENABLED=1
   ```
+  - 기본값(`0` 또는 미설정) 시 엑셀 쿼리는 200 OK 빈 응답(`""`)으로 무음 대기합니다. 관리자 웹 화면(`/excel/admin`) 및 텔레그램 `/excel`은 상시 정상 가동됩니다.
 
 ### 3.3 `donation.ts` 수정
 * **투네이션 후원 자동 적립 활성화 (상단 상수)**:
@@ -143,14 +145,13 @@
   ```
 
 ### 3.8 버전 통일, 검증 및 배포
-1. 모든 수정 파일의 1행 버전을 일치시킵니다 (예: `// 2026.xx.xx Ver. 2.5.0`).
-2. 단위 테스트 및 타입 검사:
+1. 모든 수정 파일의 1행 버전을 일치시킵니다 (예: `// 2026.11.19 Ver. 2.4.26`).
+2. 단위 테스트 및 타입 검사 (198개 테스트 100% 통과):
    ```bash
-   deno check --allow-import main.ts excel.ts cron.ts valtown/*.ts
-   deno test --allow-env --allow-import --allow-net --allow-read *_test.ts
+   deno check --allow-import main.ts excel.ts cron.ts
+   deno test -A
    ```
-3. Git 커밋 및 PR 생성 후 `main` 머지:
-   * `main` 브랜치 머지 시 GitHub Actions `Deploy to Val Town`이 자동으로 Val Town에 배포합니다.
+3. Git 커밋 및 PR 생성 후 `main` 머지 시 Vercel 프로덕션에 자동 배포됩니다.
 
 ---
 

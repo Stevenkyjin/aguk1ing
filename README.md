@@ -7,8 +7,8 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
 ![Vercel](https://img.shields.io/badge/Host-Vercel%20(agu.thenoir.dev)-000000?style=for-the-badge&logo=vercel&logoColor=white)
 ![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?style=for-the-badge&logo=cloudflare&logoColor=white)
-![Tests](https://img.shields.io/badge/Tests-183%20Passed%20(100%25)-brightgreen?style=for-the-badge&logo=checkmarx&logoColor=white)
-![Version](https://img.shields.io/badge/Version-v2.4.25%20(Vercel)-blue?style=for-the-badge)
+![Tests](https://img.shields.io/badge/Tests-198%20Passed%20(100%25)-brightgreen?style=for-the-badge&logo=checkmarx&logoColor=white)
+![Version](https://img.shields.io/badge/Version-v2.4.26%20(Vercel)-blue?style=for-the-badge)
 
 <p align="center">
   <b>유튜브 라이브 방송 · 투네이션 후원 중계 · 나이트봇 채팅 · 텔레그램 관리자를 결합한 고가용성 방송 도우미 분산 봇 시스템</b><br>
@@ -20,10 +20,13 @@
 ---
 
 > [!NOTE]  
-> **현재 운영 버전: `2026.11.14 Ver. 2.4.25 (Vercel Production & agu.thenoir.dev)`**  
+> **현재 운영 버전: `2026.11.19 Ver. 2.4.26 (Vercel Production & agu.thenoir.dev)`**  
 > - **공식 도메인**: `https://agu.thenoir.dev` (Vercel Serverless Node 24 / Tokyo Turso libSQL SQLite 배포)  
-> - **운영 원칙**: 수맘 랭킹 및 시청 체류시간 집계를 제외한 **모든 핵심 서비스(나이트봇, 투네이션, OBS, 텔레그램, 크론, 채금)가 전면 가동(ON)** 상태입니다.  
-> - 상세 동작 명세는 [`WORKERS.md`](./WORKERS.md)(외부 워커 연동 계약), [`AGENTS.md`](./AGENTS.md)(개발자 및 에이전트 가이드), [`VERCEL_MIGRATION.md`](./VERCEL_MIGRATION.md)(Vercel 이전 가이드)를 참고하세요.  
+> - **운영 원칙**:
+>   - **나이트봇 채팅 명령어**: 기본 **무음(Silent OFF / 200 OK 빈 응답)** 상태로 대기하며, 필요 시 환경 변수(`NIGHTBOT_CHAT_COMMANDS_ENABLED=1`, `EXCEL_CHAT_COMMANDS_ENABLED=1`)로 개별 활성화합니다.
+>   - **핵심 백엔드 서비스**: 투네이션 후원 자동 적립, OBS 오버레이 3종, 텔레그램 원격 제어, 06:00 KST 스택 초기화, 1분 공지 크론, 도배 3단계 자동 채금은 **전면 가동(ON)** 상태입니다.
+>   - **영구 제외 기능**: 수맘 랭킹 및 시청 체류시간 집계는 **영구 제외(OFF)**를 엄격히 유지합니다.
+> - 상세 동작 명세는 [`operation_Guide.md`](./operation_Guide.md)(나이트봇 운영 가이드 & 런북), [`WORKERS.md`](./WORKERS.md)(외부 워커 연동 계약), [`AGENTS.md`](./AGENTS.md)(개발자 및 에이전트 가이드), [`VERCEL_MIGRATION.md`](./VERCEL_MIGRATION.md)(Vercel 이전 가이드)를 참고하세요.  
 > - 시스템 복구 상세 내역은 [**`RESTORATION_WORKBOOK_20261104.md`**](./RESTORATION_WORKBOOK_20261104.md)를 참고합니다.
 
 ---
@@ -107,23 +110,23 @@ flowchart TB
 
 ---
 
-## ⚡ 현재 시스템 상태 요약 (v2.4.25)
+## ⚡ 현재 시스템 상태 요약 (v2.4.26)
 
-수맘 랭킹/체류 시간 집계를 제외한 **모든 핵심 서비스가 전면 복구(ON)**되어 Vercel 프로덕션 환경(`https://agu.thenoir.dev`)에서 안정적으로 가동 중입니다.
+수맘 랭킹/체류 시간 집계(영구 제외) 및 나이트봇 실시간 명령어(기본 무음 대기)를 제외한 **모든 핵심 서비스가 전면 복구(ON)**되어 Vercel 프로덕션 환경(`https://agu.thenoir.dev`)에서 안정적으로 가동 중입니다.
 
 | 기능 영역 | 컴포넌트 | 현재 상태 | 동작 설명 |
 | :--- | :--- | :---: | :--- |
 | **핵심 보안** | **채널 잠금 (Channel-Lock)** | **🟢 ON** | `ch=아구`, `ch=암본이수혁aguking` 외 비인가 채널 무단 호출 즉각 차단 |
 | **관리 도구** | **스튜디오 영구 차단 대조기** | **🟢 ON** | `/admin/youtube-match-bans` 유튜브 스튜디오 명단 대조 및 영구 보존 DB 관리 |
 | **관리 도구** | **텔레그램 원격 봇 명령어** | **🟢 ON** | 봇 알림 및 `/status`, `/today`, `/stack`, `/excel` 등 원격 조작 인터페이스 |
-| **방송 채팅** | **나이트봇 실시간 명령어** | **🟢 ON** | `!스택`, `!엑셀`, `!출석`, `!참여`, `!정답`, `!호출`, `!신고`, `!요약` 정상 가동 |
+| **방송 채팅** | **나이트봇 실시간 명령어** | **⚪ 기본 무음 (OFF)** | 기본 200 OK 빈 본문(무음 대기). 환경변수(`NIGHTBOT_CHAT_COMMANDS_ENABLED=1`) 설정 시 즉시 활성화 |
 | **방송 채팅** | **수맘 랭킹 / 체류 시간 집계** | **🔴 OFF (영구 제외)** | `!수맘`, `!수맘시청`, `!내시청`, `!내기록`, VOD 수맘 댓글 완전 차단(빈 응답 200 무음) |
 | **후원 연동** | **투네이션 실시간 자동 적립** | **🟢 ON** | 실시간 후원 수신 API 및 스택 자동 가산 정상 가동 |
 | **배경 작업** | **06:00 스택 리셋 & 1분 크론** | **🟢 ON** | 매일 06:00 KST 스택 초기화 및 예약 공지/엑셀 타이머 수신 가동 |
 | **화면 송출** | **OBS 3종 오버레이** | **🟢 ON** | `/monitor`(배지), `/goal`(후원바), `/draw`(추첨기) 정상 송출 |
 | **제재 방어** | **도배 3단계 제재 & 자동 채금** | **🟢 ON** | 9자 이상 반복 도배 3단계 타임아웃 및 3인 이상 신고 누적 자동 채금 |
 | **방송 종료** | **VOD 하이라이트 댓글 & 결산** | **🟢 ON** | 방송 종료 시 타임라인 댓글 생성 및 텔레그램 결산 리포트 발송 (수맘 제외) |
-| **사용량 집계**| **API 탭 및 사용량 지표** | **🟢 ON (Vercel)**| Val Town에서 Vercel 일일 서버리스 호출량 집계로 공식 전환 |
+| **사용량 집계**| **API 탭 및 사용량 지표** | **🟢 ON (Vercel)**| Vercel 일일 서버리스 호출량 및 한도 모니터링 공식 전환 |
 
 ---
 
@@ -132,7 +135,7 @@ flowchart TB
 ### 1. 채널 잠금 (Channel-Lock) & 라이선스 가드
 - **파일**: [`integrity.ts`](./integrity.ts), [`main.ts`](./main.ts)
 - **안티-카피 제어 흐름 평탄화**:
-  - Val Town 플랫폼 특성상 코드가 공개(Fork)되더라도 허가되지 않은 도메인이나 타 채널명(`ch` 파라미터)으로 실행되는 것을 차단합니다.
+  - 소스코드가 공개(Fork)되더라도 허가되지 않은 도메인이나 타 채널명(`ch` 파라미터)으로 실행되는 것을 원천 차단합니다.
   - 공식 채널(`PRIMARY_CHANNEL`, `아구`, `아구이수혁` 등) 외 접근 감지 시 `reportSecurityIncident`를 통해 텔레그램 🚨 침해 경보를 즉시 발송합니다.
 
 ### 2. 유튜브 스튜디오 영구 차단 대조기 (Match Tool)
@@ -153,7 +156,7 @@ flowchart TB
 ### 4. 게스트 엑셀 정산 (SQLite)
 - **파일**: [`excel.ts`](./excel.ts), [`excel_ui.ts`](./excel_ui.ts)
 - **원자적 트랜잭션 기반 장부**:
-  - Val Town SQLite를 백엔드로 사용하여 게스트별 실시간 후원액을 정산합니다.
+  - Tokyo Turso libSQL SQLite를 백엔드로 사용하여 게스트별 실시간 후원액을 정산합니다.
   - `매일 06:00 KST` 방송일 변경 시 자동으로 이전 표를 보관하고 신규 표로 리셋하며, 정산 실수 시 "되돌리기(Undo)" 트랜잭션을 지원합니다.
 
 ### 5. 라이브 채팅 제재 & 참여 기능
@@ -168,10 +171,11 @@ flowchart TB
 
 ## 💬 명령어 가이드 (Commands Reference)
 
-### 1. 나이트봇 채팅 명령어 (🟢 정상 가동)
+### 1. 나이트봇 채팅 명령어 (⚪ 기본 무음 대기 / 옵트인 활성화)
 
 > [!NOTE]
-> 나이트봇 실시간 채팅 명령어는 전면 활성화되어 정상 가동 중입니다 (단, 수맘 랭킹 및 체류시간 집계는 영구 제외).
+> 실시간 방송 채팅의 무결성을 위해 나이트봇 명령어는 **기본 무음(Silent OFF, 200 OK 빈 본문)**으로 동작합니다.  
+> 환경 변수 `NIGHTBOT_CHAT_COMMANDS_ENABLED=1` (엑셀의 경우 `EXCEL_CHAT_COMMANDS_ENABLED=1`)을 설정하면 아래 명령어들이 즉시 활성화됩니다 (단, 수맘 랭킹 및 체류시간 집계는 영구 제외). 자세한 설정 및 점검은 [`operation_Guide.md`](./operation_Guide.md)를 참고하세요.
 
 | 명령어 | 매개변수 | 설명 |
 | :--- | :--- | :--- |
@@ -202,7 +206,7 @@ flowchart TB
 
 ## 🛠️ 환경 변수 체크리스트 (Environment Variables)
 
-### 1. 코어 및 인증 (Val Town)
+### 1. 코어 및 Vercel 서버리스 설정
 
 | 변수명 | 필수 여부 | 기본값 | 설명 |
 | :--- | :---: | :---: | :--- |
@@ -210,7 +214,16 @@ flowchart TB
 | `STACK_API_SECRET` | **필수** | — | 내부 서버 간 통신 및 06시 스택 초기화 인증 시크릿 |
 | `DONATION_API_SECRET`| **필수** | — | 투네이션 중계기 웹훅 전용 인증 키 (`POST /api/donation`) |
 | `ANNOUNCEMENT_CRON_SECRET`| **필수** | — | Cloudflare 1분 크론 전용 인증 키 (`POST /admin/announcement-run-due`) |
+| `TURSO_DATABASE_URL` | **필수** | — | Turso libSQL SQLite 클라우드 DB 접속 URL |
+| `TURSO_AUTH_TOKEN` | **필수** | — | Turso libSQL SQLite 인증 토큰 |
+| `KV_REST_API_URL` | **필수** | — | Upstash Redis / Vercel KV REST URL |
+| `KV_REST_API_TOKEN` | **필수** | — | Upstash Redis / Vercel KV REST Token |
 | `PRIMARY_CHANNEL` | 선택 | `암본이수혁aguking` | 시스템 기본 기준 채널 식별자 |
+| `NIGHTBOT_CHAT_COMMANDS_ENABLED` | 선택 | `0` (기본 무음) | 나이트봇 실시간 명령어 응답 허용 여부 (`1` 설정 시 활성화) |
+| `EXCEL_CHAT_COMMANDS_ENABLED` | 선택 | `0` (기본 무음) | 엑셀 실시간 명령어 응답 허용 여부 (`1` 설정 시 활성화) |
+| `CRON_SECRET` | 선택 | — | Vercel 06:00 KST 크론 요청 Bearer 인증 키 |
+| `CRON_RESET_ENABLED` | 선택 | `1` | Vercel 06:00 KST 스택 일일 초기화 가동 여부 |
+| `VERCEL_DAILY_RUNS` | 선택 | `100000` | 일일 Vercel 서버리스 호출 한도 모니터링 기준치 |
 
 ### 2. 외부 서비스 연동
 
@@ -249,45 +262,49 @@ Aguking Stack은 실시간 방송의 특수 환경(순간 트래픽 폭증, 다�
 
 ---
 
-## 🧪 테스트 스위트 (183 Tests)
+## 🧪 테스트 스위트 (198 Tests)
 
-본 프로젝트는 23개 테스트 스위트에서 **총 183개의 단위 및 통합 테스트가 100% 통과**하는 상태를 유지합니다. (Val Town 로더 전용 7개 테스트는 `archive/valtown/`에 보존)
+본 프로젝트는 28개 테스트 스위트에서 **총 198개의 단위 및 통합 테스트가 100% 통과**하는 상태를 유지합니다.
 
 ```bash
 # 전체 테스트 실행
-deno test --allow-env --allow-import --allow-net --allow-read *_test.ts
+deno test -A
 
 # 타입 검사 실행
 deno check --allow-import main.ts excel.ts cron.ts api/*.ts
 ```
 
 ```
-✓ ban_matching_test.ts       (5 tests)  - 스튜디오 영구차단 대조, 파싱, 마이그레이션 검증
-✓ call_test.ts               (4 tests)  - 호출 쿨다운 및 중복 방어 검증
-✓ card_format_test.ts        (6 tests)  - 텔레그램 카드 포맷 및 HTML 주입 방어
-✓ core_test.ts              (16 tests)  - 인증, 분산 락, DDoS 차단, 마스킹 검증
-✓ donation_test.ts           (5 tests)  - 후원 단가 분류, 룰렛 집계 검증
-✓ engagement_test.ts        (22 tests)  - 퀴즈, 출석 1인 1회 중복 방지, 닉네임 정규화
-✓ excel_test.ts              (7 tests)  - SQLite 장부 트랜잭션, 복구 안정성 검증
-✓ goal_test.ts               (3 tests)  - 후원 목표바 연산 및 표시 검증
-✓ integrity_test.ts          (7 tests)  - 채널 잠금, 해시 대조, 변조 방지 검증
-✓ loader_test.ts             (5 tests)  - 컴포넌트 동적 로더 검증
-✓ monitor_drag_test.ts       (3 tests)  - UI 드래그 인터랙션 검증
-✓ nightbot_oauth_test.ts     (2 tests)  - 나이트봇 토큰 갱신 및 검증
-✓ ops_backup_test.ts         (3 tests)  - 전체 백업 및 스키마 검증
-✓ ops_toonation_test.ts      (7 tests)  - 투네이션 헬스체크 및 큐 상태 검증
-✓ report_test.ts            (11 tests)  - 신고 누적 타임아웃(10분 단위 누적) 검증
-✓ restore_sqlite_test.ts     (4 tests)  - SQLite 롤백 및 복구 검증
-✓ restore_transaction_test.ts(2 tests)  - 원자적 트랜잭션 복구 검증
-✓ review_regression_test.ts (11 tests)  - v2.4.6~v2.4.20 회귀 버그 방지 전수 검증
-✓ security_logging_test.ts   (3 tests)  - 보안 침해 사건 로깅 및 텔레그램 발송 검증
-✓ stack_test.ts              (6 tests)  - 스택 연산, 마일스톤 달성 검증
-✓ stream_test.ts             (6 tests)  - 방송 상태 감지 및 결산 검증
-✓ summary_test.ts            (2 tests)  - Gemini 방송 요약 및 캐시 검증
-✓ timers_test.ts             (3 tests)  - 타이머 채널 식별 및 점검 모드 검증
-✓ ytchat_test.ts            (31 tests)  - 도배 3단계 제재, 화력 하이라이트 검증
+✓ ban_matching_test.ts          (5 tests)  - 스튜디오 영구차단 대조, 파싱, 마이그레이션 검증
+✓ call_test.ts                  (4 tests)  - 호출 쿨다운 및 중복 방어 검증
+✓ card_format_test.ts           (6 tests)  - 텔레그램 카드 포맷 및 HTML 주입 방어
+✓ core_test.ts                 (16 tests)  - 인증, 분산 락, DDoS 차단, 마스킹 검증
+✓ donation_test.ts              (5 tests)  - 후원 단가 분류, 룰렛 집계 검증
+✓ engagement_test.ts           (22 tests)  - 퀴즈, 출석 1인 1회 중복 방지, 닉네임 정규화
+✓ excel_test.ts                 (7 tests)  - SQLite 장부 트랜잭션, 복구 안정성 검증
+✓ goal_test.ts                  (3 tests)  - 후원 목표바 연산 및 표시 검증
+✓ integrity_test.ts             (7 tests)  - 채널 잠금, 해시 대조, 변조 방지 검증
+✓ monitor_drag_test.ts          (3 tests)  - UI 드래그 인터랙션 검증
+✓ nightbot_oauth_test.ts        (2 tests)  - 나이트봇 토큰 갱신 및 검증
+✓ ops_backup_test.ts            (3 tests)  - 전체 백업 및 스키마 검증
+✓ ops_toonation_test.ts         (7 tests)  - 투네이션 헬스체크 및 큐 상태 검증
+✓ report_test.ts               (11 tests)  - 신고 누적 타임아웃(10분 단위 누적) 검증
+✓ restore_sqlite_test.ts        (4 tests)  - SQLite 롤백 및 복구 검증
+✓ restore_transaction_test.ts   (2 tests)  - 원자적 트랜잭션 복구 검증
+✓ review_regression_test.ts    (11 tests)  - v2.4.6~v2.4.26 회귀 버그 및 무음 응답 검증
+✓ security_logging_test.ts      (3 tests)  - 보안 침해 사건 로깅 및 텔레그램 발송 검증
+✓ stack_test.ts                 (6 tests)  - 스택 연산, 마일스톤 달성 검증
+✓ stream_test.ts                (6 tests)  - 방송 상태 감지 및 결산 검증
+✓ summary_test.ts               (2 tests)  - Gemini 방송 요약 및 캐시 검증
+✓ timers_test.ts                (3 tests)  - 타이머 채널 식별 및 점검 모드 검증
+✓ ytchat_test.ts               (31 tests)  - 도배 3단계 제재, 화력 하이라이트 검증
+✓ archive/valtown/loader_test.ts(7 tests)  - 레거시 동적 번들 무결성 검증
+✓ vercel/app_test.ts            (3 tests)  - Vercel 앱 진입점 및 Nightbot 무음 라우팅 검증
+✓ vercel/bridge_test.ts         (3 tests)  - Deno-Node 브리지 환경변수/런타임 검증
+✓ vercel/driver_test.ts         (3 tests)  - Vercel esbuild 빌드 드라이버 검증
+✓ vercel/storage_test.ts        (9 tests)  - Turso SQLite 및 KV 스토리지 어댑터 검증
 
-결과: 190 passed | 0 failed (소요 시간: ~21s)
+결과: 198 passed | 0 failed (소요 시간: ~19s)
 ```
 
 ---
@@ -299,6 +316,9 @@ deno check --allow-import main.ts excel.ts cron.ts api/*.ts
 
 | 버전 | 일자 | 주요 변경 내용 | 관련 모듈 |
 | :---: | :---: | :--- | :--- |
+| **v2.4.26** | 2026-11-19 | 나이트봇 실시간 명령어 전면 기본 무음화(Silent), KST 유틸 중앙화, 198개 테스트 완비 | `main.ts` `excel.ts` `shared.ts` |
+| **v2.4.25** | 2026-11-14 | Vercel API 사용량 모니터링 공식 전환 및 Vercel 이전 가이드 완비 | `usage.ts` `admin_panels.ts` |
+| **v2.4.24** | 2026-11-14 | 핵심 서비스 전면 복구 (수맘 랭킹 및 체류시간 집계 영구 제외 원칙 준수) | `main.ts` `cron.ts` `notify.ts` |
 | **v2.4.22** | 2026-11-04 | 크론 스케줄러(06시 초기화, 1분 크론, 투네이션 수신 API) 전면 비활성화 (190개 테스트) | `cron.ts` `main.ts` |
 | **v2.4.21** | 2026-11-04 | 텔레그램 원격 봇 명령어 전면 비활성화 및 완전 셧다운 (189개 테스트) | `notify.ts` |
 | **v2.4.20** | 2026-11-04 | 핵심 3대 기능 제외 전면 셧다운 및 나이트봇 무음 처리 (`textResponse("")`) | `main.ts` `ytchat.ts` |

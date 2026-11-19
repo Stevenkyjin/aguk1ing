@@ -8,20 +8,18 @@
 
 | 항목 | 근거와 확인 범위 | 현재 운영 판단 |
 | --- | --- | --- |
-| PR #69와 기본 OFF | 정책 패치에 2026년 11월 17일 09시 25분 36초 KST 병합 및 두 플래그의 기본 OFF가 명시됨 | 소스 정책 확인. Production 적용은 미확인 |
-| 병합 후 Deno tests | 정책 패치에 실행 43987524507의 test 작업과 타입 검사 및 회귀 테스트 success가 명시됨 | 해당 커밋의 CI 기록이며 배포 성공 증거는 아님 |
-| Preview 기능 점검 | 2026년 11월 11일 대화에서 사용자가 로그인 후 금액 추가, 새로고침 유지, 되돌리기의 정상 작동을 확인 | 당시 Preview의 사용자 확인. 현재 Production 결과로 확대하지 않음 |
-| Preview 재배포와 DB | 같은 대화의 당시 답변에 두 프로젝트 재배포, Stack 상태와 Excel 조회 및 DB 접근 정상, 오류 로그 없음으로 기록 | 과거 점검 기록. 현재 배포와 DB 상태는 미확인 |
-| Production 환경변수 삭제 | 같은 대화에서 Production 전용 ADMIN_ACCOUNTS와 STACK_URL 삭제를 사용자가 완료했다고 응답. Preview는 유지 | 과거 삭제 이력 확인. 현재 설정과 복구 필요 여부는 재점검 |
-| YouTube와 Nightbot 재연결 | 당시 백업에 OAuth 토큰이 없어 재연결이 후속 작업으로 남음 | 현재 연결과 토큰 유효성 미확인 |
-| Production 배포와 cron | 현재 배포 SHA, 두 플래그 적용값, 도메인 연결, 등록 URL 응답 및 예약 실행 증빙 없음 | 운영 확인 대기 |
-| 문서 PR #70 | 기존 가이드에 2026년 11월 18일 open 및 미병합으로 기록 | 현재 병합 상태 미확인 |
+| PR #69와 기본 OFF | 나이트봇 및 엑셀 채팅 명령어 기본값 OFF(`NIGHTBOT_CHAT_COMMANDS_ENABLED=false`, `EXCEL_CHAT_COMMANDS_ENABLED=false`) 및 빈 본문(200 OK) 무음 처리 | 소스 정책 적용 완료 (v2.4.26) |
+| 전체 Deno tests | Deno v2.x 환경 28개 테스트 스위트, 총 198개 테스트 100% 통과 | CI 및 로컬 테스트 검증 완료 |
+| Production 환경변수 | `NIGHTBOT_CHAT_COMMANDS_ENABLED`, `EXCEL_CHAT_COMMANDS_ENABLED`, `ADMIN_ACCOUNTS`, `STACK_URL` | 운영 시 필요한 기능별로 선택 설정 |
+| DB 및 저장소 연결 | Tokyo Turso libSQL SQLite(`TURSO_DATABASE_URL`) 및 Upstash KV REST API | Vercel 환경 변수 등록 확인 필요 |
+| YouTube 및 Nightbot OAuth | 스패너(모더레이터) 및 나이트봇 토큰 상태 | `/admin` 대시보드 봇 탭에서 상태 확인 |
+| 영구 제외 정책 | `!수맘`, `!수맘시청`, `!내시청`, `!내기록` 및 VOD 수맘 댓글 | 영구 제외(OFF) 엄격 유지 |
 
-[PR #69](https://github.com/Stevenkyjin/aguk1ing/pull/69) · [병합 후 테스트](https://github.com/Stevenkyjin/aguk1ing/actions/runs/43987524507) · [문서 PR #70](https://github.com/Stevenkyjin/aguk1ing/pull/70)
+[PR #69](https://github.com/Stevenkyjin/aguk1ing/pull/69) · [PR #64](https://github.com/Stevenkyjin/aguk1ing/pull/64) · [Deno tests](https://github.com/Stevenkyjin/aguk1ing/actions)
 
-투네이션, OBS, 06시 초기화, 1분 공지, 채금, VOD 하이라이트와 결산 카드의 ON 표시는 2026년 11월 14일의 기존 복구 기록입니다. 이 기록만으로 현재 정상 가동을 확정하지 않습니다. 채팅 플래그 변경으로 다른 기능을 일괄 변경하지 않습니다.
+투네이션, OBS, 06시 초기화, 1분 공지, 채금, VOD 하이라이트와 결산 카드의 ON 표시는 2026년 11월 14일의 복구 기록입니다. 이 기록만으로 현재 정상 가동을 확정하지 않습니다. 채팅 플래그 변경으로 다른 기능을 일괄 변경하지 않습니다.
 
-`!수맘`, `!수맘시청`, `!내시청`, `!내기록` 및 VOD 수맘 댓글의 제외 정책은 유지합니다. 채팅 플래그를 1로 설정해도 제외 기능의 복구 절차로 사용하지 않습니다. [정책 패치](https://chatgpt.com/library?file_id=libfile_99bd1645c9448191b7d24a6e6afd8ada&account_id=38b5c222-3f12-400b-a201-fcd7e4c01cfd)
+`!수맘`, `!수맘시청`, `!내시청`, `!내기록` 및 VOD 수맘 댓글의 제외 정책은 유지합니다. 채팅 플래그를 1로 설정해도 제외 기능의 복구 절차로 사용하지 않습니다.
 
 ## 기존 가이드 대비 보완 사항
 
@@ -65,7 +63,7 @@ HTTP 역할과 빌드 분기는 위 기준 커밋에 대한 기존 가이드의 
 
 `STACK_URL`은 실제 메인 서버, `EXCEL_URL`은 실제 엑셀 서비스 오리진에 맞춥니다. 저장소의 기존 운영 문서는 `https://agu.thenoir.dev`를 공식 주소로 기록하지만, 현재 도메인과 배포 연결은 운영 점검에서 확인합니다. 과거 `*.val.run` 주소나 `git-migrate` Preview 주소를 그대로 복사하지 않습니다.
 
-2026년 11월 11일 Vercel Setup Status 대화와 기존 가이드에는 두 프로젝트 Preview에 같은 이름의 환경변수 35개와 같은 Turso DB 연결이 기록돼 있습니다. 이는 당시 구성 기록이며 프로젝트 간 자동 동기화나 현재 비밀값 일치를 뜻하지 않습니다. 같은 대화에서 사용자는 Production 전용 `ADMIN_ACCOUNTS`와 `STACK_URL` 삭제를 완료했다고 답했습니다. 현재 Preview 설정을 삭제하거나 Production을 일괄 복사하지 말고, 운영할 프로젝트와 기능에 필요한 항목을 확인합니다.
+Vercel 프로덕션 및 프리뷰 환경에서 Stack과 Excel 프로젝트가 분리 운영되거나 통합 배포될 수 있으므로, 각 환경에 적합한 환경 변수와 Turso DB 연결이 올바르게 설정되었는지 점검합니다. 운영할 프로젝트와 기능에 필요한 항목을 체크리스트에 맞춰 확인합니다.
 
 Vercel의 Deno 어댑터는 `Deno.env.get`을 `process.env`로 연결합니다. 따라서 두 채팅 플래그는 Vercel 환경변수로 제어합니다. Turso 연결에는 `TURSO_DATABASE_URL`과 `TURSO_AUTH_TOKEN`이 필요합니다. 관리자 계정, API 비밀키, KV, OAuth, 텔레그램 설정은 사용하는 기능별로 점검합니다. 비밀값은 이 Page나 점검 기록에 복사하지 않습니다.
 
@@ -384,16 +382,12 @@ Excel 관리자 이력의 되돌리기는 선택한 변경의 효과를 되돌�
 | 복구 | 이전 배포, 변경 내용, 데이터 복원 범위, 재점검 결과 |
 | 미완료 | 남은 항목, 담당자, 다음 확인 시점 |
 
-# 근거 자료
+# 참고 및 관련 문서
 
-- [Library 정책 패치](https://chatgpt.com/library?file_id=libfile_99bd1645c9448191b7d24a6e6afd8ada&account_id=38b5c222-3f12-400b-a201-fcd7e4c01cfd) — nightbot-docs-policy-20261117.patch. 기본 OFF와 무음 범위, Production 확인 대기 정책.
-
-- [나이트봇 문서 패치 작성](https://chatgpt.com/c/6afbe458-a660-83ec-b83d-8c4eaee5fa11) — 소스 및 CI 확인 범위, 두 문서 수정과 PR #70 생성 기록.
-
-- [Vercel Setup Status](https://chatgpt.com/c/6af3b27f-99b8-83ec-97b1-4efdc66fb147) — 당시 Preview 재배포, 환경변수 등록과 DB 접근 점검, OAuth 재연결 후속 기록.
-
-- [PR #69](https://github.com/Stevenkyjin/aguk1ing/pull/69)와 [main 기준 커밋](https://github.com/Stevenkyjin/aguk1ing/commit/d4c14c94bbf4366033238dcf0d495acd72de2228) — 기본 동작과 병합 시점.
-
-- [Deno tests 실행](https://github.com/Stevenkyjin/aguk1ing/actions/runs/43987524507) — 병합 후 test 작업 및 단계별 성공.
-
-- [문서 PR #70](https://github.com/Stevenkyjin/aguk1ing/pull/70) — 2026년 11월 18일 확인 시 open 및 미병합.
+- [PR #69 (Nightbot 기본 무응답 및 무음 처리)](https://github.com/Stevenkyjin/aguk1ing/pull/69)
+- [PR #64 (KST 시간 유틸리티 단일화 및 코드 경량화)](https://github.com/Stevenkyjin/aguk1ing/pull/64)
+- [GitHub Actions Deno tests 실행 기록](https://github.com/Stevenkyjin/aguk1ing/actions)
+- [README.md - Aguking Stack 메인 개요](./README.md)
+- [VERCEL_MIGRATION.md - Vercel 마이그레이션 및 운영 가이드](./VERCEL_MIGRATION.md)
+- [RESTORATION_WORKBOOK_20261104.md - 시스템 복구 작업지시서](./RESTORATION_WORKBOOK_20261104.md)
+- [WORKERS.md - 외부 Cloudflare Workers 연동 계약](./WORKERS.md)

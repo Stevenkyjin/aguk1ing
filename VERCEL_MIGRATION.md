@@ -1,10 +1,10 @@
-# Vercel 마이그레이션 및 운영 가이드 (v2.4.25)
+# Vercel 마이그레이션 및 운영 가이드 (v2.4.26)
 
 본 문서는 Val Town에서 **Vercel (`https://agu.thenoir.dev`)**로의 이전 진행 상황, 설정 방법, 그리고 현재 단계의 점검 체크리스트를 정리한 기술 명세입니다.
 
 ---
 
-## 📌 마이그레이션 진행 단계: [실운영 전환 및 핵심 서비스 복구 완료 (v2.4.25)]
+## 📌 마이그레이션 진행 단계: [실운영 전환 및 시스템 안정화 완료 (v2.4.26)]
 
 | 단계 | 항목 | 상태 | 설명 |
 | :--- | :--- | :---: | :--- |
@@ -12,9 +12,10 @@
 | **2단계** | **Vercel 구성 & 스토리지 계층** | **✅ 완료** | `scripts/build-vercel.mjs`, Node 24 런타임, Tokyo Turso libSQL + Upstash KV 구축 |
 | **3단계** | **도메인 Anycast & 도메인 락** | **✅ 완료** | 공식 도메인 `agu.thenoir.dev` Anycast DNS 연동, `integrity.ts` 도메인 락 갱신 |
 | **4단계** | **외부 트래픽 전환 (Cutover)** | **✅ 완료** | `agu.thenoir.dev` 실운영 트래픽 수신, 텔레그램 Secret Token 웹훅 연동 완료 |
-| **5단계** | **코어 서비스 전면 복구 (v2.4.24)** | **✅ 완료** | 나이트봇/투네이션/OBS/크론/채금 복구 (수맘 랭킹 및 체류시간 집계만 엄격 제외) |
+| **5단계** | **코어 서비스 전면 복구 (v2.4.24)** | **✅ 완료** | 나이트봇/투네이션/OBS/크론/채금 복구 (수맘 랭킹 및 체류시간 집계만 영구 제외) |
 | **6단계** | **API 사용량 Vercel 전환 (v2.4.25)** | **✅ 완료** | 관리자 화면 API 탭 및 텔레그램 한도 집계를 Vercel 서버리스 호출량으로 일원화 |
-| **7단계** | **스패너(모더레이터) 인증** | **🔄 대기/진행** | 관리 화면 봇 탭에서 스패너(모더레이터) 계정 1회 로그인 |
+| **7단계** | **나이트봇 무음화 & KST 통합 (v2.4.26)** | **✅ 완료** | 나이트봇 명령어 기본 무응답(Silent OFF, 200 빈 응답) 전환, KST 시간 함수 일원화 |
+| **8단계** | **스패너(모더레이터) 인증** | **🔄 대기/진행** | 관리 화면 봇 탭에서 스패너(모더레이터) 계정 1회 로그인 |
 
 ---
 
@@ -57,8 +58,12 @@ Vercel 대시보드 (`Settings > Environment Variables`)에 등록할 필수 목
 | `STACK_API_SECRET` | *(비공개 키)* | 내부 서버 간 통신 및 초기화 시크릿 |
 | `DONATION_API_SECRET` | *(비공개 키)* | 투네이션 웹훅 인증 키 |
 | `ANNOUNCEMENT_CRON_SECRET` | *(비공개 키)* | 1분 크론 전용 인증 키 |
+| `TURSO_DATABASE_URL` | `libsql://...turso.io` | Turso libSQL SQLite 클라우드 DB URL |
+| `TURSO_AUTH_TOKEN` | *(비공개 토큰)* | Turso libSQL SQLite 인증 토큰 |
 | `KV_REST_API_URL` | `https://...upstash.io` | Vercel KV 또는 Upstash Redis REST URL |
 | `KV_REST_API_TOKEN` | *(비공개 토큰)* | Vercel KV 또는 Upstash Redis REST Token |
+| `NIGHTBOT_CHAT_COMMANDS_ENABLED` | `0` (기본 무음) | 나이트봇 실시간 명령어 허용 여부 (`1` 설정 시 ON) |
+| `EXCEL_CHAT_COMMANDS_ENABLED` | `0` (기본 무음) | 엑셀 실시간 명령어 허용 여부 (`1` 설정 시 ON) |
 | `YOUTUBE_CLIENT_ID` | *(GCP 클라이언트 ID)* | 유튜브 OAuth 클라이언트 ID |
 | `YOUTUBE_CLIENT_SECRET` | *(GCP 클라이언트 시크릿)* | 유튜브 OAuth 클라이언트 시크릿 |
 | `TELEGRAM_BOT_TOKEN` | *(텔레그램 봇 토큰)* | 관리자 텔레그램 알림 봇 |
@@ -69,8 +74,8 @@ Vercel 대시보드 (`Settings > Environment Variables`)에 등록할 필수 목
 ## 🧪 로컬 검증 및 테스트
 
 ```bash
-# 전체 회귀 단위 테스트 (183개 전수 통과 확인)
-deno test --allow-env --allow-import --allow-net --allow-read *_test.ts
+# 전체 회귀 단위 테스트 (198개 전수 통과 확인)
+deno test -A
 
 # Vercel 진입점 및 코어 타입 검사
 deno check --allow-import main.ts excel.ts cron.ts api/*.ts
