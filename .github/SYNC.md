@@ -1,4 +1,11 @@
-# Val Town 배포 안내 (1.9.0 부터)
+# Val Town 배포 안내 (레거시 아카이브)
+
+> [!NOTE]
+> **아카이브 안내 (2026-11-19)**:  
+> 본 문서는 과거 Val Town 배포 시 사용되던 레거시 문서입니다.  
+> 현재 Aguking Stack은 **Vercel Serverless (Node 24 / Tokyo Turso SQLite)** 환경(`https://agu.thenoir.dev`)으로 공식 전환되었으며, 최신 배포 및 운영 가이드는 [`VERCEL_MIGRATION.md`](../VERCEL_MIGRATION.md) 및 [`operation_Guide.md`](../operation_Guide.md)를 참고하세요.
+
+---
 
 이 저장소(비공개)가 **원본**입니다. Val Town 의 val **`Steven_Jin/aguking-bot`** 에는 작은 **로더**만 올라가고,
 실제 코드는 번들로 묶어 이 저장소의 **`dist` 브랜치**에 둡니다. Val Town 에서 코드를 봐도 로더만 보입니다.
