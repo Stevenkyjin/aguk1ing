@@ -1,5 +1,4 @@
-// 2026.11.11 Ver. 2.4.23
-// Only injected by the Vercel build; Val Town keeps its native Deno runtime.
+// 2026.11.20 Ver. 2.4.27
 import { readFile } from "node:fs/promises";
 
 export const Deno = {

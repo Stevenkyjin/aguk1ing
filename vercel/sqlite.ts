@@ -1,4 +1,4 @@
-// 2026.11.11 Ver. 2.4.23
+// 2026.11.20 Ver. 2.4.27
 import type { Client, InStatement, TransactionMode } from "@libsql/client";
 import { getDatabase } from "./database.ts";
 

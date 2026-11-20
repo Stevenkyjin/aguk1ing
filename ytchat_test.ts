@@ -1,4 +1,4 @@
-// 2026.11.04 Ver. 2.4.22
+// 2026.11.20 Ver. 2.4.27
 // ytchat_test.ts — YouTube 채팅 하이라이트(ytchat.ts) 순수 로직 테스트.
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {

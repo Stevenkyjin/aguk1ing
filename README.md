@@ -7,7 +7,6 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
 ![Vercel](https://img.shields.io/badge/Host-Vercel%20(agu.thenoir.dev)-000000?style=for-the-badge&logo=vercel&logoColor=white)
 ![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?style=for-the-badge&logo=cloudflare&logoColor=white)
-![Tests](https://img.shields.io/badge/Tests-198%20Passed%20(100%25)-brightgreen?style=for-the-badge&logo=checkmarx&logoColor=white)
 ![Version](https://img.shields.io/badge/Version-v2.4.26%20(Vercel)-blue?style=for-the-badge)
 
 <p align="center">
@@ -47,7 +46,7 @@
 5. [환경 변수 체크리스트](#-환경-변수-체크리스트-environment-variables)
 6. [보안 및 동시성 제어 아키텍처](#-보안-및-동시성-제어-아키텍처)
 7. [백업 및 재해 복구](#-백업-및-재해-복구-backup--dr)
-8. [테스트 스위트 (190 Tests)](#-테스트-스위트-190-tests)
+8. [검증](#-검증)
 9. [버전 변경 이력 (Changelog)](#-버전-변경-이력-changelog)
 
 ---
@@ -173,6 +172,8 @@ flowchart TB
 
 ### 1. 나이트봇 채팅 명령어 (⚪ 기본 무음 대기 / 옵트인 활성화)
 
+메인 나이트봇 경로에서 비인가 도메인·채널 등의 이용이 차단되면 차단 사유와 `Copyright (c) 2026 Stevenkyjin. All rights reserved.`를 HTTP 200으로 반환합니다. 기본 무응답 정책은 허용된 요청에 적용합니다.
+
 > [!NOTE]
 > 실시간 방송 채팅의 무결성을 위해 나이트봇 명령어는 **기본 무음(Silent OFF, 200 OK 빈 본문)**으로 동작합니다.  
 > 환경 변수 `NIGHTBOT_CHAT_COMMANDS_ENABLED=1` (엑셀의 경우 `EXCEL_CHAT_COMMANDS_ENABLED=1`)을 설정하면 아래 명령어들이 즉시 활성화됩니다 (단, 수맘 랭킹 및 체류시간 집계는 영구 제외). 자세한 설정 및 점검은 [`operation_Guide.md`](./operation_Guide.md)를 참고하세요.
@@ -262,50 +263,20 @@ Aguking Stack은 실시간 방송의 특수 환경(순간 트래픽 폭증, 다�
 
 ---
 
-## 🧪 테스트 스위트 (198 Tests)
-
-본 프로젝트는 28개 테스트 스위트에서 **총 198개의 단위 및 통합 테스트가 100% 통과**하는 상태를 유지합니다.
+## 🧪 검증
 
 ```bash
-# 전체 테스트 실행
+deno check --allow-import main.ts excel.ts cron.ts
 deno test -A
-
-# 타입 검사 실행
-deno check --allow-import main.ts excel.ts cron.ts api/*.ts
+npm run check:vercel
+npm run test:vercel
+npm run build
+APP_ENTRY=excel npm run build
 ```
 
-```
-✓ ban_matching_test.ts          (5 tests)  - 스튜디오 영구차단 대조, 파싱, 마이그레이션 검증
-✓ call_test.ts                  (4 tests)  - 호출 쿨다운 및 중복 방어 검증
-✓ card_format_test.ts           (6 tests)  - 텔레그램 카드 포맷 및 HTML 주입 방어
-✓ core_test.ts                 (16 tests)  - 인증, 분산 락, DDoS 차단, 마스킹 검증
-✓ donation_test.ts              (5 tests)  - 후원 단가 분류, 룰렛 집계 검증
-✓ engagement_test.ts           (22 tests)  - 퀴즈, 출석 1인 1회 중복 방지, 닉네임 정규화
-✓ excel_test.ts                 (7 tests)  - SQLite 장부 트랜잭션, 복구 안정성 검증
-✓ goal_test.ts                  (3 tests)  - 후원 목표바 연산 및 표시 검증
-✓ integrity_test.ts             (7 tests)  - 채널 잠금, 해시 대조, 변조 방지 검증
-✓ monitor_drag_test.ts          (3 tests)  - UI 드래그 인터랙션 검증
-✓ nightbot_oauth_test.ts        (2 tests)  - 나이트봇 토큰 갱신 및 검증
-✓ ops_backup_test.ts            (3 tests)  - 전체 백업 및 스키마 검증
-✓ ops_toonation_test.ts         (7 tests)  - 투네이션 헬스체크 및 큐 상태 검증
-✓ report_test.ts               (11 tests)  - 신고 누적 타임아웃(10분 단위 누적) 검증
-✓ restore_sqlite_test.ts        (4 tests)  - SQLite 롤백 및 복구 검증
-✓ restore_transaction_test.ts   (2 tests)  - 원자적 트랜잭션 복구 검증
-✓ review_regression_test.ts    (11 tests)  - v2.4.6~v2.4.26 회귀 버그 및 무음 응답 검증
-✓ security_logging_test.ts      (3 tests)  - 보안 침해 사건 로깅 및 텔레그램 발송 검증
-✓ stack_test.ts                 (6 tests)  - 스택 연산, 마일스톤 달성 검증
-✓ stream_test.ts                (6 tests)  - 방송 상태 감지 및 결산 검증
-✓ summary_test.ts               (2 tests)  - Gemini 방송 요약 및 캐시 검증
-✓ timers_test.ts                (3 tests)  - 타이머 채널 식별 및 점검 모드 검증
-✓ ytchat_test.ts               (31 tests)  - 도배 3단계 제재, 화력 하이라이트 검증
-✓ archive/valtown/loader_test.ts(7 tests)  - 레거시 동적 번들 무결성 검증
-✓ vercel/app_test.ts            (3 tests)  - Vercel 앱 진입점 및 Nightbot 무음 라우팅 검증
-✓ vercel/bridge_test.ts         (3 tests)  - Deno-Node 브리지 환경변수/런타임 검증
-✓ vercel/driver_test.ts         (3 tests)  - Vercel esbuild 빌드 드라이버 검증
-✓ vercel/storage_test.ts        (9 tests)  - Turso SQLite 및 KV 스토리지 어댑터 검증
+Val Town 전용 배포 로더와 해당 로더의 테스트는 제거했습니다. 활성 애플리케이션의 회귀 테스트는 유지합니다. 검사 통과 여부는 각 실행 결과로 확인하며, 로컬 검사와 프로덕션 동작 확인을 구분합니다.
 
-결과: 198 passed | 0 failed (소요 시간: ~19s)
-```
+현재 Vercel 빌드는 `esm.town` Blob·SQLite import를 `vercel/storage.ts`·`vercel/sqlite.ts`로 치환합니다. 남아 있는 import는 실행 경로의 일부이며, Val Town 전용 배포 자료를 제거하면서 함께 삭제하지 않습니다.
 
 ---
 

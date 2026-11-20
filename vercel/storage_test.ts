@@ -1,4 +1,4 @@
-// 2026.11.11 Ver. 2.4.23
+// 2026.11.20 Ver. 2.4.27
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createClient } from "@libsql/client";

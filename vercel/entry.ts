@@ -1,4 +1,4 @@
-// 2026.11.11 Ver. 2.4.23
+// 2026.11.20 Ver. 2.4.27
 import handler from "aguking-entry";
 import excel from "../excel.ts";
 import cron from "../cron.ts";
@@ -14,7 +14,7 @@ export async function handleWeb(request: Request): Promise<Response> {
     const secret = process.env.CRON_SECRET?.trim();
     if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) return new Response("Unauthorized", { status: 401 });
     if (process.env.CRON_RESET_ENABLED?.trim() !== "1") return Response.json({ ok: true, skipped: true, reason: "disabled" });
-    await cron(undefined as never); // The legacy handler does not use Interval.
+    await cron();
     return Response.json({ ok: true });
   }
   if (APP_ENTRY === "main" && (url.pathname === "/excel" || url.pathname.startsWith("/excel/"))) {

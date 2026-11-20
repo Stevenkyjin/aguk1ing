@@ -1,5 +1,7 @@
 # 2026-11-04 시스템 원상 복구 작업지시서 (Restoration Runbook)
 
+이 문서는 과거 셧다운 복구 기록입니다. Val Town 및 `val.run` 대상 배포·복구 절차는 폐기했으며 재실행하지 않습니다. 현재 운영 구성과 남은 YouTube 인증 확인은 [VERCEL_MIGRATION.md](./VERCEL_MIGRATION.md)를 따릅니다. 아래의 과거 가동 상태는 현재 운영 상태를 재검증한 결과가 아닙니다.
+
 > **작성 일자**: 2026년 11월 4일 (최종 갱신: 2026년 11월 19일 v2.4.26 반영)  
 > **작성자**: Stevenkyjin / Antigravity AI  
 > **문서 버전**: 2.1.0 (Vercel 배포 및 나이트봇 무음 기본값 정책 반영)  

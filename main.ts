@@ -1,4 +1,4 @@
-// 2026.11.19 Ver. 2.4.26
+// 2026.11.20 Ver. 2.4.27
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -197,7 +197,7 @@ import {
   processStreamReminders,
   streamStatus,
 } from "./announce.ts";
-import { verifyDeploymentAuthorization } from "./integrity.ts";
+import { COPYRIGHT_NOTICE, verifyDeploymentAuthorization } from "./integrity.ts";
 import {
   goalSnapshot,
   readGoalTarget,
@@ -1179,7 +1179,6 @@ export async function handleRequest(
 ): Promise<Response> {
   const url = new URL(req.url);
 
-  // 불법 복제 및 타 채널 도용 방지 (Domain Lock, Secret Guard & Channel Lock)
   const authCheck = verifyDeploymentAuthorization(url, req);
   if (!authCheck.authorized) {
     reportSecurityIncident(
@@ -1191,7 +1190,7 @@ export async function handleRequest(
     const isNightbot = isNightbotQuery(url);
     if (isNightbot) {
       return applyGlobalSecurityHeaders(
-        textResponse(`⛔ ${authCheck.reason}`),
+        textResponse(`⛔ ${authCheck.reason}\n${COPYRIGHT_NOTICE}`),
         url,
       );
     }
@@ -1199,7 +1198,7 @@ export async function handleRequest(
       jsonResponse({
         ok: false,
         error: authCheck.reason,
-        copyright: "Copyright (c) 2026 Stevenkyjin. All rights reserved.",
+        copyright: COPYRIGHT_NOTICE,
       }, 403),
       url,
     );
@@ -1628,11 +1627,10 @@ async function route(
     });
   }
 
-  // 직접 헬스체크 (Nightbot 명령이나 채팅을 거치지 않는 무해한 상태 확인 전용 엔드포인트)
   if (url.pathname === "/health" || url.pathname === "/ping") {
     const start = Date.now();
     try {
-      await blob.getJSON("health_ping").catch(() => null);
+      await blob.getJSON("health_ping");
       const kstIso = toKstIso().replace(
         "Z",
         "+09:00",
@@ -1640,14 +1638,14 @@ async function route(
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.26",
+        version: "2.4.27",
         latencyMs: Date.now() - start,
         timestamp: kstIso,
       });
-    } catch (err) {
+    } catch {
       return jsonResponse({
         ok: false,
-        error: String(err),
+        error: "Storage unavailable",
       }, 503);
     }
   }
