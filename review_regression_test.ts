@@ -59,8 +59,9 @@ Deno.test("요약 force: 인증 없는 요청과 위조 Nightbot 등급을 거�
   }
 });
 
-Deno.test("공개 요약 명령은 나이트봇 비활성화로 200 무음 반환", async () => {
+Deno.test("인가된 사용자의 요약 명령은 나이트봇 비활성화로 200 무음 반환", async () => {
   const { blob } = memoryBlob({
+    access_users: [{ id: "summary-user", user: "요약 사용자", key: "summary-user-key", status: "active", createdAt: "2026-11-20T00:00:00Z" }],
     [SUMMARY_COOLDOWN_KEY]: {
       lastAt: Date.now(),
       cachedText: "cached-summary",
@@ -70,7 +71,7 @@ Deno.test("공개 요약 명령은 나이트봇 비활성화로 200 무음 반�
     new Request(
       `http://localhost/?ch=${
         encodeURIComponent(PRIMARY_CHANNEL)
-      }&q=요약&force=1`,
+      }&q=요약&force=1&key=summary-user-key`,
     ),
     blob,
   );
@@ -286,7 +287,7 @@ Deno.test("나이트봇 키 인가 후 기본 무응답과 수맘 제외를 유�
       );
       assertEquals(res4.status, 200);
       const text4 = await res4.text();
-      assert(text4.includes("필수 키"));
+      assert(text4.includes("Copyright (c)"));
     } finally {
       if (origSecret) Deno.env.set("STACK_API_SECRET", origSecret);
       else Deno.env.delete("STACK_API_SECRET");
