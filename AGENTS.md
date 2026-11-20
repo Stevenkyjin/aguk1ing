@@ -11,7 +11,7 @@ You are an advanced assistant specialized in maintaining and developing the Aguk
 - **모듈 의존성 격리**: `core.ts`는 `shared.ts` 외의 다른 서버 파일을 import하지 않는다 (순환 참조 방지). 공통 상수, 검증 함수, KST 시간 함수는 반드시 `shared.ts`에 둔다.
 - **KST 시각 연산 표준화**: 한국 표준시(KST) 연산은 반드시 `shared.ts`의 공통 함수(`toKstDate`, `toKstIso`, `kstClockNow`, `kstDateNow`, `kstFullNow`, `formatKstClock`, `formatKstStamp`, `formatKstTime`)를 사용한다. 로컬 시간 오프셋을 개별 파일에서 재구현하지 않는다.
 - **동시성 잠금 (Locking)**: 스택 및 장부 변경 코드는 반드시 `withStackGuard()`(또는 `withChannelLock`) 안에서 실행하며, 잠금 획득 실패 시 `LockBusyError`를 발생시켜 정형화된 안내/응답을 반환한다.
-- **이용 키 인가 기준**: 메인·엑셀 나이트봇 요청은 `access_users`에 등록된 사용자별 무작위 키가 작동 중일 때만 허용한다. 기본 사용자·채널은 없으며, 누락·미등록·차단 키는 비인가다. 공용 환경 변수나 채널 전용 키로 대체하지 않는다. 발급·조회·차단 화면은 `/admin/users`이며 기존 관리자 인증을 요구한다.
+- **이용 키 인가 기준**: 메인·엑셀 나이트봇 요청은 `access_users`에 등록된 사용자별 무작위 키가 작동 중일 때만 허용한다. 기본 사용자·채널은 없으며, 누락·미등록·차단 키는 비인가다. 공용 환경 변수나 채널 전용 키로 대체하지 않는다. 발급·조회·차단 화면은 `/admin`의 설정 → 채널 설정 아래에 있으며 기존 관리자 인증을 요구한다.
 - **보안 및 침해 방어**:
   - 사용자 파라미터(채널/항목/게스트)는 `Object.create(null)` 또는 `ownValue()` / `Object.hasOwn()`을 통해 프로토타입 오염을 방지한다.
   - 로그, 텔레그램 알림, 에러 출력 시 토큰 및 시크릿은 반드시 `maskSensitive()`로 마스킹한다.

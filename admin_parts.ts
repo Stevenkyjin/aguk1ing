@@ -1,4 +1,4 @@
-// 2026.11.20 Ver. 2.4.28
+// 2026.11.20 Ver. 2.4.29
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -72,11 +72,10 @@ function showAdminTab(name) {
 document.querySelectorAll("[data-tab-btn]").forEach(btn => {
   btn.onclick = () => showAdminTab(btn.dataset.tabBtn);
 });
-// Nightbot 연결 직후에는 Nightbot 탭을, 그 외에는 마지막으로 보던 탭을 연다.
 showAdminTab(
   new URLSearchParams(window.location.search).has("nightbot")
     ? "nightbot"
-    : readPref("stack-admin-tab") || "stack"
+    : new URLSearchParams(window.location.search).get("tab") || readPref("stack-admin-tab") || "stack"
 );
 
 // Basic 인증은 브라우저가 로그인 정보를 기억하므로,

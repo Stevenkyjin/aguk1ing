@@ -1,4 +1,4 @@
-// 2026.11.20 Ver. 2.4.28
+// 2026.11.20 Ver. 2.4.29
 import { createClient, type Client } from "@libsql/client/web";
 
 let client: Client | undefined;

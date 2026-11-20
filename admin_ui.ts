@@ -1,4 +1,4 @@
-// 2026.11.20 Ver. 2.4.28
+// 2026.11.20 Ver. 2.4.29
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -8,14 +8,13 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// admin_ui.ts — /admin 화면 렌더러 (관리자 전용: 스택 / 기록 / 공지 / Nightbot / 설정 탭, 로그아웃 버튼).
-// 관리자 전용 조각은 ./admin_parts.ts 에 있다. 모든 파일은 같은 버전끼리 배포할 것.
 import {
   AUTO_REFRESH_INTERVAL_MS,
   CLIENT_COMMON_JS,
   EMOJI_MAP,
   PRIMARY_CHANNEL,
 } from "./ui.ts";
+import { ACCESS_USERS_JS } from "./access_keys.ts";
 import { ADMIN_SIDE_JS, ADMIN_TABS_HTML } from "./admin_parts.ts";
 import { ADMIN_POLICE_JS } from "./admin_police.ts";
 import {
@@ -29,8 +28,6 @@ import {
 import { icon, THEME_CSS, THEME_JS, themeHead } from "./theme.ts";
 import { ADMIN_CSS } from "./admin_style.ts";
 
-// 로그인한 관리자에게만 내려준다. (로그인 확인은 main.ts)
-// 관리 화면 틀(위쪽 채널 칸)과 스택 탭. 나머지 탭은 3단계에서 옮긴다.
 
 export function renderAdminHtml(): string {
   return `<!DOCTYPE html>
@@ -71,7 +68,6 @@ ${ADMIN_TABS_HTML}
     <input type="checkbox" id="autoRefresh"><span>${icon("clock")}${AUTO_REFRESH_INTERVAL_MS / 1000}초</span>
   </label>
 </header>
-<nav aria-label="관리자 도구"><a href="/admin/users">사용자 키 관리</a></nav>
 <p class="status" id="status" role="status">불러오는 중...</p>
 
 <div class="main-grid">
@@ -1275,6 +1271,7 @@ ${ADMIN_REGULARS_JS}
 ${ADMIN_FOLD_JS}
 ${ADMIN_POLICE_JS}
 ${ADMIN_SIDE_JS}
+${ACCESS_USERS_JS}
 ${ADMIN_TELEGRAM_JS}
 ${ADMIN_API_JS}
 bindCommonControls(load);

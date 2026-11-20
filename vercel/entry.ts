@@ -1,4 +1,4 @@
-// 2026.11.20 Ver. 2.4.28
+// 2026.11.20 Ver. 2.4.29
 import handler from "aguking-entry";
 import excel from "../excel.ts";
 import cron from "../cron.ts";

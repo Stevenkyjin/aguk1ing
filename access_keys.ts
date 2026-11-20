@@ -1,11 +1,9 @@
-// 2026.11.20 Ver. 2.4.28
+// 2026.11.20 Ver. 2.4.29
 import {
   type BlobStore,
   forbiddenResponse,
   getAuthenticatedAdminUser,
-  htmlResponse,
   jsonResponse,
-  NO_FRAME_HEADERS,
   readJsonBody,
   sameOrigin,
   timingSafeEqualText,
@@ -46,7 +44,7 @@ export async function handleAccessUsers(req: Request, url: URL, blob: BlobStore)
   if (!(await getAuthenticatedAdminUser(req))) return unauthorizedResponse();
   if (url.pathname === "/admin/users") {
     if (req.method !== "GET") return jsonResponse({ error: "GET 요청만 허용합니다." }, 405, { allow: "GET" });
-    return htmlResponse(renderAccessUsers(), 200, { ...NO_FRAME_HEADERS, "cache-control": "no-store" });
+    return new Response(null, { status: 303, headers: { location: "/admin?tab=settings#accessUsers", "cache-control": "no-store" } });
   }
   if (req.method === "GET") {
     return jsonResponse({ users: await readUsers(blob) }, 200, { "cache-control": "no-store" });
@@ -86,35 +84,90 @@ export async function handleAccessUsers(req: Request, url: URL, blob: BlobStore)
   return jsonResponse({ error: "사용자 발급 또는 차단 요청을 확인하세요." }, 400);
 }
 
-function renderAccessUsers(): string {
-  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>사용자 키 관리</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#f6f7f9;color:#18212e;font-family:system-ui,sans-serif}main{max-width:1120px;margin:auto;padding:32px 20px}a{color:#4055ac}h1{margin:24px 0 8px;font-size:28px}p{color:#596675;line-height:1.6}.card{background:white;border:1px solid #dce1e8;border-radius:16px;padding:24px;margin-top:24px;box-shadow:0 4px 18px #19233205}form{display:flex;gap:12px;align-items:end}label{display:grid;gap:8px;flex:1;font-size:14px}input,button{font:inherit;border-radius:9px;border:1px solid #c9d1dd;padding:11px 14px}input{min-width:0}button{cursor:pointer;background:#fff;color:#18212e}button.primary{background:#354caf;border-color:#354caf;color:white}button:disabled{opacity:.5;cursor:default}#notice{min-height:24px;margin:16px 0 0}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{text-align:left;vertical-align:top;padding:16px 10px;border-bottom:1px solid #e7ebf0;font-size:14px}th{color:#586575;font-weight:600}th:first-child{width:18%}th:nth-child(2){width:46%}th:nth-child(3){width:18%}th:last-child{width:18%}code{display:block;overflow-wrap:anywhere;font-size:12px;line-height:1.7;color:#35415a}.copy{font-size:12px;padding:5px 9px;margin-top:8px}.state{display:inline-block;border-radius:20px;padding:5px 9px;background:#e6f5ec;color:#176139;white-space:nowrap}.blocked{background:#edf0f4;color:#687384}.empty{padding:32px;text-align:center}td:first-child{overflow-wrap:anywhere}@media(max-width:600px){main{padding:20px 12px}.card{padding:16px 8px}form{padding:0 8px;flex-direction:column;align-items:stretch}th,td{padding:12px 5px;font-size:12px}td button{padding:7px;font-size:12px}.state{padding:4px 6px}}
-</style></head><body><main><a href="/admin">← 관리자 화면</a><h1>사용자 키 관리</h1><p>사용자별 이용 키를 발급하고 작동 상태를 관리하세요.</p>
-<section class="card"><form id="issue"><label for="user">사용자 이름<input id="user" name="user" maxlength="80" placeholder="키를 받을 사용자 이름" required autocomplete="off"></label><button class="primary" id="issueButton" type="submit">무작위 키 발급</button></form><p id="notice" role="status" aria-live="polite"></p></section>
-<section class="card" aria-label="사용자 목록"><table><thead><tr><th>사용자</th><th>이용 키</th><th>상태</th><th>관리</th></tr></thead><tbody id="users"></tbody></table></section></main>
-<script>
-const list=document.getElementById('users');
-const notice=document.getElementById('notice');
-async function api(body){
- const response=await fetch('/admin/access-users',body?{method:'POST',headers:{'content-type':'application/json','x-requested-with':'aguking-admin'},body:JSON.stringify(body)}:{cache:'no-store'});
- const data=await response.json();
- if(!response.ok)throw new Error(data.error||'요청에 실패했습니다. 다시 시도하세요.');
- return data;
+export const ACCESS_USERS_HTML = `<section class="card" data-tab="settings" id="accessUsers" aria-labelledby="accessUsersTitle">
+  <p class="card-title" id="accessUsersTitle">사용자 키 관리</p>
+  <p class="card-note">사용자마다 다른 이용 키를 발급해요. 차단하면 다음 요청부터 이용할 수 없어요.</p>
+  <form id="accessIssue">
+    <label class="field-label" for="accessUserName">사용자 이름</label>
+    <input class="field" id="accessUserName" name="user" maxlength="80" placeholder="키를 받을 사용자 이름" required autocomplete="off">
+    <div class="btn-row"><button class="btn btn-primary" id="accessIssueButton" type="submit">무작위 키 발급</button></div>
+  </form>
+  <p class="card-note" id="accessNotice" role="status" aria-live="polite"></p>
+  <div id="accessUserList" class="access-user-list" aria-label="사용자 목록"></div>
+  <details class="access-help"><summary>키 사용 방법</summary>
+    <p class="card-note">키 복사를 누르고 Nightbot 명령어 응답 주소의 <code>key=</code> 뒤에 붙여 넣으세요. 기존 key가 있으면 값만 바꿔요. 엑셀 명령어도 같은 사용자 키를 사용해요.</p>
+    <code class="access-example">$(urlfetch https://agu.thenoir.dev/?ch=채널명&amp;q=$(querystring)&amp;key=발급받은키)</code>
+    <p class="card-note">채널명은 실제 채널명으로 바꾸세요. 위 채널 전용 key와는 별개이며, 관리자 비밀번호나 환경 변수에 넣지 않아요. 타인에게 공개하지 마세요. 정상 키여도 채팅 명령어가 꺼져 있으면 응답하지 않아요.</p>
+  </details>
+</section>`;
+
+export const ACCESS_USERS_JS = `
+(() => {
+const list = document.getElementById('accessUserList');
+const notice = document.getElementById('accessNotice');
+async function api(body) {
+  const response = await fetch('/admin/access-users', body ? { method: 'POST', headers: { 'content-type': 'application/json', 'x-requested-with': 'aguking-admin' }, body: JSON.stringify(body) } : { cache: 'no-store' });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || '요청에 실패했습니다. 다시 시도하세요.');
+  return data;
 }
-async function load(){
- const data=await api();list.replaceChildren();
- if(!data.users.length){const row=list.insertRow();const cell=row.insertCell();cell.colSpan=4;cell.className='empty';cell.textContent='아직 발급한 사용자가 없습니다.';return;}
- for(const user of data.users){
-  const row=list.insertRow();row.insertCell().textContent=user.user;
-  const keyCell=row.insertCell();const key=document.createElement('code');key.textContent=user.key;keyCell.append(key);
-  const copy=document.createElement('button');copy.type='button';copy.className='copy';copy.textContent='키 복사';copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(user.key);notice.textContent='키를 복사했습니다.';}catch{notice.textContent='키를 선택해 직접 복사하세요.';}});keyCell.append(copy);
-  const state=document.createElement('span');state.className='state'+(user.status==='blocked'?' blocked':'');state.textContent=user.status==='active'?'작동 중':'차단됨';row.insertCell().append(state);
-  const block=document.createElement('button');block.type='button';block.textContent=user.status==='active'?'차단':'차단됨';block.disabled=user.status==='blocked';block.setAttribute('aria-label',user.user+' 차단');
-  block.addEventListener('click',async()=>{block.disabled=true;try{await api({action:'block',id:user.id});await load();notice.textContent=user.user+' 사용자를 차단했습니다.';}catch(error){notice.textContent=error.message;block.disabled=false;}});row.insertCell().append(block);
- }
+async function load() {
+  const data = await api();
+  list.replaceChildren();
+  if (!data.users.length) {
+    const empty = document.createElement('p');
+    empty.className = 'card-note';
+    empty.textContent = '아직 발급한 사용자가 없습니다.';
+    list.append(empty);
+  }
+  for (const user of data.users) {
+    const item = document.createElement('article');
+    item.className = 'access-user';
+    const heading = document.createElement('div');
+    heading.className = 'access-user-head';
+    const name = document.createElement('strong');
+    name.textContent = user.user;
+    const state = document.createElement('span');
+    state.className = 'access-state' + (user.status === 'blocked' ? ' blocked' : '');
+    state.textContent = user.status === 'active' ? '작동 중' : '차단됨';
+    heading.append(name, state);
+    const keyBox = document.createElement('div');
+    keyBox.className = 'key-box';
+    const key = document.createElement('code');
+    key.textContent = user.key;
+    keyBox.append(key);
+    const actions = document.createElement('div');
+    actions.className = 'btn-row';
+    const copy = document.createElement('button');
+    copy.type = 'button'; copy.className = 'btn btn-sm'; copy.textContent = '키 복사';
+    copy.setAttribute('aria-label', user.user + ' 키 복사');
+    copy.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(user.key); notice.textContent = '키를 복사했습니다.'; }
+      catch { notice.textContent = '키를 선택해 직접 복사하세요.'; }
+    });
+    const block = document.createElement('button');
+    block.type = 'button'; block.className = 'btn btn-sm btn-danger';
+    block.textContent = user.status === 'active' ? '차단' : '차단됨';
+    block.disabled = user.status === 'blocked';
+    block.setAttribute('aria-label', user.user + ' 차단');
+    block.addEventListener('click', async () => {
+      block.disabled = true;
+      try { await api({ action: 'block', id: user.id }); await load(); notice.textContent = user.user + ' 사용자를 차단했습니다.'; }
+      catch (error) { notice.textContent = error.message; block.disabled = false; }
+    });
+    actions.append(copy, block);
+    item.append(heading, keyBox, actions);
+    list.append(item);
+  }
 }
-document.getElementById('issue').addEventListener('submit',async event=>{event.preventDefault();const button=document.getElementById('issueButton');button.disabled=true;notice.textContent='발급 중...';try{await api({action:'issue',user:document.getElementById('user').value});document.getElementById('user').value='';await load();notice.textContent='새 이용 키를 발급했습니다.';}catch(error){notice.textContent=error.message;}finally{button.disabled=false;}});
-load().catch(error=>{notice.textContent=error.message;});
-</script></body></html>`;
-}
+document.getElementById('accessIssue').addEventListener('submit', async event => {
+  event.preventDefault();
+  const button = document.getElementById('accessIssueButton');
+  const name = document.getElementById('accessUserName');
+  button.disabled = true; notice.textContent = '발급 중...';
+  try { await api({ action: 'issue', user: name.value }); name.value = ''; await load(); notice.textContent = '새 이용 키를 발급했습니다.'; }
+  catch (error) { notice.textContent = error.message; }
+  finally { button.disabled = false; }
+});
+load().catch(error => { notice.textContent = error.message; });
+})();`;

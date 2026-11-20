@@ -1,4 +1,4 @@
-// 2026.11.20 Ver. 2.4.28
+// 2026.11.20 Ver. 2.4.29
 // goal_test.ts — 후원 목표 바(goal.ts) 단위 테스트.
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { goalSnapshot, readGoalTarget, sanitizeTarget, writeGoalTarget } from "./goal.ts";

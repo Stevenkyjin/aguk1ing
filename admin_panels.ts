@@ -1,4 +1,4 @@
-// 2026.11.20 Ver. 2.4.28
+// 2026.11.20 Ver. 2.4.29
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -8,9 +8,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// admin_panels.ts — 관리 화면 탭별 화면 조각 (스택 / 공지 / 봇 / API / 설정). 기록 탭은 admin_ui.ts.
-// 각 조각은 data-tab 속성으로 어느 탭에 보일지 정한다. 동작은 admin_parts.ts 의 ADMIN_SIDE_JS.
-// id 는 스크립트가 찾아 쓰므로 바꾸면 admin_parts.ts 도 같이 바꿀 것.
+import { ACCESS_USERS_HTML } from "./access_keys.ts";
 import { icon } from "./theme.ts";
 import { EXCEL_ADMIN_URL } from "./admin_parts.ts";
 
@@ -333,6 +331,8 @@ export const ADMIN_SIDE_HTML = `<aside class="side" id="adminSide">
     <div id="chCmdList"></div>
     <p class="card-note" id="chSetStatus"></p>
   </section>
+
+  ${ACCESS_USERS_HTML}
 
   <section class="card" data-tab="settings">
     <p class="card-title">화면과 알림</p>
