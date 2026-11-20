@@ -34,7 +34,9 @@
 
 ## 운영 원칙
 
-메인 나이트봇 요청은 `?key=` 또는 `x-nightbot-key`를 `NIGHTBOT_API_SECRET`과 비교합니다. 기본 인가 채널은 없으며, 채널명과 관계없이 키가 누락되거나 다르면 비인가입니다. 키가 일치한 요청은 기본 무응답을 유지합니다. 이용 허용 검사에 실패한 나이트봇 요청은 HTTP 200으로 차단 사유와 `Copyright (c) 2026 Stevenkyjin. All rights reserved.`를 반환해 채팅에 저작권 안내를 표시합니다. 환경 변수 `NIGHTBOT_CHAT_COMMANDS_ENABLED`, `EXCEL_CHAT_COMMANDS_ENABLED`는 공백 제거 후 `1`일 때만 각각 활성화합니다. 수맘 랭킹과 시청기록 집계는 계속 제외하며, 해당 코드의 보존 정책도 유지합니다.
+메인·엑셀 나이트봇 요청은 관리자 화면에서 발급한 사용자별 무작위 키로 인가합니다. 기본 인가 사용자나 채널은 없으며, 등록된 키가 작동 중일 때만 허용합니다. 차단한 키는 다음 요청부터 저작권 안내를 반환합니다. `NIGHTBOT_API_SECRET` 등 기존 공용 키로 대체하지 않습니다. 관리자는 `/admin`의 사용자 키 관리 링크에서 발급·조회·차단할 수 있습니다. 자세한 계약은 [ACCESS_KEYS.md](./ACCESS_KEYS.md)를 참조합니다.
+
+허용된 요청은 기본 무응답을 유지합니다. 비인가 요청은 HTTP 200으로 차단 사유와 `Copyright (c) 2026 Stevenkyjin. All rights reserved.`를 반환합니다. `NIGHTBOT_CHAT_COMMANDS_ENABLED`, `EXCEL_CHAT_COMMANDS_ENABLED`는 공백 제거 후 `1`일 때만 명령 응답을 활성화합니다. 수맘 랭킹과 시청기록 집계는 계속 제외합니다.
 
 상태 점검 수정본의 `/health`와 `/ping`은 저장소 읽기 실패 시 503과 `ok:false`를 반환합니다. Cloudflare 감시는 정상 HTTP 응답과 `ok:true`를 함께 확인합니다. 이 계약의 로컬 검증과 실제 운영 배포 여부는 구분합니다.
 

@@ -1,4 +1,4 @@
-// 2026.11.20 Ver. 2.4.27
+// 2026.11.20 Ver. 2.4.28
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -198,6 +198,7 @@ import {
   streamStatus,
 } from "./announce.ts";
 import { COPYRIGHT_NOTICE, verifyDeploymentAuthorization } from "./integrity.ts";
+import { authorizeAccessUser, handleAccessUsers } from "./access_keys.ts";
 import {
   goalSnapshot,
   readGoalTarget,
@@ -1159,7 +1160,10 @@ export async function handleRequest(
 ): Promise<Response> {
   const url = new URL(req.url);
 
-  const authCheck = verifyDeploymentAuthorization(url, req);
+  const deployment = verifyDeploymentAuthorization(url, req);
+  const authCheck = deployment.authorized && isNightbotQuery(url)
+    ? await authorizeAccessUser(req, blob)
+    : deployment;
   if (!authCheck.authorized) {
     reportSecurityIncident(
       blob,
@@ -1266,6 +1270,9 @@ async function route(
   url: URL,
   blob: BlobStore,
 ): Promise<Response> {
+  if (url.pathname === "/admin/users" || url.pathname === "/admin/access-users") {
+    return handleAccessUsers(req, url, blob);
+  }
   // /admin 은 로그인한 관리자만 볼 수 있다. (기록 조회 포함)
   if (url.pathname === "/admin") {
     // Nightbot OAuth 의 기본 Redirect URI 도 /admin 이다.
@@ -1618,7 +1625,7 @@ async function route(
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.27",
+        version: "2.4.28",
         latencyMs: Date.now() - start,
         timestamp: kstIso,
       });

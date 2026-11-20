@@ -1,4 +1,4 @@
-// 2026.11.20 Ver. 2.4.27
+// 2026.11.20 Ver. 2.4.28
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -14,7 +14,7 @@
 // 2. 비인가 수정 감지 시 텔레그램 긴급 알림을 발송하고, ops.ts 장애 목록에 즉시 등록한다.
 // 3. 저작권자(Stevenkyjin)가 공식 업데이트할 때는 최신 해시를 갱신하여 배포한다.
 
-import { type BlobStore, checkNightbotApiKey, sha256Hex } from "./core.ts";
+import { type BlobStore, sha256Hex } from "./core.ts";
 import { reportProblem, reportResolved } from "./notify.ts";
 
 export const COPYRIGHT_OWNER = "Stevenkyjin";
@@ -322,7 +322,7 @@ export function verifyDeploymentAuthorization(
         if ((isOfficial || !isLocal) && secretMissing) {
           _0xstate = 0x22;
         } else {
-          _0xstate = 0x30;
+          _0xstate = 0x99;
         }
         break;
       }
@@ -333,26 +333,8 @@ export function verifyDeploymentAuthorization(
           _0xreason = _0xsec(7);
           _0xstate = 0x99;
         } else {
-          _0xstate = 0x30;
-        }
-        break;
-      }
-      case 0x30: {
-        const isNightbot = (url.pathname === "/" || !url.pathname.startsWith("/admin")) &&
-          url.searchParams.has(_0xsec(8)) && !url.pathname.startsWith("/api/");
-        if (isNightbot) {
-          _0xstate = 0x32;
-        } else {
           _0xstate = 0x99;
         }
-        break;
-      }
-      case 0x32: {
-        if (!checkNightbotApiKey(req)) {
-          _0xauth = false;
-          _0xreason = "필수 키가 일치하지 않아 사용 권한이 없습니다.";
-        }
-        _0xstate = 0x99;
         break;
       }
       default: {

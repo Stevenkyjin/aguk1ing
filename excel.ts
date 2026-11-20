@@ -1,4 +1,4 @@
-// 2026.11.20 Ver. 2.4.27
+// 2026.11.20 Ver. 2.4.28
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -64,6 +64,8 @@
 // 노출이 의심되면 관리자 화면에서 다시 만들 것.
 import { sqlite as valSqlite } from "https://esm.town/v/std/sqlite/main.ts";
 import { getBlobStore } from "./storage.ts";
+import { authorizeAccessUser } from "./access_keys.ts";
+import { COPYRIGHT_NOTICE } from "./integrity.ts";
 import { renderExcelPage } from "./excel_ui.ts";
 import { countRun } from "./usage.ts";
 import {
@@ -1846,6 +1848,11 @@ async function handleCsv(url: URL, channel: string): Promise<Response> {
 }
 
 export default async function (req: Request): Promise<Response> {
+  const url = new URL(req.url);
+  if (url.searchParams.has("q") && url.pathname !== "/admin" && !url.pathname.startsWith("/admin/")) {
+    const access = await authorizeAccessUser(req, await excelBlob());
+    if (!access.authorized) return textResponse(`⛔ ${access.reason}\n${COPYRIGHT_NOTICE}`);
+  }
   try {
     return await withLedgerGuard(
       await excelBlob(),
@@ -1889,9 +1896,8 @@ async function handleExcelRequest(req: Request): Promise<Response> {
   const adminUser = await getAuthenticatedAdminUser(req);
   const admin = !!adminUser;
   if (isAdminPath && !admin) return unauthorized();
-  // key 로 온 요청(Nightbot 등). 관리자는 확인하지 않는다. (채널 key 는 정규화한 이름으로 찾는다)
   const keyed = !admin &&
-    (checkExcelApiKey(req) || await checkExcelChannelKey(req, rawChannel));
+    ((!isAdminPath && q !== null) || checkExcelApiKey(req) || await checkExcelChannelKey(req, rawChannel));
   // 채널 이름은 key 검사(normalizeChannel)와 저장에 같은 값을 쓴다. (1.3.0)
   // 예전 주소의 별칭("암본이수혁 aguking")으로 쌓인 기록이 이미 있으면 그 이름을 그대로 쓴다. (resolveExcelChannel)
   // 인증되지 않은 요청은 어차피 401 이라 데이터베이스를 보지 않는다.
@@ -2017,10 +2023,7 @@ async function handleExcelRequest(req: Request): Promise<Response> {
         return textResponse("");
       }
 
-      // 명령 실행 조건: API Key, 또는 관리자 화면에서 보낸 POST 요청.
-      const byKey = admin
-        ? checkExcelApiKey(req) || await checkExcelChannelKey(req, channel)
-        : keyed;
+      const byKey = !isAdminPath || checkExcelApiKey(req) || await checkExcelChannelKey(req, channel);
       const byAdmin = admin && isAdminPath && req.method === "POST" &&
         sameOrigin(req, url);
       if (!byKey && !byAdmin) {

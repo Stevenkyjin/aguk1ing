@@ -7,7 +7,7 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
 ![Vercel](https://img.shields.io/badge/Host-Vercel%20(agu.thenoir.dev)-000000?style=for-the-badge&logo=vercel&logoColor=white)
 ![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?style=for-the-badge&logo=cloudflare&logoColor=white)
-![Version](https://img.shields.io/badge/Version-v2.4.26%20(Vercel)-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-v2.4.28%20(Vercel)-blue?style=for-the-badge)
 
 <p align="center">
   <b>유튜브 라이브 방송 · 투네이션 후원 중계 · 나이트봇 채팅 · 텔레그램 관리자를 결합한 고가용성 방송 도우미 분산 봇 시스템</b><br>
@@ -19,7 +19,7 @@
 ---
 
 > [!NOTE]  
-> **현재 운영 버전: `2026.11.19 Ver. 2.4.26 (Vercel Production & agu.thenoir.dev)`**  
+> **현재 운영 버전: `2026.11.20 Ver. 2.4.28 (Vercel Production & agu.thenoir.dev)`**  
 > - **공식 도메인**: `https://agu.thenoir.dev` (Vercel Serverless Node 24 / Tokyo Turso libSQL SQLite 배포)  
 > - **운영 원칙**:
 >   - **나이트봇 채팅 명령어**: 기본 **무음(Silent OFF / 200 OK 빈 응답)** 상태로 대기하며, 필요 시 환경 변수(`NIGHTBOT_CHAT_COMMANDS_ENABLED=1`, `EXCEL_CHAT_COMMANDS_ENABLED=1`)로 개별 활성화합니다.
@@ -109,13 +109,13 @@ flowchart TB
 
 ---
 
-## ⚡ 현재 시스템 상태 요약 (v2.4.26)
+## ⚡ 현재 시스템 상태 요약 (v2.4.28)
 
 수맘 랭킹/체류 시간 집계(영구 제외) 및 나이트봇 실시간 명령어(기본 무음 대기)를 제외한 **모든 핵심 서비스가 전면 복구(ON)**되어 Vercel 프로덕션 환경(`https://agu.thenoir.dev`)에서 안정적으로 가동 중입니다.
 
 | 기능 영역 | 컴포넌트 | 현재 상태 | 동작 설명 |
 | :--- | :--- | :---: | :--- |
-| **핵심 보안** | **요청 키 인가** | **소스 기준** | 메인 나이트봇 요청은 `NIGHTBOT_API_SECRET`과 키가 일치해야 허용하며, 채널명만으로 인가하지 않음 |
+| **핵심 보안** | **요청 키 인가** | **소스 기준** | 메인 나이트봇 요청은 등록된 사용자별 무작위 키가 작동 중일 때만 허용하며, 채널명만으로 인가하지 않음 |
 | **관리 도구** | **스튜디오 영구 차단 대조기** | **🟢 ON** | `/admin/youtube-match-bans` 유튜브 스튜디오 명단 대조 및 영구 보존 DB 관리 |
 | **관리 도구** | **텔레그램 원격 봇 명령어** | **🟢 ON** | 봇 알림 및 `/status`, `/today`, `/stack`, `/excel` 등 원격 조작 인터페이스 |
 | **방송 채팅** | **나이트봇 실시간 명령어** | **⚪ 기본 무음 (OFF)** | 기본 200 OK 빈 본문(무음 대기). 환경변수(`NIGHTBOT_CHAT_COMMANDS_ENABLED=1`) 설정 시 즉시 활성화 |
@@ -134,7 +134,7 @@ flowchart TB
 ### 1. 채널 잠금 (Channel-Lock) & 라이선스 가드
 - **파일**: [`integrity.ts`](./integrity.ts), [`main.ts`](./main.ts)
 - **안티-카피 제어 흐름 평탄화**:
-  - 배포 도메인 검사를 유지하며, 메인 나이트봇 요청의 키가 `NIGHTBOT_API_SECRET`과 일치해야 허용합니다.
+  - 배포 도메인 검사를 유지하며, 메인·엑셀 나이트봇 요청의 사용자별 발급 키가 작동 중일 때만 허용합니다.
   - 기본 인가 채널 목록은 없습니다. 기존 채널명이나 `PRIMARY_CHANNEL`도 키가 없거나 다르면 비인가이며, 비인가 요청마다 차단 사유와 저작권 문구를 반환합니다.
 
 ### 2. 유튜브 스튜디오 영구 차단 대조기 (Match Tool)
@@ -172,7 +172,7 @@ flowchart TB
 
 ### 1. 나이트봇 채팅 명령어 (⚪ 기본 무음 대기 / 옵트인 활성화)
 
-메인 나이트봇 경로는 `?key=` 또는 `x-nightbot-key`가 `NIGHTBOT_API_SECRET`과 일치해야 허용합니다. 기본 인가 채널은 없으며, 비인가 요청이 차단되면 차단 사유와 `Copyright (c) 2026 Stevenkyjin. All rights reserved.`를 HTTP 200으로 반환합니다. 기본 무응답 정책은 허용된 요청에 적용합니다.
+메인·엑셀 나이트봇 경로는 `/admin/users`에서 발급한 사용자별 키가 작동 중일 때만 허용합니다. 기본 인가 채널은 없으며, 비인가 요청이 차단되면 차단 사유와 `Copyright (c) 2026 Stevenkyjin. All rights reserved.`를 HTTP 200으로 반환합니다. 기본 무응답 정책은 허용된 요청에 적용합니다.
 
 > [!NOTE]
 > 실시간 방송 채팅의 무결성을 위해 나이트봇 명령어는 **기본 무음(Silent OFF, 200 OK 빈 본문)**으로 동작합니다.  
@@ -213,7 +213,6 @@ flowchart TB
 | :--- | :---: | :---: | :--- |
 | `ADMIN_ACCOUNTS` | **필수** | — | 관리자 Basic 인증 (`아이디:pbkdf2$반복횟수$salt$hash` 형태) |
 | `STACK_API_SECRET` | **필수** | — | 내부 서버 간 통신 및 06시 스택 초기화 인증 시크릿 |
-| `NIGHTBOT_API_SECRET` | **나이트봇 필수** | — | 메인 나이트봇 요청의 인가 키. 다른 API 키로 대체하지 않음 |
 | `DONATION_API_SECRET`| **필수** | — | 투네이션 중계기 웹훅 전용 인증 키 (`POST /api/donation`) |
 | `ANNOUNCEMENT_CRON_SECRET`| **필수** | — | Cloudflare 1분 크론 전용 인증 키 (`POST /admin/announcement-run-due`) |
 | `TURSO_DATABASE_URL` | **필수** | — | Turso libSQL SQLite 클라우드 DB 접속 URL |
@@ -263,6 +262,10 @@ Aguking Stack은 실시간 방송의 특수 환경(순간 트래픽 폭증, 다�
 - **상세 복구 절차**: 셧다운된 기능을 원래 상태로 되돌리는 표준 가이드는 [**`RESTORATION_WORKBOOK_20261104.md`**](./RESTORATION_WORKBOOK_20261104.md)를 참조하세요.
 
 ---
+
+## 사용자 키 관리
+
+`/admin`에서 **사용자 키 관리**를 열면 사용자별로 다른 무작위 키를 발급하고, 키를 조회·복사하거나 차단할 수 있습니다. 차단은 메인과 엑셀 나이트봇의 다음 요청부터 적용합니다. 기본 사용자는 자동 생성하지 않습니다. 관리자 인증과 동일 출처 검사를 사용하며, 상세 내용은 [ACCESS_KEYS.md](./ACCESS_KEYS.md)를 참조합니다.
 
 ## 🧪 검증
 

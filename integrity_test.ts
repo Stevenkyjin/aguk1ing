@@ -1,4 +1,4 @@
-// 2026.11.20 Ver. 2.4.27
+// 2026.11.20 Ver. 2.4.28
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -9,6 +9,7 @@
  */
 
 // 2026.10.19 integrity_test.ts — 코드 무결성 및 저작권 변조 감지 단위 테스트
+import { authorizeAccessUser } from "./access_keys.ts";
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
   checkCodeIntegrity,
@@ -109,24 +110,14 @@ Deno.test("verifyDeploymentAuthorization: 도메인 잠금(Domain-Lock) - 타 Va
   assertEquals(vercelRes.reason?.includes("불법 복제본 차단"), true);
 });
 
-Deno.test("verifyDeploymentAuthorization: 요청 키 없는 나이트봇 명령어 차단", () => {
-  const origSecret = Deno.env.get("STACK_API_SECRET");
-  Deno.env.set("STACK_API_SECRET", "mock_secret");
-
-  try {
-    const foreignChannelUrl = new URL("https://aguking-stack.val.run/?ch=other_streamer_channel");
-    const req = new Request(foreignChannelUrl.href);
-
-    const res = verifyDeploymentAuthorization(foreignChannelUrl, req);
-    assertEquals(res.authorized, false);
-    assertEquals(res.reason?.includes("필수 키"), true);
-  } finally {
-    if (origSecret) Deno.env.set("STACK_API_SECRET", origSecret);
-    else Deno.env.delete("STACK_API_SECRET");
-  }
+Deno.test("authorizeAccessUser: 등록되지 않은 키는 채널명과 관계없이 차단", async () => {
+  const req = new Request("https://agu.thenoir.dev/?ch=아구&key=unregistered");
+  const result = await authorizeAccessUser(req, memoryBlob());
+  assertEquals(result.authorized, false);
+  assertEquals(result.reason?.includes("권한"), true);
 });
 
-Deno.test("verifyDeploymentAuthorization: 일치하는 나이트봇 키를 제공하면 정상 통과", () => {
+Deno.test("verifyDeploymentAuthorization: 공식 배포 도메인에서는 정상 통과", () => {
   const previousNightbot = Deno.env.get("NIGHTBOT_API_SECRET");
   Deno.env.set("NIGHTBOT_API_SECRET", "mock_nightbot_secret");
   const origSecret = Deno.env.get("STACK_API_SECRET");
@@ -166,20 +157,9 @@ Deno.test("verifyDeploymentAuthorization: 일치하는 나이트봇 키를 제�
   }
 });
 
-Deno.test("verifyDeploymentAuthorization: 채널명의 숨은 문자와 관계없이 요청 키가 없으면 차단", () => {
-  const origSecret = Deno.env.get("STACK_API_SECRET");
-  Deno.env.set("STACK_API_SECRET", "mock_secret");
-
-  try {
-    const poisonedChannelUrl = new URL("https://aguking-stack.val.run/?ch=아\u200B구\u200C킹");
-    const req = new Request(poisonedChannelUrl.href);
-    const res = verifyDeploymentAuthorization(poisonedChannelUrl, req);
-    assertEquals(res.authorized, false);
-    assertEquals(res.reason?.includes("필수 키"), true);
-  } finally {
-    if (origSecret) Deno.env.set("STACK_API_SECRET", origSecret);
-    else Deno.env.delete("STACK_API_SECRET");
-  }
+Deno.test("authorizeAccessUser: 차단한 사용자 키는 일치해도 거부", async () => {
+  const blob = memoryBlob({ access_users: [{ id: "blocked-user", user: "차단 사용자", key: "blocked-key", status: "blocked", createdAt: "2026-11-20T00:00:00Z" }] });
+  const result = await authorizeAccessUser(new Request("https://agu.thenoir.dev/?ch=아구&key=blocked-key"), blob);
+  assertEquals(result.authorized, false);
+  assertEquals(result.reason?.includes("권한"), true);
 });
-
-

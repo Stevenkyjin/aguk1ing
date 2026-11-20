@@ -1,4 +1,4 @@
-// 2026.11.20 Ver. 2.4.27
+// 2026.11.20 Ver. 2.4.28
 // restore_transaction_test.ts — 백업 복원 적용 실패 및 롤백 실패 주입 테스트.
 import { runRestoreTransaction } from "./restore_transaction.ts";
 

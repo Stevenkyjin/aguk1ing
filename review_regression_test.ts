@@ -1,4 +1,4 @@
-// 2026.11.20 Ver. 2.4.27
+// 2026.11.20 Ver. 2.4.28
 import {
   assert,
   assertEquals,
@@ -244,6 +244,7 @@ Deno.test("나이트봇 키 인가 후 기본 무응답과 수맘 제외를 유�
   try {
     resetRateLimits();
     const { blob } = memoryBlob({
+      access_users: [{ id: "viewer-access", user: "이용자", key: "mock_nightbot_secret", status: "active", createdAt: "2026-11-20T00:00:00Z" }],
       [CHAT_ACTIVITY_KEY]: {
         authors: {
           viewer1: { author: "시청자1", count: 10, firstAt: "2026-11-03T01:00:00Z", lastAt: "2026-11-03T01:30:00Z" },
