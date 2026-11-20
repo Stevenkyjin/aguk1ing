@@ -109,7 +109,7 @@ Deno.test("verifyDeploymentAuthorization: 도메인 잠금(Domain-Lock) - 타 Va
   assertEquals(vercelRes.reason?.includes("불법 복제본 차단"), true);
 });
 
-Deno.test("verifyDeploymentAuthorization: 채널 잠금(Channel-Lock) - 타 채널 무단 나이트봇 명령어 차단", () => {
+Deno.test("verifyDeploymentAuthorization: 요청 키 없는 나이트봇 명령어 차단", () => {
   const origSecret = Deno.env.get("STACK_API_SECRET");
   Deno.env.set("STACK_API_SECRET", "mock_secret");
 
@@ -119,64 +119,63 @@ Deno.test("verifyDeploymentAuthorization: 채널 잠금(Channel-Lock) - 타 채�
 
     const res = verifyDeploymentAuthorization(foreignChannelUrl, req);
     assertEquals(res.authorized, false);
-    assertEquals(res.reason?.includes("채널 잠금"), true);
+    assertEquals(res.reason?.includes("필수 키"), true);
   } finally {
     if (origSecret) Deno.env.set("STACK_API_SECRET", origSecret);
     else Deno.env.delete("STACK_API_SECRET");
   }
 });
 
-Deno.test("verifyDeploymentAuthorization: 정품 승인 환경에서는 정상 통과", () => {
+Deno.test("verifyDeploymentAuthorization: 일치하는 나이트봇 키를 제공하면 정상 통과", () => {
+  const previousNightbot = Deno.env.get("NIGHTBOT_API_SECRET");
+  Deno.env.set("NIGHTBOT_API_SECRET", "mock_nightbot_secret");
   const origSecret = Deno.env.get("STACK_API_SECRET");
   Deno.env.set("STACK_API_SECRET", "mock_secret");
 
   try {
-    // 0. 신규 공식 호스트 (agu.thenoir.dev)
-    const thenoirUrl = new URL("https://agu.thenoir.dev/?ch=아구킹");
+
+    const thenoirUrl = new URL("https://agu.thenoir.dev/?ch=아구킹&key=mock_nightbot_secret");
     const thenoirReq = new Request(thenoirUrl.href);
     const thenoirRes = verifyDeploymentAuthorization(thenoirUrl, thenoirReq);
     assertEquals(thenoirRes.authorized, true);
 
-    // 1. 공식 호스트 + 기본 채널
-    const officialUrl = new URL("https://aguking-stack.val.run/?ch=아구킹");
+    const officialUrl = new URL("https://aguking-stack.val.run/?ch=아구킹&key=mock_nightbot_secret");
     const req = new Request(officialUrl.href);
     const res = verifyDeploymentAuthorization(officialUrl, req);
     assertEquals(res.authorized, true);
 
-    // 1-1. 공식 호스트 + '아구' 채널명 지원 (2.4.15)
-    const agukUrl = new URL("https://aguking-stack.val.run/?ch=아구");
+    const agukUrl = new URL("https://aguking-stack.val.run/?ch=아구&key=mock_nightbot_secret");
     const agukReq = new Request(agukUrl.href);
     const agukRes = verifyDeploymentAuthorization(agukUrl, agukReq);
     assertEquals(agukRes.authorized, true);
 
-    // 1-2. 공식 호스트 + '아구이뽀' 채널명 지원 (2.4.15)
-    const agukibboUrl = new URL("https://aguking-stack.val.run/?ch=아구이뽀");
+    const agukibboUrl = new URL("https://aguking-stack.val.run/?ch=아구이뽀&key=mock_nightbot_secret");
     const agukibboReq = new Request(agukibboUrl.href);
     const agukibboRes = verifyDeploymentAuthorization(agukibboUrl, agukibboReq);
     assertEquals(agukibboRes.authorized, true);
 
-    // 2. 로컬 테스트 환경
-    const localUrl = new URL("http://localhost:8000/?ch=아구킹");
+    const localUrl = new URL("http://localhost:8000/?ch=아구킹&key=mock_nightbot_secret");
     const localReq = new Request(localUrl.href);
     const localRes = verifyDeploymentAuthorization(localUrl, localReq);
     assertEquals(localRes.authorized, true);
   } finally {
+    if (previousNightbot === undefined) Deno.env.delete("NIGHTBOT_API_SECRET");
+    else Deno.env.set("NIGHTBOT_API_SECRET", previousNightbot);
     if (origSecret) Deno.env.set("STACK_API_SECRET", origSecret);
     else Deno.env.delete("STACK_API_SECRET");
   }
 });
 
-Deno.test("verifyDeploymentAuthorization: 제로너비(Zero-Width) 복사 트랩 및 미인가 채널 변조 차단", () => {
+Deno.test("verifyDeploymentAuthorization: 채널명의 숨은 문자와 관계없이 요청 키가 없으면 차단", () => {
   const origSecret = Deno.env.get("STACK_API_SECRET");
   Deno.env.set("STACK_API_SECRET", "mock_secret");
 
   try {
-    // 제로너비 문자(\u200B)가 섞여 복사된 채널명은 불일치로 즉시 차단
     const poisonedChannelUrl = new URL("https://aguking-stack.val.run/?ch=아\u200B구\u200C킹");
     const req = new Request(poisonedChannelUrl.href);
     const res = verifyDeploymentAuthorization(poisonedChannelUrl, req);
     assertEquals(res.authorized, false);
-    assertEquals(res.reason?.includes("채널 잠금"), true);
+    assertEquals(res.reason?.includes("필수 키"), true);
   } finally {
     if (origSecret) Deno.env.set("STACK_API_SECRET", origSecret);
     else Deno.env.delete("STACK_API_SECRET");

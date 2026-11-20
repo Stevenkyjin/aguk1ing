@@ -823,19 +823,11 @@ async function handleAdminSendStack(
 
 // 점검 모드 바꾸기(changeMaintenance)는 bot_control.ts 로 옮겼다. (텔레그램 명령도 같이 쓴다)
 
-// 나이트봇 텍스트 API: /?ch=채널&q=명령&key=NIGHTBOT_API_SECRET
-// - q가 없으면 현재 스택을 보여준다. (인증 불필요)
-// - 명령은 API Key로만 실행한다. 관리자 화면은 /api/stack(POST)을 쓴다.
-// - Nightbot urlfetch는 헤더를 못 보내므로 이 경로의 ?key= 는 정상이다.
-//   서버 간 POST /api/stack·/api/donation·run-due는 헤더 권장 (?key= 사용 시 Warning).
 async function handleNightbotRequest(
   req: Request,
   url: URL,
   blob: BlobStore,
 ): Promise<Response> {
-  // ── [기능 OFF] 나이트봇 실시간 채팅 명령어 전면 비활성화 및 완전 무음 처리 ──
-  // 채널 잠금(Channel-Lock) 통과 후 모든 나이트봇 쿼리에 대해 빈 문자열 200 OK 반환 (어떠한 에러나 정보도 채팅창 송출 안 됨)
-  // 환경 변수 NIGHTBOT_CHAT_COMMANDS_ENABLED=1 설정 시 활성화 가능 (기본값 false)
   const envVal = typeof Deno !== "undefined"
     ? Deno.env.get("NIGHTBOT_CHAT_COMMANDS_ENABLED")
     : undefined;
@@ -851,18 +843,6 @@ async function handleNightbotRequest(
   const channel = getValidatedChannel(url.searchParams.get("ch"));
 
   if (!channel) return textResponse("채널명을 입력해주세요.", 200);
-  // 시청자 조회 및 참여용 공개 쿼리는 API Key 없이도 안전하게 허용:
-  // 1) 순위/기록 조회: 수맘, 수맘시청, 내시청, 내기록, 요약, 출석명단
-  // 2) 현재 스택 단순 조회: '스택', '현재스택', '스택조회', '스택 조회/현황'
-  // 3) 시청자 참여 기능: 출석, 출첵, 참여, 호출, 신고
-  const isReadOnlyViewerQuery =
-    /^(수맘|수맘시청|내시청|내기록|요약|출석명단|출석\s+명단|출석|출첵|참여|호출|신고)(\s|$)/.test(
-      requestedQuery,
-    ) || /^(스택(\s+(조회|현황))?|현재스택|스택조회)$/.test(requestedQuery);
-  if (
-    requestedQuery && !isReadOnlyViewerQuery && !checkNightbotApiKey(req) &&
-    !(await checkChannelKey(req, channel, blob))
-  ) return forbiddenResponse();
 
   // !호출 진 : 텔레그램으로 사람 부르기 (call.ts, 1.5.0)
   // Nightbot 명령어 !호출 이 q=호출%20$(querystring) 으로 부른다.

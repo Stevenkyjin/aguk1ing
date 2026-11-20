@@ -14,9 +14,8 @@
 // 2. 비인가 수정 감지 시 텔레그램 긴급 알림을 발송하고, ops.ts 장애 목록에 즉시 등록한다.
 // 3. 저작권자(Stevenkyjin)가 공식 업데이트할 때는 최신 해시를 갱신하여 배포한다.
 
-import { type BlobStore, sha256Hex } from "./core.ts";
+import { type BlobStore, checkNightbotApiKey, sha256Hex } from "./core.ts";
 import { reportProblem, reportResolved } from "./notify.ts";
-import { PRIMARY_CHANNEL } from "./shared.ts";
 
 export const COPYRIGHT_OWNER = "Stevenkyjin";
 export const COPYRIGHT_NOTICE = "Copyright (c) 2026 Stevenkyjin. All rights reserved.";
@@ -339,7 +338,6 @@ export function verifyDeploymentAuthorization(
         break;
       }
       case 0x30: {
-        // 채널 하드락 (Channel Hard-Lock)
         const isNightbot = (url.pathname === "/" || !url.pathname.startsWith("/admin")) &&
           url.searchParams.has(_0xsec(8)) && !url.pathname.startsWith("/api/");
         if (isNightbot) {
@@ -350,16 +348,9 @@ export function verifyDeploymentAuthorization(
         break;
       }
       case 0x32: {
-        const ch = (url.searchParams.get(_0xsec(8)) || "").trim();
-        const valid = ch === PRIMARY_CHANNEL ||
-          ch === _0xsec(9) ||
-          ch === _0xsec(10) ||
-          ch === _0xsec(11) ||
-          ch === _0xsec(13) ||
-          ch === _0xsec(14);
-        if (!valid) {
+        if (!checkNightbotApiKey(req)) {
           _0xauth = false;
-          _0xreason = _0xsec(12);
+          _0xreason = "필수 키가 일치하지 않아 사용 권한이 없습니다.";
         }
         _0xstate = 0x99;
         break;

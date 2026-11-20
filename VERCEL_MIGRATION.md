@@ -34,8 +34,10 @@
 
 ## 운영 원칙
 
-허용된 나이트봇 요청은 기본 무응답을 유지합니다. 이용 허용 검사에 실패한 도메인·채널 등의 나이트봇 요청은 HTTP 200으로 차단 사유와 `Copyright (c) 2026 Stevenkyjin. All rights reserved.`를 반환해 채팅에 저작권 안내를 표시합니다. 환경 변수 `NIGHTBOT_CHAT_COMMANDS_ENABLED`, `EXCEL_CHAT_COMMANDS_ENABLED`는 공백 제거 후 `1`일 때만 각각 활성화합니다. 수맘 랭킹과 시청기록 집계는 계속 제외하며, 해당 코드의 보존 정책도 유지합니다.
+메인 나이트봇 요청은 `?key=` 또는 `x-nightbot-key`를 `NIGHTBOT_API_SECRET`과 비교합니다. 기본 인가 채널은 없으며, 채널명과 관계없이 키가 누락되거나 다르면 비인가입니다. 키가 일치한 요청은 기본 무응답을 유지합니다. 이용 허용 검사에 실패한 나이트봇 요청은 HTTP 200으로 차단 사유와 `Copyright (c) 2026 Stevenkyjin. All rights reserved.`를 반환해 채팅에 저작권 안내를 표시합니다. 환경 변수 `NIGHTBOT_CHAT_COMMANDS_ENABLED`, `EXCEL_CHAT_COMMANDS_ENABLED`는 공백 제거 후 `1`일 때만 각각 활성화합니다. 수맘 랭킹과 시청기록 집계는 계속 제외하며, 해당 코드의 보존 정책도 유지합니다.
 
 상태 점검 수정본의 `/health`와 `/ping`은 저장소 읽기 실패 시 503과 `ok:false`를 반환합니다. Cloudflare 감시는 정상 HTTP 응답과 `ok:true`를 함께 확인합니다. 이 계약의 로컬 검증과 실제 운영 배포 여부는 구분합니다.
 
 검사 명령은 [README.md](./README.md)의 검증 절을 따릅니다. 배포와 Google 권한 동의는 별도 확인 단계입니다.
+
+저작권 문구는 비인가 요청마다 HTTP 응답으로 반환합니다. 현재 Nightbot 송신은 연결된 계정의 채널만 대상으로 하므로, 임의의 비인가 채널에 30초마다 반복 전송하는 기능은 구현하지 않았습니다. 해당 채널의 송신 권한과 주기 실행 경로를 확보해야 별도로 구현할 수 있습니다.

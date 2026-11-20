@@ -115,7 +115,7 @@ flowchart TB
 
 | 기능 영역 | 컴포넌트 | 현재 상태 | 동작 설명 |
 | :--- | :--- | :---: | :--- |
-| **핵심 보안** | **채널 잠금 (Channel-Lock)** | **🟢 ON** | `ch=아구`, `ch=암본이수혁aguking` 외 비인가 채널 무단 호출 즉각 차단 |
+| **핵심 보안** | **요청 키 인가** | **소스 기준** | 메인 나이트봇 요청은 `NIGHTBOT_API_SECRET`과 키가 일치해야 허용하며, 채널명만으로 인가하지 않음 |
 | **관리 도구** | **스튜디오 영구 차단 대조기** | **🟢 ON** | `/admin/youtube-match-bans` 유튜브 스튜디오 명단 대조 및 영구 보존 DB 관리 |
 | **관리 도구** | **텔레그램 원격 봇 명령어** | **🟢 ON** | 봇 알림 및 `/status`, `/today`, `/stack`, `/excel` 등 원격 조작 인터페이스 |
 | **방송 채팅** | **나이트봇 실시간 명령어** | **⚪ 기본 무음 (OFF)** | 기본 200 OK 빈 본문(무음 대기). 환경변수(`NIGHTBOT_CHAT_COMMANDS_ENABLED=1`) 설정 시 즉시 활성화 |
@@ -134,8 +134,8 @@ flowchart TB
 ### 1. 채널 잠금 (Channel-Lock) & 라이선스 가드
 - **파일**: [`integrity.ts`](./integrity.ts), [`main.ts`](./main.ts)
 - **안티-카피 제어 흐름 평탄화**:
-  - 소스코드가 공개(Fork)되더라도 허가되지 않은 도메인이나 타 채널명(`ch` 파라미터)으로 실행되는 것을 원천 차단합니다.
-  - 공식 채널(`PRIMARY_CHANNEL`, `아구`, `아구이수혁` 등) 외 접근 감지 시 `reportSecurityIncident`를 통해 텔레그램 🚨 침해 경보를 즉시 발송합니다.
+  - 배포 도메인 검사를 유지하며, 메인 나이트봇 요청의 키가 `NIGHTBOT_API_SECRET`과 일치해야 허용합니다.
+  - 기본 인가 채널 목록은 없습니다. 기존 채널명이나 `PRIMARY_CHANNEL`도 키가 없거나 다르면 비인가이며, 비인가 요청마다 차단 사유와 저작권 문구를 반환합니다.
 
 ### 2. 유튜브 스튜디오 영구 차단 대조기 (Match Tool)
 - **파일**: [`youtube_mod.ts`](./youtube_mod.ts), [`admin_panels.ts`](./admin_panels.ts)
@@ -172,7 +172,7 @@ flowchart TB
 
 ### 1. 나이트봇 채팅 명령어 (⚪ 기본 무음 대기 / 옵트인 활성화)
 
-메인 나이트봇 경로에서 비인가 도메인·채널 등의 이용이 차단되면 차단 사유와 `Copyright (c) 2026 Stevenkyjin. All rights reserved.`를 HTTP 200으로 반환합니다. 기본 무응답 정책은 허용된 요청에 적용합니다.
+메인 나이트봇 경로는 `?key=` 또는 `x-nightbot-key`가 `NIGHTBOT_API_SECRET`과 일치해야 허용합니다. 기본 인가 채널은 없으며, 비인가 요청이 차단되면 차단 사유와 `Copyright (c) 2026 Stevenkyjin. All rights reserved.`를 HTTP 200으로 반환합니다. 기본 무응답 정책은 허용된 요청에 적용합니다.
 
 > [!NOTE]
 > 실시간 방송 채팅의 무결성을 위해 나이트봇 명령어는 **기본 무음(Silent OFF, 200 OK 빈 본문)**으로 동작합니다.  
@@ -213,6 +213,7 @@ flowchart TB
 | :--- | :---: | :---: | :--- |
 | `ADMIN_ACCOUNTS` | **필수** | — | 관리자 Basic 인증 (`아이디:pbkdf2$반복횟수$salt$hash` 형태) |
 | `STACK_API_SECRET` | **필수** | — | 내부 서버 간 통신 및 06시 스택 초기화 인증 시크릿 |
+| `NIGHTBOT_API_SECRET` | **나이트봇 필수** | — | 메인 나이트봇 요청의 인가 키. 다른 API 키로 대체하지 않음 |
 | `DONATION_API_SECRET`| **필수** | — | 투네이션 중계기 웹훅 전용 인증 키 (`POST /api/donation`) |
 | `ANNOUNCEMENT_CRON_SECRET`| **필수** | — | Cloudflare 1분 크론 전용 인증 키 (`POST /admin/announcement-run-due`) |
 | `TURSO_DATABASE_URL` | **필수** | — | Turso libSQL SQLite 클라우드 DB 접속 URL |
