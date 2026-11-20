@@ -7,8 +7,7 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
 ![Vercel](https://img.shields.io/badge/Host-Vercel%20(agu.thenoir.dev)-000000?style=for-the-badge&logo=vercel&logoColor=white)
 ![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?style=for-the-badge&logo=cloudflare&logoColor=white)
-![Tests](https://img.shields.io/badge/Tests-198%20Passed%20(100%25)-brightgreen?style=for-the-badge&logo=checkmarx&logoColor=white)
-![Version](https://img.shields.io/badge/Version-v2.4.26%20(Vercel)-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-v2.4.28%20(Vercel)-blue?style=for-the-badge)
 
 <p align="center">
   <b>유튜브 라이브 방송 · 투네이션 후원 중계 · 나이트봇 채팅 · 텔레그램 관리자를 결합한 고가용성 방송 도우미 분산 봇 시스템</b><br>
@@ -20,7 +19,7 @@
 ---
 
 > [!NOTE]  
-> **현재 운영 버전: `2026.11.19 Ver. 2.4.26 (Vercel Production & agu.thenoir.dev)`**  
+> **현재 운영 버전: `2026.11.20 Ver. 2.4.28 (Vercel Production & agu.thenoir.dev)`**
 > - **공식 도메인**: `https://agu.thenoir.dev` (Vercel Serverless Node 24 / Tokyo Turso libSQL SQLite 배포)  
 > - **운영 원칙**:
 >   - **나이트봇 채팅 명령어**: 기본 **무음(Silent OFF / 200 OK 빈 응답)** 상태로 대기하며, 필요 시 환경 변수(`NIGHTBOT_CHAT_COMMANDS_ENABLED=1`, `EXCEL_CHAT_COMMANDS_ENABLED=1`)로 개별 활성화합니다.
@@ -47,7 +46,7 @@
 5. [환경 변수 체크리스트](#-환경-변수-체크리스트-environment-variables)
 6. [보안 및 동시성 제어 아키텍처](#-보안-및-동시성-제어-아키텍처)
 7. [백업 및 재해 복구](#-백업-및-재해-복구-backup--dr)
-8. [테스트 스위트 (190 Tests)](#-테스트-스위트-190-tests)
+8. [검증](#-검증)
 9. [버전 변경 이력 (Changelog)](#-버전-변경-이력-changelog)
 
 ---
@@ -110,13 +109,13 @@ flowchart TB
 
 ---
 
-## ⚡ 현재 시스템 상태 요약 (v2.4.26)
+## ⚡ 현재 시스템 상태 요약 (v2.4.28)
 
 수맘 랭킹/체류 시간 집계(영구 제외) 및 나이트봇 실시간 명령어(기본 무음 대기)를 제외한 **모든 핵심 서비스가 전면 복구(ON)**되어 Vercel 프로덕션 환경(`https://agu.thenoir.dev`)에서 안정적으로 가동 중입니다.
 
 | 기능 영역 | 컴포넌트 | 현재 상태 | 동작 설명 |
 | :--- | :--- | :---: | :--- |
-| **핵심 보안** | **채널 잠금 (Channel-Lock)** | **🟢 ON** | `ch=아구`, `ch=암본이수혁aguking` 외 비인가 채널 무단 호출 즉각 차단 |
+| **핵심 보안** | **요청 키 인가** | **소스 기준** | 메인 나이트봇 요청은 등록된 사용자별 무작위 키가 작동 중일 때만 허용하며, 채널명만으로 인가하지 않음 |
 | **관리 도구** | **스튜디오 영구 차단 대조기** | **🟢 ON** | `/admin/youtube-match-bans` 유튜브 스튜디오 명단 대조 및 영구 보존 DB 관리 |
 | **관리 도구** | **텔레그램 원격 봇 명령어** | **🟢 ON** | 봇 알림 및 `/status`, `/today`, `/stack`, `/excel` 등 원격 조작 인터페이스 |
 | **방송 채팅** | **나이트봇 실시간 명령어** | **⚪ 기본 무음 (OFF)** | 기본 200 OK 빈 본문(무음 대기). 환경변수(`NIGHTBOT_CHAT_COMMANDS_ENABLED=1`) 설정 시 즉시 활성화 |
@@ -135,8 +134,8 @@ flowchart TB
 ### 1. 채널 잠금 (Channel-Lock) & 라이선스 가드
 - **파일**: [`integrity.ts`](./integrity.ts), [`main.ts`](./main.ts)
 - **안티-카피 제어 흐름 평탄화**:
-  - 소스코드가 공개(Fork)되더라도 허가되지 않은 도메인이나 타 채널명(`ch` 파라미터)으로 실행되는 것을 원천 차단합니다.
-  - 공식 채널(`PRIMARY_CHANNEL`, `아구`, `아구이수혁` 등) 외 접근 감지 시 `reportSecurityIncident`를 통해 텔레그램 🚨 침해 경보를 즉시 발송합니다.
+  - 배포 도메인 검사를 유지하며, 메인·엑셀 나이트봇 요청의 사용자별 발급 키가 작동 중일 때만 허용합니다.
+  - 기본 인가 채널 목록은 없습니다. 기존 채널명이나 `PRIMARY_CHANNEL`도 키가 없거나 다르면 비인가이며, 비인가 요청마다 차단 사유와 저작권 문구를 반환합니다.
 
 ### 2. 유튜브 스튜디오 영구 차단 대조기 (Match Tool)
 - **파일**: [`youtube_mod.ts`](./youtube_mod.ts), [`admin_panels.ts`](./admin_panels.ts)
@@ -172,6 +171,8 @@ flowchart TB
 ## 💬 명령어 가이드 (Commands Reference)
 
 ### 1. 나이트봇 채팅 명령어 (⚪ 기본 무음 대기 / 옵트인 활성화)
+
+메인·엑셀 나이트봇 경로는 `/admin/users`에서 발급한 사용자별 키가 작동 중일 때만 허용합니다. 기본 인가 채널은 없으며, 비인가 요청이 차단되면 차단 사유와 `Copyright (c) 2026 Stevenkyjin. All rights reserved.`를 HTTP 200으로 반환합니다. 기본 무응답 정책은 허용된 요청에 적용합니다.
 
 > [!NOTE]
 > 실시간 방송 채팅의 무결성을 위해 나이트봇 명령어는 **기본 무음(Silent OFF, 200 OK 빈 본문)**으로 동작합니다.  
@@ -262,50 +263,24 @@ Aguking Stack은 실시간 방송의 특수 환경(순간 트래픽 폭증, 다�
 
 ---
 
-## 🧪 테스트 스위트 (198 Tests)
+## 사용자 키 관리
 
-본 프로젝트는 28개 테스트 스위트에서 **총 198개의 단위 및 통합 테스트가 100% 통과**하는 상태를 유지합니다.
+`/admin`에서 **사용자 키 관리**를 열면 사용자별로 다른 무작위 키를 발급하고, 키를 조회·복사하거나 차단할 수 있습니다. 차단은 메인과 엑셀 나이트봇의 다음 요청부터 적용합니다. 기본 사용자는 자동 생성하지 않습니다. 관리자 인증과 동일 출처 검사를 사용하며, 상세 내용은 [ACCESS_KEYS.md](./ACCESS_KEYS.md)를 참조합니다.
+
+## 🧪 검증
 
 ```bash
-# 전체 테스트 실행
+deno check --allow-import main.ts excel.ts cron.ts
 deno test -A
-
-# 타입 검사 실행
-deno check --allow-import main.ts excel.ts cron.ts api/*.ts
+npm run check:vercel
+npm run test:vercel
+npm run build
+APP_ENTRY=excel npm run build
 ```
 
-```
-✓ ban_matching_test.ts          (5 tests)  - 스튜디오 영구차단 대조, 파싱, 마이그레이션 검증
-✓ call_test.ts                  (4 tests)  - 호출 쿨다운 및 중복 방어 검증
-✓ card_format_test.ts           (6 tests)  - 텔레그램 카드 포맷 및 HTML 주입 방어
-✓ core_test.ts                 (16 tests)  - 인증, 분산 락, DDoS 차단, 마스킹 검증
-✓ donation_test.ts              (5 tests)  - 후원 단가 분류, 룰렛 집계 검증
-✓ engagement_test.ts           (22 tests)  - 퀴즈, 출석 1인 1회 중복 방지, 닉네임 정규화
-✓ excel_test.ts                 (7 tests)  - SQLite 장부 트랜잭션, 복구 안정성 검증
-✓ goal_test.ts                  (3 tests)  - 후원 목표바 연산 및 표시 검증
-✓ integrity_test.ts             (7 tests)  - 채널 잠금, 해시 대조, 변조 방지 검증
-✓ monitor_drag_test.ts          (3 tests)  - UI 드래그 인터랙션 검증
-✓ nightbot_oauth_test.ts        (2 tests)  - 나이트봇 토큰 갱신 및 검증
-✓ ops_backup_test.ts            (3 tests)  - 전체 백업 및 스키마 검증
-✓ ops_toonation_test.ts         (7 tests)  - 투네이션 헬스체크 및 큐 상태 검증
-✓ report_test.ts               (11 tests)  - 신고 누적 타임아웃(10분 단위 누적) 검증
-✓ restore_sqlite_test.ts        (4 tests)  - SQLite 롤백 및 복구 검증
-✓ restore_transaction_test.ts   (2 tests)  - 원자적 트랜잭션 복구 검증
-✓ review_regression_test.ts    (11 tests)  - v2.4.6~v2.4.26 회귀 버그 및 무음 응답 검증
-✓ security_logging_test.ts      (3 tests)  - 보안 침해 사건 로깅 및 텔레그램 발송 검증
-✓ stack_test.ts                 (6 tests)  - 스택 연산, 마일스톤 달성 검증
-✓ stream_test.ts                (6 tests)  - 방송 상태 감지 및 결산 검증
-✓ summary_test.ts               (2 tests)  - Gemini 방송 요약 및 캐시 검증
-✓ timers_test.ts                (3 tests)  - 타이머 채널 식별 및 점검 모드 검증
-✓ ytchat_test.ts               (31 tests)  - 도배 3단계 제재, 화력 하이라이트 검증
-✓ archive/valtown/loader_test.ts(7 tests)  - 레거시 동적 번들 무결성 검증
-✓ vercel/app_test.ts            (3 tests)  - Vercel 앱 진입점 및 Nightbot 무음 라우팅 검증
-✓ vercel/bridge_test.ts         (3 tests)  - Deno-Node 브리지 환경변수/런타임 검증
-✓ vercel/driver_test.ts         (3 tests)  - Vercel esbuild 빌드 드라이버 검증
-✓ vercel/storage_test.ts        (9 tests)  - Turso SQLite 및 KV 스토리지 어댑터 검증
+Val Town 전용 배포 로더와 해당 로더의 테스트는 제거했습니다. 활성 애플리케이션의 회귀 테스트는 유지합니다. 검사 통과 여부는 각 실행 결과로 확인하며, 로컬 검사와 프로덕션 동작 확인을 구분합니다.
 
-결과: 198 passed | 0 failed (소요 시간: ~19s)
-```
+현재 Vercel 빌드는 `esm.town` Blob·SQLite import를 `vercel/storage.ts`·`vercel/sqlite.ts`로 치환합니다. 남아 있는 import는 실행 경로의 일부이며, Val Town 전용 배포 자료를 제거하면서 함께 삭제하지 않습니다.
 
 ---
 

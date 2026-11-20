@@ -1,4 +1,4 @@
-// 2026.11.04 Ver. 2.4.22
+// 2026.11.20 Ver. 2.4.28
 import {
   assert,
   assertEquals,
@@ -59,8 +59,9 @@ Deno.test("요약 force: 인증 없는 요청과 위조 Nightbot 등급을 거�
   }
 });
 
-Deno.test("공개 요약 명령은 나이트봇 비활성화로 200 무음 반환", async () => {
+Deno.test("인가된 사용자의 요약 명령은 나이트봇 비활성화로 200 무음 반환", async () => {
   const { blob } = memoryBlob({
+    access_users: [{ id: "summary-user", user: "요약 사용자", key: "summary-user-key", status: "active", createdAt: "2026-11-20T00:00:00Z" }],
     [SUMMARY_COOLDOWN_KEY]: {
       lastAt: Date.now(),
       cachedText: "cached-summary",
@@ -70,7 +71,7 @@ Deno.test("공개 요약 명령은 나이트봇 비활성화로 200 무음 반�
     new Request(
       `http://localhost/?ch=${
         encodeURIComponent(PRIMARY_CHANNEL)
-      }&q=요약&force=1`,
+      }&q=요약&force=1&key=summary-user-key`,
     ),
     blob,
   );
@@ -238,100 +239,102 @@ Deno.test("서버 key로 인증한 요약 force는 캐시를 갱신한다", asyn
   }
 });
 
-Deno.test("채널 잠금(Channel-Lock): '아구' 및 '아구이뽀' 채널 허용과 '!수맘' 선행 느낌표 지원", async () => {
-  resetRateLimits();
-  const { blob } = memoryBlob({
-    [CHAT_ACTIVITY_KEY]: {
-      authors: {
-        viewer1: { author: "시청자1", count: 10, firstAt: "2026-11-03T01:00:00Z", lastAt: "2026-11-03T01:30:00Z" },
-      },
-    },
-  });
-
-  // 1. ch=아구 & q=수맘 (수맘 랭킹 비활성화로 200 OK 빈 응답 반환 검증, 2.4.19)
-  const res1 = await handleRequest(
-    new Request("http://localhost/?ch=" + encodeURIComponent("아구") + "&q=수맘"),
-    blob,
-  );
-  assertEquals(res1.status, 200);
-  const text1 = await res1.text();
-  assertEquals(text1, "");
-  assert(!text1.includes("채널 잠금"));
-
-  // 2. ch=아구 & q=!수맘 (선행 느낌표 허용 및 200 OK 빈 응답 반환)
-  const res2 = await handleRequest(
-    new Request("http://localhost/?ch=" + encodeURIComponent("아구") + "&q=!수맘"),
-    blob,
-  );
-  assertEquals(res2.status, 200);
-  const text2 = await res2.text();
-  assertEquals(text2, "");
-
-  // 3. ch=아구이뽀 & q=!수맘시청 (기능 비활성화로 200 OK 빈 응답 반환 검증, 2.4.18)
-  const res3 = await handleRequest(
-    new Request("http://localhost/?ch=" + encodeURIComponent("아구이뽀") + "&q=!수맘시청"),
-    blob,
-  );
-  assertEquals(res3.status, 200);
-  const text3 = await res3.text();
-  assertEquals(text3, "");
-
-  // 4. 비인가 타 채널은 여전히 채널 잠금 차단
-  const origSecret = Deno.env.get("STACK_API_SECRET");
-  Deno.env.set("STACK_API_SECRET", "mock_secret");
+Deno.test("나이트봇 키 인가 후 기본 무응답과 수맘 제외를 유지한다", async () => {
+  const previousNightbot = Deno.env.get("NIGHTBOT_API_SECRET");
+  Deno.env.set("NIGHTBOT_API_SECRET", "mock_nightbot_secret");
   try {
-    const res4 = await handleRequest(
-      new Request("https://aguking-stack.val.run/?ch=unauthorized_streamer&q=수맘"),
+    resetRateLimits();
+    const { blob } = memoryBlob({
+      access_users: [{ id: "viewer-access", user: "이용자", key: "mock_nightbot_secret", status: "active", createdAt: "2026-11-20T00:00:00Z" }],
+      [CHAT_ACTIVITY_KEY]: {
+        authors: {
+          viewer1: { author: "시청자1", count: 10, firstAt: "2026-11-03T01:00:00Z", lastAt: "2026-11-03T01:30:00Z" },
+        },
+      },
+    });
+
+    const res1 = await handleRequest(
+      new Request("http://localhost/?key=mock_nightbot_secret&ch=" + encodeURIComponent("아구") + "&q=수맘"),
       blob,
     );
-    assertEquals(res4.status, 200);
-    const text4 = await res4.text();
-    assert(text4.includes("채널 잠금"));
+    assertEquals(res1.status, 200);
+    const text1 = await res1.text();
+    assertEquals(text1, "");
+    assert(!text1.includes("권한"));
+
+    const res2 = await handleRequest(
+      new Request("http://localhost/?key=mock_nightbot_secret&ch=" + encodeURIComponent("아구") + "&q=!수맘"),
+      blob,
+    );
+    assertEquals(res2.status, 200);
+    const text2 = await res2.text();
+    assertEquals(text2, "");
+
+    const res3 = await handleRequest(
+      new Request("http://localhost/?key=mock_nightbot_secret&ch=" + encodeURIComponent("아구이뽀") + "&q=!수맘시청"),
+      blob,
+    );
+    assertEquals(res3.status, 200);
+    const text3 = await res3.text();
+    assertEquals(text3, "");
+
+    const origSecret = Deno.env.get("STACK_API_SECRET");
+    Deno.env.set("STACK_API_SECRET", "mock_secret");
+    try {
+      const res4 = await handleRequest(
+        new Request("https://aguking-stack.val.run/?ch=unauthorized_streamer&q=수맘"),
+        blob,
+      );
+      assertEquals(res4.status, 200);
+      const text4 = await res4.text();
+      assert(text4.includes("Copyright (c)"));
+    } finally {
+      if (origSecret) Deno.env.set("STACK_API_SECRET", origSecret);
+      else Deno.env.delete("STACK_API_SECRET");
+    }
+
+    const resStack1 = await handleRequest(
+      new Request("http://localhost/?key=mock_nightbot_secret&ch=" + encodeURIComponent("아구") + "&q=스택"),
+      blob,
+    );
+    assertEquals(resStack1.status, 200);
+    const textStack1 = await resStack1.text();
+    assertEquals(textStack1, "");
+
+    const resStack2 = await handleRequest(
+      new Request("http://localhost/?key=mock_nightbot_secret&ch=" + encodeURIComponent("아구") + "&q=!스택"),
+      blob,
+    );
+    assertEquals(resStack2.status, 200);
+    const textStack2 = await resStack2.text();
+    assertEquals(textStack2, "");
+
+    const resAttendance1 = await handleRequest(
+      new Request("http://localhost/?key=mock_nightbot_secret&ch=" + encodeURIComponent("아구") + "&q=출석&user=" + encodeURIComponent("테스트시청자1")),
+      blob,
+    );
+    assertEquals(resAttendance1.status, 200);
+    const textAttendance1 = await resAttendance1.text();
+    assertEquals(textAttendance1, "");
+
+    const resParticipation = await handleRequest(
+      new Request("http://localhost/?key=mock_nightbot_secret&ch=" + encodeURIComponent("아구") + "&q=참여&user=" + encodeURIComponent("테스트시청자3")),
+      blob,
+    );
+    assertEquals(resParticipation.status, 200);
+    const textParticipation = await resParticipation.text();
+    assertEquals(textParticipation, "");
+
+    const resStackEdit = await handleRequest(
+      new Request("http://localhost/?key=mock_nightbot_secret&ch=" + encodeURIComponent("아구") + "&q=스택%20추가%2010"),
+      blob,
+    );
+    assertEquals(resStackEdit.status, 200);
+    assertEquals(await resStackEdit.text(), "");
   } finally {
-    if (origSecret) Deno.env.set("STACK_API_SECRET", origSecret);
-    else Deno.env.delete("STACK_API_SECRET");
+    if (previousNightbot === undefined) Deno.env.delete("NIGHTBOT_API_SECRET");
+    else Deno.env.set("NIGHTBOT_API_SECRET", previousNightbot);
   }
-
-  // 5. 나이트봇 채팅 명령어 전면 비활성화 및 완전 무음 검증 (!스택, !출석, !참여, 스택 수정 등 200 OK 무음 반환)
-  const resStack1 = await handleRequest(
-    new Request("http://localhost/?ch=" + encodeURIComponent("아구") + "&q=스택"),
-    blob,
-  );
-  assertEquals(resStack1.status, 200);
-  const textStack1 = await resStack1.text();
-  assertEquals(textStack1, "");
-
-  const resStack2 = await handleRequest(
-    new Request("http://localhost/?ch=" + encodeURIComponent("아구") + "&q=!스택"),
-    blob,
-  );
-  assertEquals(resStack2.status, 200);
-  const textStack2 = await resStack2.text();
-  assertEquals(textStack2, "");
-
-  const resAttendance1 = await handleRequest(
-    new Request("http://localhost/?ch=" + encodeURIComponent("아구") + "&q=출석&user=" + encodeURIComponent("테스트시청자1")),
-    blob,
-  );
-  assertEquals(resAttendance1.status, 200);
-  const textAttendance1 = await resAttendance1.text();
-  assertEquals(textAttendance1, "");
-
-  const resParticipation = await handleRequest(
-    new Request("http://localhost/?ch=" + encodeURIComponent("아구") + "&q=참여&user=" + encodeURIComponent("테스트시청자3")),
-    blob,
-  );
-  assertEquals(resParticipation.status, 200);
-  const textParticipation = await resParticipation.text();
-  assertEquals(textParticipation, "");
-
-  // 6. 스택 수정(추가) 등 관리 명령어 역시 나이트봇 요청 시 200 OK 무음(빈 응답) 반환하여 채팅창 에러 방지
-  const resStackEdit = await handleRequest(
-    new Request("http://localhost/?ch=" + encodeURIComponent("아구") + "&q=스택%20추가%2010"),
-    blob,
-  );
-  assertEquals(resStackEdit.status, 200);
-  assertEquals(await resStackEdit.text(), "");
 });
 
 Deno.test("텔레그램 원격 봇 명령어 복구 및 활성화 검증 (2.4.24)", async () => {

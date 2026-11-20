@@ -1,4 +1,4 @@
-// 2026.11.14 Ver. 3.0.0 (Vercel Migration Architecture)
+// 2026.11.20 Ver. 2.4.28
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -65,24 +65,21 @@ class UpstashKvBlobStore implements BlobStore {
       throw new Error(`KV command failed: ${res.status} ${await res.text()}`);
     }
     const data = await res.json();
+    if (data.error) throw new Error(`KV command failed: ${data.error}`);
     return data.result;
   }
 
   async getJSON(key: string): Promise<unknown> {
-    try {
-      const raw = await this.command("GET", key);
-      if (raw === null || raw === undefined) return null;
-      if (typeof raw === "string") {
-        try {
-          return JSON.parse(raw);
-        } catch {
-          return raw;
-        }
+    const raw = await this.command("GET", key);
+    if (raw === null || raw === undefined) return null;
+    if (typeof raw === "string") {
+      try {
+        return JSON.parse(raw);
+      } catch {
+        return raw;
       }
-      return raw;
-    } catch {
-      return null;
     }
+    return raw;
   }
 
   async setJSON(key: string, value: unknown): Promise<void> {

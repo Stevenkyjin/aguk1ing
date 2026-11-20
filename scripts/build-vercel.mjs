@@ -1,4 +1,4 @@
-// 2026.11.11 Ver. 2.4.23
+// 2026.11.20 Ver. 2.4.28
 import { build } from "esbuild";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { vercelBuildOptions } from "./vercel-build-options.mjs";

@@ -1,4 +1,4 @@
-// 2026.11.03 Ver. 2.4.15
+// 2026.11.20 Ver. 2.4.28
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -16,7 +16,6 @@
 
 import { type BlobStore, sha256Hex } from "./core.ts";
 import { reportProblem, reportResolved } from "./notify.ts";
-import { PRIMARY_CHANNEL } from "./shared.ts";
 
 export const COPYRIGHT_OWNER = "Stevenkyjin";
 export const COPYRIGHT_NOTICE = "Copyright (c) 2026 Stevenkyjin. All rights reserved.";
@@ -323,7 +322,7 @@ export function verifyDeploymentAuthorization(
         if ((isOfficial || !isLocal) && secretMissing) {
           _0xstate = 0x22;
         } else {
-          _0xstate = 0x30;
+          _0xstate = 0x99;
         }
         break;
       }
@@ -334,34 +333,8 @@ export function verifyDeploymentAuthorization(
           _0xreason = _0xsec(7);
           _0xstate = 0x99;
         } else {
-          _0xstate = 0x30;
-        }
-        break;
-      }
-      case 0x30: {
-        // 채널 하드락 (Channel Hard-Lock)
-        const isNightbot = (url.pathname === "/" || !url.pathname.startsWith("/admin")) &&
-          url.searchParams.has(_0xsec(8)) && !url.pathname.startsWith("/api/");
-        if (isNightbot) {
-          _0xstate = 0x32;
-        } else {
           _0xstate = 0x99;
         }
-        break;
-      }
-      case 0x32: {
-        const ch = (url.searchParams.get(_0xsec(8)) || "").trim();
-        const valid = ch === PRIMARY_CHANNEL ||
-          ch === _0xsec(9) ||
-          ch === _0xsec(10) ||
-          ch === _0xsec(11) ||
-          ch === _0xsec(13) ||
-          ch === _0xsec(14);
-        if (!valid) {
-          _0xauth = false;
-          _0xreason = _0xsec(12);
-        }
-        _0xstate = 0x99;
         break;
       }
       default: {

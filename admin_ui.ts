@@ -1,4 +1,4 @@
-// 2026.10.31 Ver. 2.4.13
+// 2026.11.20 Ver. 2.4.28
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -71,6 +71,7 @@ ${ADMIN_TABS_HTML}
     <input type="checkbox" id="autoRefresh"><span>${icon("clock")}${AUTO_REFRESH_INTERVAL_MS / 1000}초</span>
   </label>
 </header>
+<nav aria-label="관리자 도구"><a href="/admin/users">사용자 키 관리</a></nav>
 <p class="status" id="status" role="status">불러오는 중...</p>
 
 <div class="main-grid">
