@@ -19,7 +19,7 @@
 ---
 
 > [!NOTE]  
-> **현재 운영 버전: `2026.11.20 Ver. 2.4.28 (Vercel Production & agu.thenoir.dev)`**  
+> **현재 운영 버전: `2026.11.20 Ver. 2.4.28 (Vercel Production & agu.thenoir.dev)`**
 > - **공식 도메인**: `https://agu.thenoir.dev` (Vercel Serverless Node 24 / Tokyo Turso libSQL SQLite 배포)  
 > - **운영 원칙**:
 >   - **나이트봇 채팅 명령어**: 기본 **무음(Silent OFF / 200 OK 빈 응답)** 상태로 대기하며, 필요 시 환경 변수(`NIGHTBOT_CHAT_COMMANDS_ENABLED=1`, `EXCEL_CHAT_COMMANDS_ENABLED=1`)로 개별 활성화합니다.
