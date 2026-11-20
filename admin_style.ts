@@ -1,4 +1,4 @@
-// 2026.11.20 Ver. 2.4.28
+// 2026.11.20 Ver. 2.4.29
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -8,10 +8,19 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// admin_style.ts — 관리 화면(/admin) 전용 CSS. 공통 색·부품은 ./theme.ts 의 THEME_CSS.
-//   틀(위쪽 채널 칸) · 공통 조각 · 스택 · 기록 · 공지 · 봇 · 설정 순서.
 
 export const ADMIN_CSS = `
+.access-user-list { display:grid; gap:12px; margin:16px 0; }
+.access-user { min-width:0; padding:16px; border:1px solid var(--c-line); border-radius:16px; }
+.access-user-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.access-user-head strong { min-width:0; overflow-wrap:anywhere; }
+.access-state { flex:none; font-size:12px; font-weight:700; color:var(--c-go); }
+.access-state.blocked { color:var(--c-text-3); }
+.access-user .key-box code, .access-example { min-width:0; white-space:normal; overflow-wrap:anywhere; }
+.access-help { border-top:1px solid var(--c-line); padding-top:16px; }
+.access-help summary { cursor:pointer; font-size:13px; font-weight:700; }
+.access-example { display:block; padding:12px; border-radius:12px; background:var(--c-field); font-size:12px; line-height:1.7; }
+
 /* ── 틀 ── */
 
 .topbar { position:relative; z-index:20; display:flex; align-items:center; gap:6px; min-height:60px; }
