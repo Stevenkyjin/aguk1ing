@@ -1,4 +1,4 @@
-// 2026.11.21 Ver. 2.4.30
+// 2026.11.21 Ver. 2.4.31
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";

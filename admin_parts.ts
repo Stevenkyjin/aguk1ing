@@ -1,4 +1,4 @@
-// 2026.11.21 Ver. 2.4.30
+// 2026.11.21 Ver. 2.4.31
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -339,11 +339,53 @@ chKeyCopyBtn.onclick = async () => {
     chSetStatusEl.textContent = "복사하지 못했어요. key를 보이게 해 두었으니 직접 골라서 복사하세요.";
   }
 };
+const chAccessUser = document.getElementById("chAccessUser");
+const chAccessState = document.getElementById("chAccessState");
+const chAccessSave = document.getElementById("chAccessSave");
+const chAccessToggle = document.getElementById("chAccessToggle");
+const chAccessNotice = document.getElementById("chAccessNotice");
+async function updateChannelAccess(status) {
+  const channel = chSetChannel;
+  const user = chAccessUser.value;
+  chAccessSave.disabled = true;
+  chAccessToggle.disabled = true;
+  chAccessNotice.textContent = "저장 중...";
+  try {
+    const saved = await fetchJson(API + "admin/channel-access", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ channel, user, status })
+    });
+    if (channel === chSetChannel && chAccessUser.value === user) chAccessUser.value = saved.user;
+    await loadChannelSettings(chInput.value.trim());
+    chAccessNotice.textContent = channel + " 설정을 저장했습니다.";
+  } catch (error) {
+    chAccessNotice.textContent = errorMessage(error);
+    chAccessSave.disabled = !chSetKey;
+    chAccessToggle.disabled = !chSetKey;
+  }
+}
 function renderChannelSettings(data) {
-  if ((data.channel || "") !== chSetChannel) chKeyShown = false;
+  const channelChanged = (data.channel || "") !== chSetChannel;
+  const hasUserDraft = chAccessUser.value !== chAccessUser.defaultValue;
+  if (channelChanged) chKeyShown = false;
   chSetChannel = data.channel || "";
   chSetKey = data.key || null;
   chSetNameEl.textContent = data.channel || "";
+  const accessStatus = data.status || "active";
+  if (channelChanged || !hasUserDraft) chAccessUser.value = data.user || "";
+  chAccessUser.defaultValue = data.user || "";
+  chAccessUser.disabled = !chSetKey;
+  chAccessState.textContent = !chSetKey ? "키 없음" : accessStatus === "blocked" ? "차단됨" : "사용 허용";
+  chAccessState.classList.toggle("err", !!chSetKey && accessStatus === "blocked");
+  chAccessSave.disabled = !chSetKey;
+  chAccessSave.onclick = () => updateChannelAccess(accessStatus);
+  chAccessToggle.disabled = !chSetKey;
+  chAccessToggle.textContent = accessStatus === "blocked" ? "차단 해제" : "차단";
+  chAccessToggle.classList.toggle("btn-danger", accessStatus !== "blocked");
+  chAccessToggle.classList.toggle("btn-primary", accessStatus === "blocked");
+  chAccessToggle.onclick = () => updateChannelAccess(accessStatus === "blocked" ? "active" : "blocked");
+  chAccessNotice.textContent = "";
   autoResetToggle.checked = !!data.autoReset;
   autoResetToggle.disabled = !chSetChannel;
   paintChannelKey();
@@ -371,7 +413,6 @@ async function channelSettingsAction(body) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(Object.assign({ channel: chSetChannel }, body))
     }));
-    await loadChannelAccess();
     return true;
   } catch (e) {
     chSetStatusEl.textContent = "변경 실패: " + errorMessage(e);

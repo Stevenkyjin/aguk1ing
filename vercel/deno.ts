@@ -1,4 +1,4 @@
-// 2026.11.21 Ver. 2.4.30
+// 2026.11.21 Ver. 2.4.31
 import { readFile } from "node:fs/promises";
 
 export const Deno = {

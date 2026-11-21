@@ -1,4 +1,4 @@
-// 2026.11.21 Ver. 2.4.30
+// 2026.11.21 Ver. 2.4.31
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -8,7 +8,6 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-import { CHANNEL_ACCESS_HTML } from "./channel_access.ts";
 import { icon } from "./theme.ts";
 import { EXCEL_ADMIN_URL } from "./admin_parts.ts";
 
@@ -317,7 +316,7 @@ export const ADMIN_SIDE_HTML = `<aside class="side" id="adminSide">
     <div class="set-rows">
       <label class="set-row"><span>매일 06시 자동 초기화<small>이 채널의 스택을 매일 한국시간 06시에 비워요</small></span><input class="switch" type="checkbox" id="autoResetToggle"></label>
     </div>
-    <p class="sub-title">채널 전용 key</p>
+    <p class="sub-title" id="channelAccess">채널 키 관리 <span class="card-hint" id="chAccessState" role="status"></span></p>
     <div class="key-box">
       <code id="chKeyValue" class="masked">-</code>
       <button class="icon-btn" id="chKeyShowBtn" type="button" aria-label="key 보기" aria-pressed="false">${icon("eye")}</button>
@@ -327,12 +326,18 @@ export const ADMIN_SIDE_HTML = `<aside class="side" id="adminSide">
       <button class="btn btn-sm" id="chKeyRegenBtn" type="button">새로 만들기</button>
       <button class="btn btn-sm btn-danger" id="chKeyDeleteBtn" type="button" hidden>삭제</button>
     </div>
+    <label class="field-label" for="chAccessUser" style="margin-top:12px">사용자 이름</label>
+    <input class="field" id="chAccessUser" maxlength="80" placeholder="관리용 사용자 이름" autocomplete="off" disabled>
+    <div class="btn-row">
+      <button class="btn btn-sm" id="chAccessSave" type="button" disabled>이름 저장</button>
+      <button class="btn btn-sm btn-danger" id="chAccessToggle" type="button" disabled>차단</button>
+    </div>
+    <p class="card-note">선택한 채널의 키 하나로 메인·엑셀을 사용해요. 차단하면 다음 요청부터 저작권 안내를 반환해요.</p>
+    <p class="card-note" id="chAccessNotice" role="status" aria-live="polite"></p>
     <p class="sub-title">Nightbot에 넣을 명령어</p>
     <div id="chCmdList"></div>
     <p class="card-note" id="chSetStatus"></p>
   </section>
-
-  ${CHANNEL_ACCESS_HTML}
 
   <section class="card" data-tab="settings">
     <p class="card-title">화면과 알림</p>

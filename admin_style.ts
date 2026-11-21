@@ -1,4 +1,4 @@
-// 2026.11.21 Ver. 2.4.30
+// 2026.11.21 Ver. 2.4.31
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -10,18 +10,6 @@
 
 
 export const ADMIN_CSS = `
-.channel-key-list { display:grid; gap:12px; margin:16px 0; }
-.channel-key-item { min-width:0; padding:16px; border:1px solid var(--c-line); border-radius:16px; }
-.channel-key-item .field-label { margin-top:12px; }
-.channel-key-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
-.channel-key-head strong { min-width:0; overflow-wrap:anywhere; }
-.channel-key-state { flex:none; font-size:12px; font-weight:700; color:var(--c-go); }
-.channel-key-state.blocked { color:var(--c-text-3); }
-.channel-key-item .key-box code, .access-example { min-width:0; white-space:normal; overflow-wrap:anywhere; }
-.access-help { border-top:1px solid var(--c-line); padding-top:16px; }
-.access-help summary { cursor:pointer; font-size:13px; font-weight:700; }
-.access-example { display:block; padding:12px; border-radius:12px; background:var(--c-field); font-size:12px; line-height:1.7; }
-
 /* ── 틀 ── */
 
 .topbar { position:relative; z-index:20; display:flex; align-items:center; gap:6px; min-height:60px; }

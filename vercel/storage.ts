@@ -1,4 +1,4 @@
-// 2026.11.21 Ver. 2.4.30
+// 2026.11.21 Ver. 2.4.31
 import type { Client } from "@libsql/client";
 import { getDatabase } from "./database.ts";
 
