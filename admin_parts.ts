@@ -1,4 +1,4 @@
-// 2026.11.20 Ver. 2.4.29
+// 2026.11.21 Ver. 2.4.30
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -158,46 +158,32 @@ let chSetChannel = "";
 let chSetKey = null;
 
 function escText(v) { return escHtml(v); } // theme.ts THEME_JS
-// 채널별 Nightbot 설정 목록. 제목을 누르면 내용이 펼쳐지고(기본은 닫힘),
-// 복사하거나 연결된 Nightbot 계정에 바로 등록·수정할 수 있다.
 let chCmds = [];
 function buildChannelCommands() {
   const enc = encodeURIComponent(chSetChannel);
-  const validKey = (chSetKey && chSetKey !== "공용key") ? chSetKey : "";
-  const keyParam = validKey ? "&key=" + validKey : "";
+  const validKey = chSetKey || "";
+  const keyParam = validKey ? "&key=" + encodeURIComponent(validKey) : "";
   const origin = location.origin;
-  // Nightbot $(urlfetch ...)는 커스텀 헤더를 보낼 수 없어 ?key= 방식이 필수다.
-  // 서버 간 호출(cron·toonation 중계·CF 워커)은 헤더(x-stack-key 등)를 쓸 것 (?key= 사용 시 Warning).
-  // 채널 전용 key는 그 채널에만 통해서 노출 범위가 제한된다. 의심되면 위에서 다시 만들기.
   return [
-    { label: "!스택 명령어", kind: "command", name: "!스택", needsKey: false,
-      // 명령을 친 사람은 Nightbot 이 Nightbot-User 헤더로 알려 준다. 예전의 &u=$(eval …"$(user)"…) 는
-      // 닉네임을 JS 문자열 안에 그대로 넣어서 따옴표가 든 닉네임이면 깨질 수 있어 뺐다. (1.3.0)
+    { label: "!스택 명령어", kind: "command", name: "!스택",
       text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=$(querystring)" + keyParam + ")" },
-    { label: "스택 타이머", kind: "timer", name: "스택 타이머", needsKey: false,
+    { label: "스택 타이머", kind: "timer", name: "스택 타이머",
       interval: "*/15 * * * *", enabled: true,
-      text: "$(urlfetch " + origin + "/?ch=" + enc + ")" },
-    { label: "!엑셀 명령어", kind: "command", name: "!엑셀", needsKey: true,
-      text: "$(urlfetch " + EXCEL_ORIGIN + "/?ch=" + enc + "&q=$(querystring)" + (validKey ? "&key=" + validKey : "&key=채널key필요") + ")" },
-    // 엑셀 타이머는 "!엑셀"(아무것도 안 붙인 것)과 같은 주소라 문구가 똑같다. (q= 빈 값)
-    // 예전 타이머 주소(q=오늘)로 와도 excel.ts 가 타이머면 "!엑셀"과 같게 답하므로 다시 적용하지 않아도 된다.
-    { label: "엑셀 타이머", kind: "timer", name: "엑셀 타이머", needsKey: true,
+      text: "$(urlfetch " + origin + "/?ch=" + enc + keyParam + ")" },
+    { label: "!엑셀 명령어", kind: "command", name: "!엑셀",
+      text: "$(urlfetch " + EXCEL_ORIGIN + "/?ch=" + enc + "&q=$(querystring)" + keyParam + ")" },
+    { label: "엑셀 타이머", kind: "timer", name: "엑셀 타이머",
       interval: "*/30 * * * *", enabled: false, auto: true,
-      text: "$(urlfetch " + EXCEL_ORIGIN + "/?ch=" + enc + "&q=" + (validKey ? "&key=" + validKey : "&key=채널key필요") + ")" },
-    // !호출 진 → 텔레그램 알림 (call.ts, 1.5.0). 서버에도 같은 대상 5분 쿨타임이 있다.
-    { label: "!호출 명령어", kind: "command", name: "!호출", needsKey: false, coolDown: 10,
+      text: "$(urlfetch " + EXCEL_ORIGIN + "/?ch=" + enc + "&q=" + keyParam + ")" },
+    { label: "!호출 명령어", kind: "command", name: "!호출", coolDown: 10,
       text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=호출%20$(querystring)" + keyParam + ")" },
-    // !신고 → 텔레그램 긴급 알림 (report.ts, 2.0.0). 시청자 채팅 신고 접수.
-    { label: "!신고 명령어", kind: "command", name: "!신고", needsKey: false, coolDown: 5,
+    { label: "!신고 명령어", kind: "command", name: "!신고", coolDown: 5,
       text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=신고%20$(querystring)" + keyParam + ")" },
-    // !출석 → 시청자 출석체크 (engagement.ts, 2.2.0)
-    { label: "!출석 명령어", kind: "command", name: "!출석", needsKey: false, coolDown: 5,
+    { label: "!출석 명령어", kind: "command", name: "!출석", coolDown: 5,
       text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=출석%20$(querystring)&user=$(user)" + keyParam + ")" },
-    // !참여 → 시청자 즉석 추첨/룰렛 응모 (engagement.ts, 2.2.0)
-    { label: "!참여 명령어", kind: "command", name: "!참여", needsKey: false, coolDown: 3,
+    { label: "!참여 명령어", kind: "command", name: "!참여", coolDown: 3,
       text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=참여%20$(querystring)&user=$(user)" + keyParam + ")" },
-    // !요약 → 실시간 방송 상황 AI/데이터 요약 (summary.ts, 2.2.0)
-    { label: "!요약 명령어", kind: "command", name: "!요약", needsKey: false, coolDown: 5,
+    { label: "!요약 명령어", kind: "command", name: "!요약", coolDown: 5,
       text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=요약" + keyParam + ")" }
   ];
 }
@@ -213,7 +199,7 @@ function renderChannelCommands() {
     "</span></div>" +
     '<code id="chCmdText' + i + '" hidden>' + escText(c.text) + "</code></div>"
   ).join("") +
-    (chSetKey ? "" : '<p class="cmd-note">전용 key가 없어서 key 자리에 "공용key"라고 적어 두었어요. 공용 key를 직접 넣거나 전용 key를 새로 만드세요. Nightbot에 적용하려면 전용 key가 있어야 해요.</p>');
+    (chSetKey ? "" : '<p class="cmd-note">전용 key가 없어서 사용할 수 없어요. 위에서 채널 전용 key를 먼저 만드세요.</p>');
   chCmdListEl.querySelectorAll("[data-cmd-toggle]").forEach(btn => {
     btn.onclick = () => {
       const i = Number(btn.dataset.cmdToggle);
@@ -281,7 +267,7 @@ async function applyChannelCommand(c, btn) {
     chSetStatusEl.textContent = "봇 탭에서 Nightbot을 먼저 연결하세요.";
     return;
   }
-  if (c.needsKey && !chSetKey) {
+  if (!chSetKey) {
     chSetStatusEl.textContent = "전용 key가 없어서 적용할 수 없어요. 위에서 전용 key를 먼저 만드세요.";
     return;
   }
@@ -334,7 +320,7 @@ const chKeyCopyBtn = document.getElementById("chKeyCopyBtn");
 // 방송 중 화면 공유로 새지 않게 key 는 기본으로 가려 둔다.
 function paintChannelKey() {
   const masked = !!chSetKey && !chKeyShown;
-  chKeyValueEl.textContent = !chSetKey ? "없음 (공용 key 사용)" : masked ? "••••••••••••" : chSetKey;
+  chKeyValueEl.textContent = !chSetKey ? "없음 (사용 불가)" : masked ? "••••••••••••" : chSetKey;
   chKeyValueEl.classList.toggle("masked", masked);
   chKeyShowBtn.hidden = !chSetKey;
   chKeyCopyBtn.hidden = !chSetKey;
@@ -385,6 +371,7 @@ async function channelSettingsAction(body) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(Object.assign({ channel: chSetChannel }, body))
     }));
+    await loadChannelAccess();
     return true;
   } catch (e) {
     chSetStatusEl.textContent = "변경 실패: " + errorMessage(e);

@@ -1,4 +1,4 @@
-// 2026.11.20 Ver. 2.4.29
+// 2026.11.21 Ver. 2.4.30
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -14,7 +14,7 @@ import {
   EMOJI_MAP,
   PRIMARY_CHANNEL,
 } from "./ui.ts";
-import { ACCESS_USERS_JS } from "./access_keys.ts";
+import { CHANNEL_ACCESS_JS } from "./channel_access.ts";
 import { ADMIN_SIDE_JS, ADMIN_TABS_HTML } from "./admin_parts.ts";
 import { ADMIN_POLICE_JS } from "./admin_police.ts";
 import {
@@ -1271,7 +1271,7 @@ ${ADMIN_REGULARS_JS}
 ${ADMIN_FOLD_JS}
 ${ADMIN_POLICE_JS}
 ${ADMIN_SIDE_JS}
-${ACCESS_USERS_JS}
+${CHANNEL_ACCESS_JS}
 ${ADMIN_TELEGRAM_JS}
 ${ADMIN_API_JS}
 bindCommonControls(load);

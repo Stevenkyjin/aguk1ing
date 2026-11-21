@@ -1,4 +1,4 @@
-// 2026.11.20 Ver. 2.4.29
+// 2026.11.21 Ver. 2.4.30
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -59,6 +59,7 @@ import {
   canEditFromNightbot,
   canToggleFromNightbot,
   CHANNEL_KEYS_KEY,
+  SETTINGS_GUARD_KEY,
   checkAnnouncementCronKey,
   checkChannelKey,
   checkCommandRateLimit,
@@ -198,7 +199,7 @@ import {
   streamStatus,
 } from "./announce.ts";
 import { COPYRIGHT_NOTICE, verifyDeploymentAuthorization } from "./integrity.ts";
-import { authorizeAccessUser, handleAccessUsers } from "./access_keys.ts";
+import { authorizeChannelAccess, handleChannelAccess } from "./channel_access.ts";
 import {
   goalSnapshot,
   readGoalTarget,
@@ -224,8 +225,6 @@ import {
 } from "./engagement.ts";
 import { generateStreamSummary, lastGeminiError } from "./summary.ts";
 
-// 채널 key · 매일 초기화 목록을 바꿀 때 쓰는 잠금 (두 관리자가 동시에 바꿔도 덮어쓰지 않게)
-const SETTINGS_GUARD_KEY = "settings_guard";
 
 function adminLoginPage(loggedOut: boolean): Response {
   const html = `<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8">
@@ -1162,7 +1161,7 @@ export async function handleRequest(
 
   const deployment = verifyDeploymentAuthorization(url, req);
   const authCheck = deployment.authorized && isNightbotQuery(url)
-    ? await authorizeAccessUser(req, blob)
+    ? await authorizeChannelAccess(req, blob)
     : deployment;
   if (!authCheck.authorized) {
     reportSecurityIncident(
@@ -1270,8 +1269,8 @@ async function route(
   url: URL,
   blob: BlobStore,
 ): Promise<Response> {
-  if (url.pathname === "/admin/users" || url.pathname === "/admin/access-users") {
-    return handleAccessUsers(req, url, blob);
+  if (url.pathname === "/admin/channel-access") {
+    return handleChannelAccess(req, url, blob);
   }
   // /admin 은 로그인한 관리자만 볼 수 있다. (기록 조회 포함)
   if (url.pathname === "/admin") {
@@ -1625,7 +1624,7 @@ async function route(
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.29",
+        version: "2.4.30",
         latencyMs: Date.now() - start,
         timestamp: kstIso,
       });
@@ -1955,8 +1954,6 @@ async function route(
     return jsonResponse({ ok: true, channels });
   }
 
-  // GET  /admin/channel-settings?ch=  → 채널별 key·매일 초기화 상태
-  // POST /admin/channel-settings { channel, action: "regen-key" | "delete-key" | "auto-reset", on? }
   if (url.pathname === "/admin/channel-settings") {
     const settingsAdmin = await getAuthenticatedAdminUser(req);
     if (!settingsAdmin) return unauthorizedResponse();
@@ -1983,8 +1980,6 @@ async function route(
           400,
         );
       }
-      // 읽고-바꾸고-쓰는 사이에 다른 관리자의 변경을 덮어쓰지 않게 잠금 안에서 처리한다.
-      // 반환값 = 텔레그램 "관리 변경" 알림 제목 (바뀐 것이 없으면 빈 값)
       const changed = await withBlobGuard(
         blob,
         SETTINGS_GUARD_KEY,
@@ -2006,6 +2001,7 @@ async function route(
           await blob.setJSON(AUTO_RESET_KEY, [...list]);
           return was === on ? "" : `06시 자동 초기화 ${on ? "켬" : "끔"}`;
         },
+        { strict: true },
       );
       if (changed) {
         await notifyEvent(blob, "admin", changed, {

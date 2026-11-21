@@ -1,4 +1,4 @@
-// 2026.11.20 Ver. 2.4.29
+// 2026.11.21 Ver. 2.4.30
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -8,7 +8,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-import { ACCESS_USERS_HTML } from "./access_keys.ts";
+import { CHANNEL_ACCESS_HTML } from "./channel_access.ts";
 import { icon } from "./theme.ts";
 import { EXCEL_ADMIN_URL } from "./admin_parts.ts";
 
@@ -332,7 +332,7 @@ export const ADMIN_SIDE_HTML = `<aside class="side" id="adminSide">
     <p class="card-note" id="chSetStatus"></p>
   </section>
 
-  ${ACCESS_USERS_HTML}
+  ${CHANNEL_ACCESS_HTML}
 
   <section class="card" data-tab="settings">
     <p class="card-title">화면과 알림</p>
