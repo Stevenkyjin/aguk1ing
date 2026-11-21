@@ -1,4 +1,4 @@
-// 2026.11.21 Ver. 2.4.30
+// 2026.11.21 Ver. 2.4.31
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { generateStreamSummary, SUMMARY_COOLDOWN_KEY } from "./summary.ts";
 import { YT_CHAT_STATE_KEY } from "./ytchat.ts";

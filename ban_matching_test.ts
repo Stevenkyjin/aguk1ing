@@ -1,4 +1,4 @@
-// 2026.11.21 Ver. 2.4.30
+// 2026.11.21 Ver. 2.4.31
 // ban_matching_test.ts — YouTube 숨겨진 사용자 명단 매칭(A) 및 영구 숨김 DB 영구 보존(C) 테스트
 import { assertEquals, assertMatch, assert } from "jsr:@std/assert@1";
 import type { BlobStore } from "./core.ts";

@@ -1,4 +1,4 @@
-// 2026.11.21 Ver. 2.4.30
+// 2026.11.21 Ver. 2.4.31
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -34,7 +34,7 @@
 // 예약 공지는 Val Town 크론을 하나밖에 못 써서 Cloudflare Workers(cf-worker.js)가
 // 1분마다 /admin/announcement-run-due 를 호출하는 방식으로 보낸다.
 // Val Town 파일 크기 제한(80,000자) 때문에 기능별로 파일을 나눠 두었다.
-import { hasEmoji, toKstDate, toKstIso } from "./shared.ts";
+import { hasEmoji, ownValue, toKstDate, toKstIso } from "./shared.ts";
 import { getBlobStore } from "./storage.ts";
 import {
   label,
@@ -85,6 +85,7 @@ import {
   randomIndex,
   readAutoResetChannels,
   readChannelKeys,
+  readChannelAccess,
   readJsonBody,
   redirectResponse,
   sameOrigin,
@@ -1624,7 +1625,7 @@ async function route(
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.30",
+        version: "2.4.31",
         latencyMs: Date.now() - start,
         timestamp: kstIso,
       });
@@ -2022,14 +2023,17 @@ async function route(
         );
       }
     }
-    const [keys, autoReset] = await Promise.all([
+    const [keys, autoReset, access] = await Promise.all([
       readChannelKeys(blob),
       readAutoResetChannels(blob),
+      readChannelAccess(blob),
     ]);
     return jsonResponse({
       ok: true,
       channel: ch,
       key: keys[ch] || null,
+      user: ownValue(access, ch)?.user ?? "",
+      status: ownValue(access, ch)?.status ?? "active",
       autoReset: autoReset.includes(ch),
       autoResetChannels: autoReset,
     });
