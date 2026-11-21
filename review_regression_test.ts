@@ -1,4 +1,4 @@
-// 2026.11.20 Ver. 2.4.29
+// 2026.11.21 Ver. 2.4.30
 import {
   assert,
   assertEquals,
@@ -59,9 +59,9 @@ Deno.test("요약 force: 인증 없는 요청과 위조 Nightbot 등급을 거�
   }
 });
 
-Deno.test("인가된 사용자의 요약 명령은 나이트봇 비활성화로 200 무음 반환", async () => {
+Deno.test("인가된 채널의 요약 명령은 나이트봇 비활성화로 200 무음 반환", async () => {
   const { blob } = memoryBlob({
-    access_users: [{ id: "summary-user", user: "요약 사용자", key: "summary-user-key", status: "active", createdAt: "2026-11-20T00:00:00Z" }],
+    channel_keys: { [PRIMARY_CHANNEL]: "summary-channel-key" },
     [SUMMARY_COOLDOWN_KEY]: {
       lastAt: Date.now(),
       cachedText: "cached-summary",
@@ -71,7 +71,7 @@ Deno.test("인가된 사용자의 요약 명령은 나이트봇 비활성화로 
     new Request(
       `http://localhost/?ch=${
         encodeURIComponent(PRIMARY_CHANNEL)
-      }&q=요약&force=1&key=summary-user-key`,
+      }&q=요약&force=1&key=summary-channel-key`,
     ),
     blob,
   );
@@ -245,7 +245,7 @@ Deno.test("나이트봇 키 인가 후 기본 무응답과 수맘 제외를 유�
   try {
     resetRateLimits();
     const { blob } = memoryBlob({
-      access_users: [{ id: "viewer-access", user: "이용자", key: "mock_nightbot_secret", status: "active", createdAt: "2026-11-20T00:00:00Z" }],
+      channel_keys: { [PRIMARY_CHANNEL]: "mock_nightbot_secret" },
       [CHAT_ACTIVITY_KEY]: {
         authors: {
           viewer1: { author: "시청자1", count: 10, firstAt: "2026-11-03T01:00:00Z", lastAt: "2026-11-03T01:30:00Z" },

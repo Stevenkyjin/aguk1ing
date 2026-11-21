@@ -1,4 +1,4 @@
-// 2026.11.20 Ver. 2.4.29
+// 2026.11.21 Ver. 2.4.30
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -9,7 +9,7 @@
  */
 
 // 2026.10.19 integrity_test.ts — 코드 무결성 및 저작권 변조 감지 단위 테스트
-import { authorizeAccessUser } from "./access_keys.ts";
+import { authorizeChannelAccess } from "./channel_access.ts";
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
   checkCodeIntegrity,
@@ -110,9 +110,9 @@ Deno.test("verifyDeploymentAuthorization: 도메인 잠금(Domain-Lock) - 타 Va
   assertEquals(vercelRes.reason?.includes("불법 복제본 차단"), true);
 });
 
-Deno.test("authorizeAccessUser: 등록되지 않은 키는 채널명과 관계없이 차단", async () => {
+Deno.test("authorizeChannelAccess: 등록되지 않은 채널 키는 차단", async () => {
   const req = new Request("https://agu.thenoir.dev/?ch=아구&key=unregistered");
-  const result = await authorizeAccessUser(req, memoryBlob());
+  const result = await authorizeChannelAccess(req, memoryBlob());
   assertEquals(result.authorized, false);
   assertEquals(result.reason?.includes("권한"), true);
 });
@@ -157,9 +157,9 @@ Deno.test("verifyDeploymentAuthorization: 공식 배포 도메인에서는 정�
   }
 });
 
-Deno.test("authorizeAccessUser: 차단한 사용자 키는 일치해도 거부", async () => {
-  const blob = memoryBlob({ access_users: [{ id: "blocked-user", user: "차단 사용자", key: "blocked-key", status: "blocked", createdAt: "2026-11-20T00:00:00Z" }] });
-  const result = await authorizeAccessUser(new Request("https://agu.thenoir.dev/?ch=아구&key=blocked-key"), blob);
+Deno.test("authorizeChannelAccess: 차단한 채널 키는 일치해도 거부", async () => {
+  const blob = memoryBlob({ channel_keys: { "아구": "blocked-key" }, channel_access: { "아구": { user: "차단 사용자", status: "blocked" } } });
+  const result = await authorizeChannelAccess(new Request("https://agu.thenoir.dev/?ch=아구&key=blocked-key"), blob);
   assertEquals(result.authorized, false);
   assertEquals(result.reason?.includes("권한"), true);
 });

@@ -1,4 +1,4 @@
-// 2026.11.20 Ver. 2.4.29
+// 2026.11.21 Ver. 2.4.30
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -64,7 +64,7 @@
 // 노출이 의심되면 관리자 화면에서 다시 만들 것.
 import { sqlite as valSqlite } from "https://esm.town/v/std/sqlite/main.ts";
 import { getBlobStore } from "./storage.ts";
-import { authorizeAccessUser } from "./access_keys.ts";
+import { authorizeChannelAccess } from "./channel_access.ts";
 import { COPYRIGHT_NOTICE } from "./integrity.ts";
 import { renderExcelPage } from "./excel_ui.ts";
 import { countRun } from "./usage.ts";
@@ -1850,7 +1850,7 @@ async function handleCsv(url: URL, channel: string): Promise<Response> {
 export default async function (req: Request): Promise<Response> {
   const url = new URL(req.url);
   if (url.searchParams.has("q") && url.pathname !== "/admin" && !url.pathname.startsWith("/admin/")) {
-    const access = await authorizeAccessUser(req, await excelBlob());
+    const access = await authorizeChannelAccess(req, await excelBlob());
     if (!access.authorized) return textResponse(`⛔ ${access.reason}\n${COPYRIGHT_NOTICE}`);
   }
   try {

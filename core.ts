@@ -1,4 +1,4 @@
-// 2026.11.20 Ver. 2.4.29
+// 2026.11.21 Ver. 2.4.30
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -733,11 +733,15 @@ export const checkAnnouncementCronKey = (req: Request) =>
 export const checkExcelApiKey = (req: Request) =>
   checkSecret(req, env("EXCEL_API_SECRET"), ["x-excel-key"], true);
 
-// ── 채널별 key / 매일 초기화 채널 ────────────────────────────
-// 채널별 key 는 그 채널의 명령에만 통한다. (다른 채널 장부는 못 바꿈)
-// 공용 key 는 기존처럼 모든 채널에 통한다.
 
 export const CHANNEL_KEYS_KEY = "channel_keys";
+export const SETTINGS_GUARD_KEY = "settings_guard";
+export const CHANNEL_ACCESS_KEY = "channel_access";
+export type ChannelAccess = { user: string; status: "active" | "blocked" };
+
+export async function readChannelAccess(blob: Pick<BlobStore, "getJSON">): Promise<Record<string, ChannelAccess>> {
+  return (await blob.getJSON(CHANNEL_ACCESS_KEY) ?? {}) as Record<string, ChannelAccess>;
+}
 // 매일 06시 자동 초기화할 채널 목록. 값이 없으면 기본 채널만.
 export const AUTO_RESET_KEY = "auto_reset_channels";
 
@@ -754,7 +758,6 @@ export async function readChannelKeys(
   return out;
 }
 
-// ?key= 또는 x-nightbot-key / x-excel-key 헤더로 온 값이 이 채널의 전용 key 인지
 export async function checkChannelKey(
   req: Request,
   channel: string,
@@ -764,11 +767,10 @@ export async function checkChannelKey(
   let given = new URL(req.url).searchParams.get("key") || "";
   for (const name of headerNames) given ||= req.headers.get(name) || "";
   if (!given) return false;
-  // 저장된 key 가 "직접" 있는 문자열일 때만 비교한다. (1.2.3 까지는 채널 이름이 constructor 이면
-  // Object 함수를 key 로 착각해서 "function Object() { [native code] }" 로 통과했다)
-  const key = ownValue(await readChannelKeys(blob), channel);
-  return typeof key === "string" && key.length >= 8 &&
-    timingSafeEqualText(given, key);
+  const [keys, access] = await Promise.all([readChannelKeys(blob), readChannelAccess(blob)]);
+  const key = ownValue(keys, channel);
+  return ownValue(access, channel)?.status !== "blocked" &&
+    typeof key === "string" && key.length >= 8 && timingSafeEqualText(given, key);
 }
 
 // 채널 전용 key: 20자, 영문 대문자·소문자·숫자·특수기호를 각각 1개 이상 섞어 매번 새로 만든다.

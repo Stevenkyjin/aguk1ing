@@ -1,4 +1,4 @@
-// 2026.11.20 Ver. 2.4.29
+// 2026.11.21 Ver. 2.4.30
 // card_format_test.ts — 텔레그램 카드 렌더링 규약 및 직접 HTML 태그 사용 금지 가드.
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { escapeHtml as notifyEscapeHtml, renderCard } from "./notify.ts";
