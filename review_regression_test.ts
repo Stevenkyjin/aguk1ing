@@ -245,7 +245,7 @@ Deno.test("나이트봇 키 인가 후 기본 무응답과 수맘 제외를 유�
   try {
     resetRateLimits();
     const { blob } = memoryBlob({
-      channel_keys: { [PRIMARY_CHANNEL]: "mock_nightbot_secret" },
+      channel_keys: { "아구": "mock_nightbot_secret", "아구이뽀": "second_channel_key" },
       [CHAT_ACTIVITY_KEY]: {
         authors: {
           viewer1: { author: "시청자1", count: 10, firstAt: "2026-11-03T01:00:00Z", lastAt: "2026-11-03T01:30:00Z" },
@@ -271,7 +271,7 @@ Deno.test("나이트봇 키 인가 후 기본 무응답과 수맘 제외를 유�
     assertEquals(text2, "");
 
     const res3 = await handleRequest(
-      new Request("http://localhost/?key=mock_nightbot_secret&ch=" + encodeURIComponent("아구이뽀") + "&q=!수맘시청"),
+      new Request("http://localhost/?key=second_channel_key&ch=" + encodeURIComponent("아구이뽀") + "&q=!수맘시청"),
       blob,
     );
     assertEquals(res3.status, 200);
