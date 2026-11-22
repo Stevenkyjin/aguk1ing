@@ -3,6 +3,7 @@ import handler from "aguking-entry";
 import excel from "../excel.ts";
 import cron from "../cron.ts";
 import { createNodeHandler } from "./bridge.ts";
+import { waitUntil } from "@vercel/functions";
 
 declare const APP_ENTRY: "main" | "excel";
 
@@ -21,8 +22,9 @@ export async function handleWeb(request: Request): Promise<Response> {
     const stripped = new URL(request.url);
     const sub = url.pathname.slice("/excel".length);
     stripped.pathname = sub || "/";
-    return excel(new Request(stripped.toString(), request));
+    return excel(new Request(stripped.toString(), request), { waitUntil });
   }
+  if (APP_ENTRY === "excel") return excel(request, { waitUntil });
   return handler(request);
 }
 

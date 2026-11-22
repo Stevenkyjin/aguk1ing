@@ -73,6 +73,7 @@ import {
   briefly,
   channelTag,
   notifyEvent,
+  recordSecurityIncident,
   telegramReady,
   type TgBody,
 } from "./notify.ts";
@@ -1847,11 +1848,21 @@ async function handleCsv(url: URL, channel: string): Promise<Response> {
   ]);
 }
 
-export default async function (req: Request): Promise<Response> {
+export default async function (
+  req: Request,
+  options: { waitUntil?: (task: Promise<unknown>) => void } = {},
+): Promise<Response> {
   const url = new URL(req.url);
   if (url.searchParams.has("q") && url.pathname !== "/admin" && !url.pathname.startsWith("/admin/")) {
-    const access = await authorizeChannelAccess(req, await excelBlob());
-    if (!access.authorized) return textResponse(`⛔ ${access.reason}\n${COPYRIGHT_NOTICE}`);
+    const blob = await excelBlob();
+    const access = await authorizeChannelAccess(req, blob);
+    if (!access.authorized) {
+      await recordSecurityIncident(blob, url, req, access.reason || "엑셀 비인가 접근 차단", {
+        // Vercel supplies waitUntil; the standalone Deno server keeps running.
+        deferAlert: options.waitUntil ?? ((task) => { void task; }),
+      }).catch(() => {});
+      return textResponse(`⛔ ${access.reason}\n${COPYRIGHT_NOTICE}`);
+    }
   }
   try {
     return await withLedgerGuard(

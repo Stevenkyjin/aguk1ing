@@ -8,5 +8,11 @@
       "path": "/api/cron",
       "schedule": "0 21 * * *"
     }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "fix/security-audit-redaction-20261122": false,
+      "main": false
+    }
+  }
 }

@@ -9,8 +9,73 @@ import { pathToFileURL } from "node:url";
 import { pbkdf2Sync } from "node:crypto";
 import { createServer, request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
+import { createBlobStore } from "./storage.ts";
 // @ts-ignore Build configuration is JavaScript.
 import { vercelBuildOptions } from "../scripts/vercel-build-options.mjs";
+
+async function assertBackgroundExcelAlert(
+  web: (request: Request) => Promise<Response>,
+  origin: string,
+  route: string,
+  store: ReturnType<typeof createBlobStore>,
+) {
+  // Use the request context consumed by the installed @vercel/functions helper.
+  const contextKey = Symbol.for("@vercel/request-context");
+  const previousContext = (globalThis as any)[contextKey];
+  const tasks: Promise<unknown>[] = [];
+  (globalThis as any)[contextKey] = { get: () => ({ waitUntil: (task: Promise<unknown>) => { tasks.push(task); } }) };
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const previousToken = process.env.TELEGRAM_BOT_TOKEN;
+  const previousChat = process.env.TELEGRAM_CHAT_ID;
+  process.env.TELEGRAM_BOT_TOKEN = "123456:fixture-only-token-abcdefghijklmnop";
+  process.env.TELEGRAM_CHAT_ID = "12345678";
+  Date.now = () => originalNow() + 60_000;
+  let start!: () => void, release!: () => void;
+  const started = new Promise<void>((resolve) => { start = resolve; });
+  const blocked = new Promise<void>((resolve) => { release = resolve; });
+  let returned = false, delivered = false;
+  const secret = "fixture-nested-lifecycle-secret";
+  const bodies: string[] = [];
+  globalThis.fetch = async (_input, init) => {
+    bodies.push(String(init?.body || ""));
+    start();
+    await blocked;
+    delivered = true;
+    return Response.json({ ok: true, result: { message_id: 1 } });
+  };
+  const response = web(new Request(`${origin}${route}?ch=test&q=today&key=fixture-delayed-denial`, {
+    headers: { "cf-connecting-ip": "192.0.2.243", "user-agent": "https://outer.invalid/?next=https://inner.invalid/?key=" + secret },
+  })).then((result) => { returned = true; return result; });
+  try {
+    await started;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(returned, true);
+    assert.equal(delivered, false);
+    assert.equal(tasks.length, 1);
+    const result = await response;
+    assert.equal(result.status, 200);
+    assert.ok((await result.text()).includes("권한"));
+    const logs = await store.getJSON("security_audit_logs") as any[];
+    assert.equal(logs.length, 2);
+    assert.ok(!JSON.stringify(logs).includes(secret));
+    assert.ok(!bodies.join("").includes(secret));
+    assert.ok(!bodies.join("").includes("fixture-delayed-denial"));
+    release();
+    await Promise.all(tasks);
+    assert.equal(delivered, true);
+  } finally {
+    release();
+    await response;
+    await Promise.all(tasks);
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    if (previousContext === undefined) delete (globalThis as any)[contextKey];
+    else (globalThis as any)[contextKey] = previousContext;
+    if (previousToken === undefined) delete process.env.TELEGRAM_BOT_TOKEN; else process.env.TELEGRAM_BOT_TOKEN = previousToken;
+    if (previousChat === undefined) delete process.env.TELEGRAM_CHAT_ID; else process.env.TELEGRAM_CHAT_ID = previousChat;
+  }
+}
 
 test("actual application bundles preserve authentication, OFF flags, cross-links and SQLite schema", async () => {
   const db = createClient({ url: ":memory:" });
@@ -39,6 +104,12 @@ test("actual application bundles preserve authentication, OFF flags, cross-links
       const module = await import(pathToFileURL(resolve(out)).href);
       const web = module.handleWeb as (request: Request) => Promise<Response>;
       const origin = app === "main" ? "https://stack.example" : "https://excel.example";
+      const store = createBlobStore(() => db);
+      const channelKey = "fixture-channel-key-123";
+      const otherKey = "fixture-other-key-456";
+      await store.setJSON("channel_keys", { test: channelKey, other: otherKey });
+      await store.setJSON("channel_access", { test: { user: "fixture", status: "active" } });
+      await store.setJSON("security_audit_logs", []);
       const admin = await web(new Request(`${origin}/admin`, { headers: auth }));
       assert.equal(admin.status, 200);
       const page = await admin.text();
@@ -52,7 +123,43 @@ test("actual application bundles preserve authentication, OFF flags, cross-links
       assert.equal(anonymous.status, 401);
       const cron = await web(new Request(`${origin}/api/cron`));
       assert.equal(cron.status, app === "main" ? 401 : 404);
+      // Exercise the real bundled HTTP paths, including Excel through main's router.
+      const routes = app === "main" ? ["/", "/excel/"] : ["/"];
+      for (const route of routes) {
+        await store.setJSON("security_audit_logs", []);
+        const wrong = await web(new Request(`${origin}${route}?ch=test&q=today&%6bey=fixture-wrong-key`));
+        assert.equal(wrong.status, 200);
+        assert.ok((await wrong.text()).includes("권한"));
+        // main records asynchronously; wait for its bounded local storage operation.
+        let logs: any[] = [];
+        for (let attempt = 0; attempt < 100; attempt++) {
+          logs = (await store.getJSON("security_audit_logs") as any[]) || [];
+          if (logs.length) break;
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        assert.equal(logs.length, 1);
+        assert.ok(!JSON.stringify(logs).includes("fixture-wrong-key"));
+        const allowed = await web(new Request(`${origin}${route}?ch=test&q=today&key=${channelKey}`));
+        assert.equal(allowed.status, 200);
+        assert.equal(await allowed.text(), "");
+        assert.equal((await store.getJSON("security_audit_logs") as any[]).length, 1);
+        if (app === "excel" || route === "/excel/") {
+          await assertBackgroundExcelAlert(web, origin, route, store);
+        }
+      }
       if (app === "main") {
+        const oldSecret = "fixture-legacy-key-789";
+        await store.setJSON("security_audit_logs", [{ id: "legacy", timestamp: "2026-11-22T00:00:00Z", kstTime: "fixture", ip: "192.0.2.10", method: "GET", host: "fixture", path: "/?%6bey=" + oldSecret, reason: "blocked" }]);
+        for (const endpoint of ["/admin/security-logs", "/api/security-logs"]) {
+          assert.equal((await web(new Request(origin + endpoint))).status, 401);
+          const response = await web(new Request(origin + endpoint, { headers: auth }));
+          assert.equal(response.status, 200);
+          const body = await response.text();
+          assert.ok(!body.includes(oldSecret));
+          assert.equal(JSON.parse(body).count, 1);
+        }
+        // Reading is non-destructive; cleanup of historical production data is separate.
+        assert.ok(JSON.stringify(await store.getJSON("security_audit_logs")).includes(oldSecret));
         const reset = await web(new Request(`${origin}/api/cron`, { headers: { authorization: "Bearer migration-test-secret" } }));
         assert.deepEqual(await reset.json(), { ok: true, skipped: true, reason: "disabled" });
         const donation = await web(new Request(`${origin}/api/donation`, { method: "POST", body: "{}" }));
