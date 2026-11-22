@@ -998,7 +998,7 @@ export function maskSensitiveUrl(path: string): string {
     const url = new URL(path, "https://audit.invalid");
     const params = new URLSearchParams();
     for (const [name, value] of url.searchParams) {
-      params.append(name, isSensitiveUrlParameter(name) ? "[REDACTED]" : value);
+      params.append(name, isSensitiveUrlParameter(name) ? "[REDACTED]" : maskSensitive(value));
     }
     const search = params.toString();
     return maskSensitive(url.pathname + (search ? "?" + search : ""));
@@ -1016,18 +1016,23 @@ export function maskSensitive(text: string, secrets: readonly string[] = []): st
       text = text.split(value).join("[REDACTED]");
     }
   }
+  // Scan parameter prefixes without consuming their values: a non-sensitive
+  // value may itself contain a URL with ?key= or an encoded parameter name.
+  let masked = "", cursor = 0;
+  for (const match of text.matchAll(/([?&])([^=&\s?#]+)=/g)) {
+    let sensitive = true;
+    try {
+      sensitive = isSensitiveUrlParameter(decodeURIComponent(match[2].replace(/\+/g, " ")));
+    } catch { /* Fail closed for malformed parameter names. */ }
+    if (!sensitive) continue;
+    const start = match.index! + match[0].length;
+    if (start < cursor) continue; // Already covered by an outer secret value.
+    const length = text.slice(start).match(/^[^&\s#]*/)?.[0].length ?? 0;
+    masked += text.slice(cursor, start) + "•••";
+    cursor = start + length;
+  }
+  text = masked + text.slice(cursor);
   return text
-    .replace(
-      /([?&])([^=&\s?#]+)=([^&\s#]*)/g,
-      (all, separator: string, rawName: string) => {
-        try {
-          return isSensitiveUrlParameter(decodeURIComponent(rawName.replace(/\+/g, " ")))
-            ? `${separator}${rawName}=•••` : all;
-        } catch {
-          return `${separator}[invalid parameter]=•••`;
-        }
-      },
-    )
     .replace(/(?:bot)?\d{6,15}:[A-Za-z0-9_-]{20,}/g, "bot•••")
     .replace(/(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, "$1•••")
     .replace(/(Basic\s+)[A-Za-z0-9+/=]+/gi, "$1•••")

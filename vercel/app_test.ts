@@ -13,6 +13,70 @@ import { createBlobStore } from "./storage.ts";
 // @ts-ignore Build configuration is JavaScript.
 import { vercelBuildOptions } from "../scripts/vercel-build-options.mjs";
 
+async function assertBackgroundExcelAlert(
+  web: (request: Request) => Promise<Response>,
+  origin: string,
+  route: string,
+  store: ReturnType<typeof createBlobStore>,
+) {
+  // Use the request context consumed by the installed @vercel/functions helper.
+  const contextKey = Symbol.for("@vercel/request-context");
+  const previousContext = (globalThis as any)[contextKey];
+  const tasks: Promise<unknown>[] = [];
+  (globalThis as any)[contextKey] = { get: () => ({ waitUntil: (task: Promise<unknown>) => { tasks.push(task); } }) };
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const previousToken = process.env.TELEGRAM_BOT_TOKEN;
+  const previousChat = process.env.TELEGRAM_CHAT_ID;
+  process.env.TELEGRAM_BOT_TOKEN = "123456:fixture-only-token-abcdefghijklmnop";
+  process.env.TELEGRAM_CHAT_ID = "12345678";
+  Date.now = () => originalNow() + 60_000;
+  let start!: () => void, release!: () => void;
+  const started = new Promise<void>((resolve) => { start = resolve; });
+  const blocked = new Promise<void>((resolve) => { release = resolve; });
+  let returned = false, delivered = false;
+  const secret = "fixture-nested-lifecycle-secret";
+  const bodies: string[] = [];
+  globalThis.fetch = async (_input, init) => {
+    bodies.push(String(init?.body || ""));
+    start();
+    await blocked;
+    delivered = true;
+    return Response.json({ ok: true, result: { message_id: 1 } });
+  };
+  const response = web(new Request(`${origin}${route}?ch=test&q=today&key=fixture-delayed-denial`, {
+    headers: { "cf-connecting-ip": "192.0.2.243", "user-agent": "https://outer.invalid/?next=https://inner.invalid/?key=" + secret },
+  })).then((result) => { returned = true; return result; });
+  try {
+    await started;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(returned, true);
+    assert.equal(delivered, false);
+    assert.equal(tasks.length, 1);
+    const result = await response;
+    assert.equal(result.status, 200);
+    assert.ok((await result.text()).includes("권한"));
+    const logs = await store.getJSON("security_audit_logs") as any[];
+    assert.equal(logs.length, 2);
+    assert.ok(!JSON.stringify(logs).includes(secret));
+    assert.ok(!bodies.join("").includes(secret));
+    assert.ok(!bodies.join("").includes("fixture-delayed-denial"));
+    release();
+    await Promise.all(tasks);
+    assert.equal(delivered, true);
+  } finally {
+    release();
+    await response;
+    await Promise.all(tasks);
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    if (previousContext === undefined) delete (globalThis as any)[contextKey];
+    else (globalThis as any)[contextKey] = previousContext;
+    if (previousToken === undefined) delete process.env.TELEGRAM_BOT_TOKEN; else process.env.TELEGRAM_BOT_TOKEN = previousToken;
+    if (previousChat === undefined) delete process.env.TELEGRAM_CHAT_ID; else process.env.TELEGRAM_CHAT_ID = previousChat;
+  }
+}
+
 test("actual application bundles preserve authentication, OFF flags, cross-links and SQLite schema", async () => {
   const db = createClient({ url: ":memory:" });
   (globalThis as any).__migrationTestDatabase = db;
@@ -79,6 +143,9 @@ test("actual application bundles preserve authentication, OFF flags, cross-links
         assert.equal(allowed.status, 200);
         assert.equal(await allowed.text(), "");
         assert.equal((await store.getJSON("security_audit_logs") as any[]).length, 1);
+        if (app === "excel" || route === "/excel/") {
+          await assertBackgroundExcelAlert(web, origin, route, store);
+        }
       }
       if (app === "main") {
         const oldSecret = "fixture-legacy-key-789";

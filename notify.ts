@@ -1715,6 +1715,7 @@ export async function recordSecurityIncident(
   url: URL,
   req: Request,
   reason: string,
+  options: { deferAlert?: (task: Promise<void>) => void } = {},
 ): Promise<SecurityAuditRecord> {
   const ip = extractClientIp(req);
   const now = Date.now();
@@ -1750,6 +1751,22 @@ export async function recordSecurityIncident(
     // Storage errors can echo serialized request data; never print their payload.
     console.error("보안 감사 로그 저장 오류");
   }
+
+  // Persist before returning; slow Telegram delivery need not hold the HTTP response.
+  const alertTask = sendSecurityAuditAlert(blob, record, ip, now).catch(() => {
+    console.error("보안 경보 전송 오류");
+  });
+  if (options.deferAlert) options.deferAlert(alertTask);
+  else await alertTask;
+  return record;
+}
+
+async function sendSecurityAuditAlert(
+  blob: BlobStore,
+  record: SecurityAuditRecord,
+  ip: string,
+  now: number,
+): Promise<void> {
 
   // 2. 실시간 텔레그램 관리자 보안 경보 발송
   //    - 중복 억제 키는 IP 만 쓴다. (경로/채널을 넣으면 ?ch= 를 바꿔 쿨다운을 우회할 수 있다)
@@ -1788,7 +1805,6 @@ export async function recordSecurityIncident(
     }
   }
 
-  return record;
 }
 
 /**

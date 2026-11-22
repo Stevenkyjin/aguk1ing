@@ -11,6 +11,7 @@ import {
   kstFullNow,
   readSecurityAuditLogs,
   recordSecurityIncident,
+  renderCard,
 } from "./notify.ts";
 import { telegramCommands } from "./tg_commands.ts";
 import { type BlobStore, maskSensitive, maskSensitiveUrl } from "./core.ts";
@@ -50,6 +51,30 @@ Deno.test("audit masking: duplicate, encoded, mixed-case parameters; request rem
   assertEquals(maskSensitive("failure ?%6bey=" + secret + "&q=ok").includes(secret), false);
 });
 
+Deno.test("nested URL credentials: scrub storage, legacy reads and Telegram rendering", async () => {
+  const secret = "fixture-nested-secret-123";
+  const nested = "https://outer.invalid/?next=https://inner.invalid/?%6bey=" + secret;
+  for (const name of ["key", "KEY", "%6bey", "access_token", "token"]) {
+    const text = "https://outer.invalid/?next=https://middle.invalid/?url=https://inner.invalid/?" + name + "=" + secret + "&page=1";
+    assertEquals(maskSensitive(text).includes(secret), false);
+    assertEquals(maskSensitiveUrl("/?redirect=" + encodeURIComponent(text)).includes(secret), false);
+    assertEquals(renderCard("warning", "fixture", { quote: text }).includes(secret), false);
+  }
+  const blob = createMockBlob();
+  await blob.setJSON("security_audit_logs", [{ id: "legacy", path: "/?redirect=" + encodeURIComponent(nested), userAgent: nested, reason: nested }]);
+  assertEquals(JSON.stringify(await readSecurityAuditLogs(blob)).includes(secret), false);
+  const originalToken = Deno.env.get("TELEGRAM_BOT_TOKEN");
+  Deno.env.delete("TELEGRAM_BOT_TOKEN");
+  try {
+    const url = new URL("https://example.test/?ch=test&q=today&redirect=" + encodeURIComponent(nested));
+    await recordSecurityIncident(blob, url, new Request(url, { headers: { "user-agent": nested } }), nested);
+    assertEquals(JSON.stringify(await blob.getJSON("security_audit_logs")).includes(secret), false);
+  } finally {
+    if (originalToken === undefined) Deno.env.delete("TELEGRAM_BOT_TOKEN");
+    else Deno.env.set("TELEGRAM_BOT_TOKEN", originalToken);
+  }
+});
+
 Deno.test("audit storage: redact before truncation, sanitize legacy reads without mutating storage, retain 100", async () => {
   const blob = createMockBlob();
   const secret = "fixture-secret-abcdef";
@@ -81,6 +106,8 @@ Deno.test("audit notification: outgoing Telegram body contains no query or refle
   const names = ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"];
   const previous = names.map((name) => Deno.env.get(name));
   const secret = "fixture-notification-secret";
+  const nestedSecret = "fixture-nested-alert-secret";
+  const nested = "https://outer.invalid/?next=https://inner.invalid/?key=" + nestedSecret;
   const bodies: string[] = [];
   Deno.env.set(names[0], "123456:fixture-only-token-abcdefghijklmnop");
   Deno.env.set(names[1], "12345678");
@@ -90,9 +117,10 @@ Deno.test("audit notification: outgoing Telegram body contains no query or refle
   };
   try {
     const url = new URL("https://example.test/?%6bey=" + secret);
-    await recordSecurityIncident(blob, url, new Request(url, { headers: { "cf-connecting-ip": "192.0.2.221", "x-excel-key": secret, "user-agent": secret } }), secret);
+    await recordSecurityIncident(blob, url, new Request(url, { headers: { "cf-connecting-ip": "192.0.2.221", "x-excel-key": secret, "user-agent": secret + " " + nested } }), secret + " " + nested);
     assertEquals(bodies.length > 0, true);
     assertEquals(bodies.join("").includes(secret), false);
+    assertEquals(bodies.join("").includes(nestedSecret), false);
   } finally {
     globalThis.fetch = originalFetch;
     names.forEach((name, i) => previous[i] === undefined ? Deno.env.delete(name) : Deno.env.set(name, previous[i]!));
@@ -279,4 +307,54 @@ Deno.test("goal.ts: renderGoalOverlay 및 renderGoalAdmin 인라인 스크립트
   const adminHtml = renderGoalAdmin(maliciousChannel, 100000);
   assertEquals(adminHtml.includes("</script><script>"), false);
   assertEquals(adminHtml.includes("\\u003c/script>"), true);
+});
+
+Deno.test("excel denial persists audit but returns before a stalled Telegram send completes", async () => {
+  const blob = createMockBlob();
+  useExcelDbForTest({}, blob);
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const names = ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"];
+  const previous = names.map((name) => Deno.env.get(name));
+  Date.now = () => originalNow() + 60_000; // Advance beyond the alert cooldown deterministically.
+  Deno.env.set(names[0], "123456:fixture-only-token-abcdefghijklmnop");
+  Deno.env.set(names[1], "12345678");
+  let start!: () => void, release!: () => void;
+  const started = new Promise<void>((resolve) => { start = resolve; });
+  const blocked = new Promise<void>((resolve) => { release = resolve; });
+  const tasks: Promise<unknown>[] = [];
+  let returned = false, delivered = false;
+  globalThis.fetch = async () => {
+    start();
+    await blocked;
+    delivered = true;
+    return Response.json({ ok: true, result: { message_id: 1 } });
+  };
+  const invoke = excel as (request: Request, options: { waitUntil: (task: Promise<unknown>) => void }) => Promise<Response>;
+  const response = invoke(new Request("https://example.test/?ch=test&q=today&key=fixture-denied-key", {
+    headers: { "cf-connecting-ip": "192.0.2.242" },
+  }), { waitUntil: (task) => { tasks.push(task); } }).then((result) => { returned = true; return result; });
+  try {
+    await started;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assertEquals(returned, true);
+    assertEquals(delivered, false);
+    assertEquals(tasks.length, 1);
+    const result = await response;
+    assertEquals(result.status, 200);
+    assertEquals((await result.text()).includes("권한"), true);
+    const saved = await readSecurityAuditLogs(blob);
+    assertEquals(saved.length, 1);
+    assertEquals(JSON.stringify(saved).includes("fixture-denied-key"), false);
+    release();
+    await Promise.all(tasks);
+    assertEquals(delivered, true);
+  } finally {
+    release();
+    await response;
+    await Promise.all(tasks);
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    names.forEach((name, i) => previous[i] === undefined ? Deno.env.delete(name) : Deno.env.set(name, previous[i]!));
+  }
 });

@@ -9,6 +9,6 @@
     "test:vercel": "node --import tsx --test vercel/*_test.ts",
     "check:vercel": "tsc -p vercel/tsconfig.json"
   },
-  "dependencies": { "@libsql/client": "^0.17.0" },
+  "dependencies": { "@libsql/client": "^0.17.0", "@vercel/functions": "3.11.3" },
   "devDependencies": { "@types/node": "^24.0.0", "esbuild": "^0.25.0", "tsx": "^4.20.0", "typescript": "^5.9.0" }
 }
