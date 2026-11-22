@@ -13,7 +13,9 @@ import {
   recordSecurityIncident,
 } from "./notify.ts";
 import { telegramCommands } from "./tg_commands.ts";
-import { type BlobStore } from "./core.ts";
+import { type BlobStore, maskSensitive, maskSensitiveUrl } from "./core.ts";
+import { ADMIN_TELEGRAM_JS } from "./admin_panels.ts";
+import excel, { useExcelDbForTest } from "./excel.ts";
 
 Deno.env.set("TG_COMMANDS_ENABLED", "1");
 
@@ -32,6 +34,139 @@ function createMockBlob(): BlobStore {
     },
   };
 }
+
+Deno.test("audit masking: duplicate, encoded, mixed-case parameters; request remains unchanged", () => {
+  const secret = "fixture-secret-123456";
+  const input = "/excel?ch=test&q=today&key=" + secret + "&%6bey=" + secret + "&KEY=" + secret + "&access_token=" + secret;
+  const url = new URL(input, "https://example.test");
+  const before = url.href;
+  const masked = maskSensitiveUrl(url.pathname + url.search);
+  assertEquals(masked.includes(secret), false);
+  const parsed = new URL(masked, url.origin);
+  assertEquals(parsed.searchParams.get("ch"), "test");
+  assertEquals(parsed.searchParams.get("q"), "today");
+  assertEquals(parsed.searchParams.getAll("key").length, 2);
+  assertEquals(url.href, before);
+  assertEquals(maskSensitive("failure ?%6bey=" + secret + "&q=ok").includes(secret), false);
+});
+
+Deno.test("audit storage: redact before truncation, sanitize legacy reads without mutating storage, retain 100", async () => {
+  const blob = createMockBlob();
+  const secret = "fixture-secret-abcdef";
+  const old = { id: "old", timestamp: "2026-11-22T00:00:00Z", kstTime: "old", ip: "192.0.2.9", method: "GET", path: "/?%6bey=" + secret, host: "example.test", reason: "?key=" + secret, extra: secret };
+  await blob.setJSON("security_audit_logs", [null, old]);
+  const legacy = await readSecurityAuditLogs(blob);
+  assertEquals(JSON.stringify(legacy).includes(secret), false);
+  assertEquals(JSON.stringify(await blob.getJSON("security_audit_logs")).includes(secret), true);
+  const tokenBefore = Deno.env.get("TELEGRAM_BOT_TOKEN");
+  Deno.env.delete("TELEGRAM_BOT_TOKEN");
+  try {
+    const url = new URL("https://example.test/?key=" + secret + "&ch=" + secret);
+    const req = new Request(url, { headers: { "user-agent": "a".repeat(145) + secret, "x-excel-key": secret } });
+    const record = await recordSecurityIncident(blob, url, req, "reflected " + secret);
+    assertEquals(JSON.stringify(record).includes(secret), false);
+    assertEquals(record.userAgent?.includes(secret.slice(0, 5)), false);
+    assertEquals(JSON.stringify(await blob.getJSON("security_audit_logs")).includes(secret), false);
+    for (let i = 0; i < 101; i++) await recordSecurityIncident(blob, url, req, "denied");
+    assertEquals((await readSecurityAuditLogs(blob)).length, 100);
+  } finally {
+    if (tokenBefore === undefined) Deno.env.delete("TELEGRAM_BOT_TOKEN");
+    else Deno.env.set("TELEGRAM_BOT_TOKEN", tokenBefore);
+  }
+});
+
+Deno.test("audit notification: outgoing Telegram body contains no query or reflected header credential", async () => {
+  const blob = createMockBlob();
+  const originalFetch = globalThis.fetch;
+  const names = ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"];
+  const previous = names.map((name) => Deno.env.get(name));
+  const secret = "fixture-notification-secret";
+  const bodies: string[] = [];
+  Deno.env.set(names[0], "123456:fixture-only-token-abcdefghijklmnop");
+  Deno.env.set(names[1], "12345678");
+  globalThis.fetch = async (_input, init) => {
+    bodies.push(String(init?.body || ""));
+    return Response.json({ ok: true, result: { message_id: 1 } });
+  };
+  try {
+    const url = new URL("https://example.test/?%6bey=" + secret);
+    await recordSecurityIncident(blob, url, new Request(url, { headers: { "cf-connecting-ip": "192.0.2.221", "x-excel-key": secret, "user-agent": secret } }), secret);
+    assertEquals(bodies.length > 0, true);
+    assertEquals(bodies.join("").includes(secret), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+    names.forEach((name, i) => previous[i] === undefined ? Deno.env.delete(name) : Deno.env.set(name, previous[i]!));
+  }
+});
+
+Deno.test("excel audit: missing, wrong, cross-channel, blocked keys are recorded; allowed request stays silent", async () => {
+  const blob = createMockBlob();
+  await blob.setJSON("channel_keys", { test: "fixture-channel-key-123", other: "fixture-other-key-456" });
+  await blob.setJSON("channel_access", { test: { user: "fixture", status: "active" } });
+  useExcelDbForTest({ execute: async () => ({ rows: [] }), batch: async () => [] }, blob);
+  const names = ["TELEGRAM_BOT_TOKEN", "EXCEL_CHAT_COMMANDS_ENABLED"];
+  const previous = names.map((name) => Deno.env.get(name));
+  names.forEach((name) => Deno.env.delete(name));
+  try {
+    for (const key of ["", "fixture-wrong-key", "fixture-other-key-456"]) {
+      const url = "https://example.test/?ch=test&q=today&key=" + key;
+      const response = await excel(new Request(url));
+      assertEquals(response.status, 200);
+      assertEquals((await response.text()).includes("권한"), true);
+    }
+    const allowed = await excel(new Request("https://example.test/?ch=test&q=today", { headers: { "x-excel-key": "fixture-channel-key-123" } }));
+    assertEquals(await allowed.text(), "");
+    assertEquals((await readSecurityAuditLogs(blob)).length, 3);
+    await blob.setJSON("channel_access", { test: { user: "fixture", status: "blocked" } });
+    await excel(new Request("https://example.test/?ch=test&q=today&key=fixture-channel-key-123"));
+    const logs = await readSecurityAuditLogs(blob);
+    assertEquals(logs.length, 4);
+    assertEquals(JSON.stringify(logs).includes("fixture-channel-key-123"), false);
+    // Audit failure must not change the access decision or rejection response.
+    const failing = { ...blob, setJSON: async () => { throw new Error("fixture-channel-key-123"); } };
+    useExcelDbForTest({}, failing);
+    const originalError = console.error;
+    const errors: string[] = [];
+    console.error = (...args: unknown[]) => { errors.push(args.map(String).join(" ")); };
+    try {
+      assertEquals((await excel(new Request("https://example.test/?ch=test&q=today"))).status, 200);
+      assertEquals(errors.join("").includes("fixture-channel-key-123"), false);
+    } finally { console.error = originalError; }
+  } finally {
+    names.forEach((name, i) => previous[i] === undefined ? Deno.env.delete(name) : Deno.env.set(name, previous[i]!));
+  }
+});
+
+Deno.test("admin audit renderer: all untrusted fields are literal text and display limit is 20", async () => {
+  class Element {
+    children: Element[] = [];
+    style = { cssText: "" };
+    textContent = "";
+    constructor(public tag: string) {}
+    set innerHTML(_value: string) { throw new Error("HTML insertion is forbidden"); }
+    append(...nodes: Element[]) { this.children.push(...nodes); }
+    replaceChildren() { this.children = []; this.textContent = ""; }
+    text(): string { return this.textContent + this.children.map((n) => n.text()).join(""); }
+  }
+  const start = ADMIN_TELEGRAM_JS.indexOf("function renderSecurityLogs(");
+  const end = ADMIN_TELEGRAM_JS.indexOf("async function loadSecurityLogs", start);
+  const render = new Function("document", ADMIN_TELEGRAM_JS.slice(start, end) + "; return renderSecurityLogs;")({ createElement: (tag: string) => new Element(tag) });
+  const malicious = '<img src=x onerror="alert(1)"><script>throw 1</script>';
+  const row = { kstTime: malicious, ip: malicious, method: malicious, path: malicious, reason: malicious };
+  const list = new Element("div");
+  render(list, Array(25).fill(row));
+  assertEquals(list.children.length, 20);
+  assertEquals(list.text().includes(malicious), true);
+  const tags = (el: Element): string[] => [el.tag, ...el.children.flatMap(tags)];
+  assertEquals(tags(list).some((tag) => ["script", "img"].includes(tag)), false);
+  const blob = createMockBlob();
+  const secret = "fixture-screen-key-123";
+  await blob.setJSON("security_audit_logs", [{ ...row, id: "legacy", path: "/?%6bey=" + secret, reason: "blocked" }]);
+  render(list, await readSecurityAuditLogs(blob));
+  assertEquals(list.text().includes(secret), false);
+  render(list, []);
+  assertEquals(list.text().includes("시스템 정상"), false);
+});
 
 Deno.test("extractClientIp: 다양한 프록시 헤더로부터 정확한 클라이언트 IP 추출", () => {
   // 1. Cloudflare cf-connecting-ip 우선

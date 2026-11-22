@@ -987,12 +987,46 @@ export function applyGlobalSecurityHeaders(res: Response, url?: URL): Response {
  * 오류 글, 리포트 및 로그에 섞여 들어올 수 있는 비밀값
  * (주소의 key=·token=, 텔레그램 봇 토큰, Bearer/Basic 인증 헤더, GitHub 토큰, PBKDF2 해시)을 마스킹합니다.
  */
-export function maskSensitive(text: string): string {
+export function isSensitiveUrlParameter(name: string): boolean {
+  return /^(?:key|token|access_token|secret|password|auth|refresh_token|api_key|apikey|client_secret|id_token)$/i.test(name);
+}
+
+// Parse before masking: URLSearchParams decodes names and visits duplicate keys.
+// Only the audit copy is changed; the request used for authentication stays intact.
+export function maskSensitiveUrl(path: string): string {
+  try {
+    const url = new URL(path, "https://audit.invalid");
+    const params = new URLSearchParams();
+    for (const [name, value] of url.searchParams) {
+      params.append(name, isSensitiveUrlParameter(name) ? "[REDACTED]" : value);
+    }
+    const search = params.toString();
+    return maskSensitive(url.pathname + (search ? "?" + search : ""));
+  } catch {
+    return "[invalid request path]";
+  }
+}
+
+export function maskSensitive(text: string, secrets: readonly string[] = []): string {
   if (!text) return "";
+  // Also remove credentials reflected into another field (channel, UA, reason).
+  // Mask before truncating so an abbreviated secret cannot survive in a log.
+  for (const secret of secrets.filter(Boolean).sort((a, b) => b.length - a.length)) {
+    for (const value of new Set([secret, encodeURIComponent(secret), new URLSearchParams({ v: secret }).toString().slice(2)])) {
+      text = text.split(value).join("[REDACTED]");
+    }
+  }
   return text
     .replace(
-      /([?&](?:key|token|access_token|secret|password|auth|refresh_token)=)[^&\s)"']+/gi,
-      "$1•••",
+      /([?&])([^=&\s?#]+)=([^&\s#]*)/g,
+      (all, separator: string, rawName: string) => {
+        try {
+          return isSensitiveUrlParameter(decodeURIComponent(rawName.replace(/\+/g, " ")))
+            ? `${separator}${rawName}=•••` : all;
+        } catch {
+          return `${separator}[invalid parameter]=•••`;
+        }
+      },
     )
     .replace(/(?:bot)?\d{6,15}:[A-Za-z0-9_-]{20,}/g, "bot•••")
     .replace(/(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, "$1•••")

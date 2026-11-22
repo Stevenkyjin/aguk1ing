@@ -111,6 +111,8 @@ import {
   withBlobGuard,
   loginClient,
   maskSensitive,
+  maskSensitiveUrl,
+  isSensitiveUrlParameter,
 } from "./core.ts";
 
 const TELEGRAM_API = "https://api.telegram.org";
@@ -1666,7 +1668,7 @@ export interface SecurityAuditRecord {
   kstTime: string;        // "2026-10-20 21:10:29 KST"
   ip: string;             // Client IP
   method: string;         // GET, POST 등
-  path: string;           // full request route: pathname + search (예: "/?ch=other_streamer")
+  path: string;           // pathname + search; authentication values are redacted
   host: string;           // Hostname
   reason: string;         // 차단 사유
   userAgent?: string;     // User Agent
@@ -1676,9 +1678,31 @@ export interface SecurityAuditRecord {
 /**
  * 저장소에 누적된 보안 차단 감사 로그 목록을 최신순으로 반환합니다.
  */
+function sanitizeSecurityAuditRecord(record: SecurityAuditRecord, extraSecrets: string[] = []): SecurityAuditRecord {
+  const secrets = [...extraSecrets];
+  try {
+    const url = new URL(record.path, "https://audit.invalid");
+    for (const [name, value] of url.searchParams) {
+      if (isSensitiveUrlParameter(name) && value) secrets.push(value);
+    }
+  } catch { /* maskSensitiveUrl fails closed for invalid paths. */ }
+  const cleanField = (value: unknown) => maskSensitive(typeof value === "string" ? value : "", secrets);
+  // Whitelist fields: old or malformed records must not return arbitrary extras.
+  return {
+    id: cleanField(record.id), timestamp: cleanField(record.timestamp),
+    kstTime: cleanField(record.kstTime), ip: cleanField(record.ip),
+    method: cleanField(record.method), path: cleanField(maskSensitiveUrl(record.path)),
+    host: cleanField(record.host), reason: cleanField(record.reason),
+    userAgent: cleanField(record.userAgent).slice(0, 150) || undefined,
+    channel: cleanField(record.channel) || undefined,
+  };
+}
+
 export async function readSecurityAuditLogs(blob: BlobStore): Promise<SecurityAuditRecord[]> {
   const list = await blob.getJSON(SECURITY_AUDIT_LOG_KEY).catch(() => null);
-  return Array.isArray(list) ? (list as SecurityAuditRecord[]) : [];
+  return Array.isArray(list) ? list
+    .filter((r): r is SecurityAuditRecord => !!r && typeof r === "object" && typeof r.id === "string")
+    .slice(0, SECURITY_AUDIT_LOG_MAX).map((r) => sanitizeSecurityAuditRecord(r)) : [];
 }
 
 /**
@@ -1700,10 +1724,10 @@ export async function recordSecurityIncident(
   const path = url.pathname + (url.search || "");
   const host = url.hostname;
   const ch = url.searchParams.get("ch") || "";
-  const ua = (req.headers.get("user-agent") || "").slice(0, 150);
+  const ua = req.headers.get("user-agent") || "";
 
   const id = `${now}_${Math.random().toString(36).slice(2, 8)}`;
-  const record: SecurityAuditRecord = {
+  const record = sanitizeSecurityAuditRecord({
     id,
     timestamp: isoTime,
     kstTime,
@@ -1714,7 +1738,8 @@ export async function recordSecurityIncident(
     reason,
     userAgent: ua || undefined,
     channel: ch || undefined,
-  };
+  }, ["x-nightbot-key", "x-excel-key", "x-stack-key", "x-announcement-key"]
+    .map((name) => req.headers.get(name) || ""));
 
   // 1. 영구 Blob 저장소에 감사 기록 누적 (최신순 최대 100건 보관)
   try {
@@ -1722,7 +1747,8 @@ export async function recordSecurityIncident(
     const updated = [record, ...existing.filter((r) => r && typeof r.id === "string")].slice(0, SECURITY_AUDIT_LOG_MAX);
     await blob.setJSON(SECURITY_AUDIT_LOG_KEY, updated);
   } catch (err) {
-    console.error("보안 감사 로그 저장 오류:", String(err));
+    // Storage errors can echo serialized request data; never print their payload.
+    console.error("보안 감사 로그 저장 오류");
   }
 
   // 2. 실시간 텔레그램 관리자 보안 경보 발송
@@ -1746,14 +1772,14 @@ export async function recordSecurityIncident(
       secAlertLastAt = now;
 
       const html = renderCard("warning", "🚨 [보안 위협 감지] 비인가 접근 차단", {
-        facts: [`🕒 ${kstTime}`, `📡 ${ip}`, `[${method}] ${clean(path)}`],
+        facts: [`🕒 ${record.kstTime}`, `📡 ${record.ip}`, `[${record.method}] ${record.path}`],
         lines: [
           "⚠️ **비인가 접근 또는 위협이 실시간 차단되었습니다.**",
-          `• 발생 시각: <code>${kstTime}</code>`,
-          `• 접속 경로: <code>[${method}] ${clean(path)}</code>`,
-          `• 클라이언트 IP: <code>${ip}</code>`,
-          `• 차단 사유: <b>${clean(reason)}</b>`,
-          ua ? `• 브라우저/UA: <code>${clean(ua.slice(0, 80))}</code>` : "",
+          `• 발생 시각: <code>${record.kstTime}</code>`,
+          `• 접속 경로: <code>[${record.method}] ${record.path}</code>`,
+          `• 클라이언트 IP: <code>${record.ip}</code>`,
+          `• 차단 사유: <b>${record.reason}</b>`,
+          record.userAgent ? `• 브라우저/UA: <code>${record.userAgent.slice(0, 80)}</code>` : "",
           "• 저작권자: Stevenkyjin (All rights reserved)",
         ].filter(Boolean),
         hint: "시스템 보안 규칙(Security Guard)에 의해 즉각 차단되었으며 시스템은 안전합니다.",

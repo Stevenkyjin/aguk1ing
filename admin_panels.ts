@@ -471,35 +471,48 @@ tgDetectBtn.onclick = () => telegramAction("detect", tgDetectBtn, "연결 번호
 tgTestBtn.onclick = () => telegramAction("test", tgTestBtn, "테스트 메시지를 보내는 중이에요", "테스트 메시지를 보냈어요");
 loadTelegram();
 
+function renderSecurityLogs(listEl, logs) {
+  listEl.replaceChildren();
+  const textNode = (tag, text, style) => {
+    const node = document.createElement(tag);
+    node.textContent = String(text == null ? "" : text);
+    if (style) node.style.cssText = style;
+    return node;
+  };
+  if (!logs.length) {
+    listEl.append(textNode("div", "저장된 보안 차단 기록이 없습니다. 전체 접근 이력을 뜻하지는 않습니다.", "color:var(--c-text-2);padding:6px 0"));
+    return;
+  }
+  for (const r of logs.slice(0, 20)) {
+    if (!r || typeof r !== "object") continue;
+    const row = textNode("div", "", "padding:8px 10px;border-radius:8px;background:var(--c-field);border:1px solid var(--c-border);display:flex;flex-direction:column;gap:3px");
+    const heading = textNode("div", "", "display:flex;justify-content:space-between;align-items:center");
+    heading.append(
+      textNode("span", "🕒 " + (r.kstTime || r.timestamp || ""), "font-weight:700;color:var(--c-accent)"),
+      textNode("code", "IP: " + (r.ip || ""), "font-size:11px;padding:2px 6px;border-radius:4px")
+    );
+    const route = textNode("div", "", "font-size:11px;word-break:break-all");
+    route.append(textNode("b", "[" + (r.method || "") + "] "), textNode("code", r.path || ""));
+    row.append(heading, route, textNode("div", "사유: " + (r.reason || "비인가 접근 차단"), "font-size:11px;color:var(--c-text-2)"));
+    listEl.append(row);
+  }
+}
 async function loadSecurityLogs() {
   const listEl = document.getElementById("secLogsList");
   const countEl = document.getElementById("secLogsCount");
   const statusEl = document.getElementById("secLogsStatus");
   if (!listEl) return;
-  listEl.innerHTML = "<small style='color:var(--c-text-2)'>불러오는 중...</small>";
+  listEl.textContent = "불러오는 중...";
   if (statusEl) statusEl.textContent = "";
   try {
     const res = await fetch("/admin/security-logs");
     if (!res.ok) throw new Error("HTTP " + res.status);
     const data = await res.json();
-    const logs = data.logs || [];
+    const logs = Array.isArray(data.logs) ? data.logs : [];
     if (countEl) countEl.textContent = logs.length ? logs.length + "건" : "";
-    if (!logs.length) {
-      listEl.innerHTML = "<div style='color:var(--c-text-2);padding:6px 0'>감지된 보안 차단 기록이 없습니다. (시스템 정상)</div>";
-      return;
-    }
-    listEl.innerHTML = logs.slice(0, 20).map(r => 
-      '<div style="padding:8px 10px;border-radius:8px;background:var(--c-field);border:1px solid var(--c-border);display:flex;flex-direction:column;gap:3px">' +
-        '<div style="display:flex;justify-content:space-between;align-items:center">' +
-          '<span style="font-weight:700;color:var(--c-accent)">🕒 ' + (r.kstTime || r.timestamp) + '</span>' +
-          '<code style="font-size:11px;background:rgba(255,255,255,0.08);padding:2px 6px;border-radius:4px">IP: ' + r.ip + '</code>' +
-        '</div>' +
-        '<div style="font-size:11px;word-break:break-all"><b>[' + r.method + ']</b> <code>' + r.path + '</code></div>' +
-        '<div style="font-size:11px;color:var(--c-text-2)">사유: ' + (r.reason || "비인가 접근 차단") + '</div>' +
-      '</div>'
-    ).join("");
+    renderSecurityLogs(listEl, logs);
   } catch (err) {
-    listEl.innerHTML = "";
+    listEl.replaceChildren();
     if (statusEl) statusEl.textContent = "보안 로그 조회 실패: " + err.message;
   }
 }
