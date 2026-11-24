@@ -346,8 +346,6 @@ const STACK_EDIT_COMMANDS = new Set([
 
 // 매일 06:00 크론(cron.ts)이 보내는 초기화 요청 표시
 const DAILY_RESET_TRIGGER = "daily-reset";
-// 크론 재시도 등으로 같은 초기화가 두 번 기록되지 않도록 이 시간 안의 중복 요청은 건너뛴다.
-const DAILY_RESET_DEDUPE_MS = 60 * 60 * 1000;
 
 // ── 방송 화면 짧은 주소 (/m/<무작위 글자>) ──
 // 채널 이름이 주소에 드러나지 않고, 새로 만들면 예전 주소는 바로 안 보이게 된다. (투네이션 위젯 주소처럼)

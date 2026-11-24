@@ -58,6 +58,20 @@ export async function getJSONOr<T>(
   return (value as T) ?? fallback;
 }
 
+// 마지막 기록 이후 쿨다운이 지났으면 현재 시각을 기록하고 true를 반환한다.
+// 동시 요청을 직렬화해야 하는 호출자는 별도 잠금을 사용한다.
+export async function passCooldown(
+  blob: BlobStore,
+  key: string,
+  cooldownMs: number,
+): Promise<boolean> {
+  const last = await getJSONOr<{ at?: string } | null>(blob, key, null);
+  const since = Date.now() - Date.parse(String(last?.at ?? ""));
+  if (since < cooldownMs) return false;
+  await blob.setJSON(key, { at: new Date().toISOString() });
+  return true;
+}
+
 export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }

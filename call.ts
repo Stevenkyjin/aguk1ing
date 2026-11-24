@@ -15,7 +15,7 @@
 // 쿨다운 중 남은 시간 안내도 대상마다 WAIT_NOTICE_COOLDOWN_MS 동안 한 번만 보낸다.
 // call_cooldown_* / call_usage_* / call_wait_* 키는 임시값이라 백업하지 않는다. (ops.ts 백업은 등록한 키만 담으므로 따로 할 일 없음)
 import { toNfc } from "./shared.ts";
-import { type BlobStore, getJSONOr, withBlobGuard } from "./core.ts";
+import { type BlobStore, getJSONOr, passCooldown, withBlobGuard } from "./core.ts";
 import { channelTag, notifyTelegram } from "./notify.ts";
 
 // 부를 수 있는 이름 → 텔레그램에서 태그할 아이디.
@@ -52,20 +52,6 @@ export async function setCallEnabled(
   } else {
     await blob.setJSON(`${FEATURE_CALL_DISABLED_PREFIX}${channel}`, true);
   }
-}
-
-// key 에 기록된 시각으로부터 cooldownMs 가 지났으면 지금 시각을 기록하고 true.
-// 아직이면 아무것도 안 하고 false.
-async function passCooldown(
-  blob: BlobStore,
-  key: string,
-  cooldownMs: number,
-): Promise<boolean> {
-  const last = await getJSONOr<{ at?: string } | null>(blob, key, null);
-  const since = Date.now() - Date.parse(String(last?.at ?? ""));
-  if (since < cooldownMs) return false;
-  await blob.setJSON(key, { at: new Date().toISOString() });
-  return true;
 }
 
 export async function handleCall(

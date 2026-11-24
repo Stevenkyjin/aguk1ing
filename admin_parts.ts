@@ -471,11 +471,6 @@ function setAnnounceAvailability() {
   sendStackBtn.disabled = !nightbotConnected || announceCooldown;
   sendStackBtn.title = nightbotConnected ? "현재 스택을 채팅으로 보냅니다." : "Nightbot을 먼저 연결해주세요.";
 }
-function formatNightbotExpiry(raw) {
-  const ms = Number(raw);
-  if (!Number.isFinite(ms) || ms <= 0) return "";
-  return localDateText(ms, { year: true });
-}
 function paintNightbotTile(state) {
   const tile = document.getElementById("nightbotTile");
   tile.className = "tile" + (state === "ok" ? " h4" : state === "bad" ? " h2" : "");

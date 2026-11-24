@@ -28,7 +28,7 @@ export {
   extractReportTarget,
   normalizeReporterName,
 };
-import { type BlobStore, getJSONOr, withBlobGuard } from "./core.ts";
+import { type BlobStore, getJSONOr, passCooldown, withBlobGuard } from "./core.ts";
 import { channelTag, notifyTelegram } from "./notify.ts";
 import { readReports, reportIgnore, REPORTS_KEY, reportMaxPerUser } from "./ytchat.ts";
 
@@ -243,13 +243,6 @@ export async function getPoliceData(
   };
 }
 
-type TargetReportRecord = {
-  target: string;
-  reporters: string[];
-  count: number;
-  at: string;
-};
-
 export function getEnvBlockedReporters(): string[] {
   const rawBlocked = ((typeof Deno !== "undefined"
     ? (Deno.env.get("REPORT_BLOCKED_USERS") || Deno.env.get("YT_REPORT_BLOCKED_USERS"))
@@ -377,18 +370,6 @@ export async function setReportEnabled(
   } else {
     await blob.setJSON(`${FEATURE_REPORT_DISABLED_PREFIX}${channel}`, true);
   }
-}
-
-async function passCooldown(
-  blob: BlobStore,
-  key: string,
-  cooldownMs: number,
-): Promise<boolean> {
-  const last = await getJSONOr<{ at?: string } | null>(blob, key, null);
-  const since = Date.now() - Date.parse(String(last?.at ?? ""));
-  if (since < cooldownMs) return false;
-  await blob.setJSON(key, { at: new Date().toISOString() });
-  return true;
 }
 
 export async function handleReport(
