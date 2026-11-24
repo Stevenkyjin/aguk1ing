@@ -19,6 +19,7 @@ import {
   cleanReporterDisplayName,
   deduplicateReporters,
   extractReportTarget,
+  formatKstStamp,
   normalizeReporterName,
   toNfc,
 } from "./shared.ts";
@@ -537,13 +538,10 @@ export async function handleReport(
       const cumulativeCount = cumulativeReporters.length;
 
       // 상세 로그 저장 (feature_report_logs_<channel>)
-      const kstDate = new Date(now + 9 * 3600 * 1000);
-      const pad = (n: number) => String(n).padStart(2, "0");
-      const atKst = `${pad(kstDate.getUTCMonth() + 1)}.${pad(kstDate.getUTCDate())} ${pad(kstDate.getUTCHours())}:${pad(kstDate.getUTCMinutes())}`;
       const logItem: ReportLogItem = {
         id: `rep_${now}_${Math.random().toString(36).slice(2, 7)}`,
         at: isoNow,
-        atKst,
+        atKst: formatKstStamp(now),
         caller: caller ? toNfc(caller).trim() : "시청자",
         target,
         reason: reason || "(사유 미기재)",
