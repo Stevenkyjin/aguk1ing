@@ -13,6 +13,21 @@
 // ui.ts 는 예전 import 가 깨지지 않게 여기 것을 그대로 다시 내보낸다.
 // 이 파일은 다른 서버 파일을 import 하지 않는다.
 
+export type BlobStore = {
+  getJSON: (key: string) => Promise<unknown>;
+  setJSON: (key: string, value: unknown) => Promise<void>;
+  delete: (key: string) => Promise<void>;
+};
+
+export type BlobListEntry = { key: string; lastModified?: string };
+
+export const EXCEL_TABLES = [
+  "excel_items",
+  "excel_logs",
+  "excel_emojis",
+  "excel_settings",
+] as const;
+
 export const EMOJI_MAP: Record<string, string> = {
   "금연": "🚭",
   "흡연": "🚬",

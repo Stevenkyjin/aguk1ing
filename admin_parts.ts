@@ -12,8 +12,11 @@
 // 탭: 스택 / 기록 / 공지 / 봇(Nightbot) / 설정. 폰은 아래 탭 바, PC 는 왼쪽 메뉴.
 // 색·부품·확인 시트(uiSheet, uiConfirm)는 ./theme.ts 에 있다. 모든 파일은 같은 버전끼리 배포할 것.
 import { icon } from "./theme.ts";
-import { PRIMARY_CHANNEL } from "./ui.ts";
-import { EXCEL_ORIGIN as CONFIGURED_EXCEL_ORIGIN, scriptJson } from "./shared.ts";
+import {
+  EXCEL_ORIGIN as CONFIGURED_EXCEL_ORIGIN,
+  PRIMARY_CHANNEL,
+  scriptJson,
+} from "./shared.ts";
 
 export const EXCEL_ADMIN_URL = CONFIGURED_EXCEL_ORIGIN + "/admin";
 

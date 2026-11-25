@@ -27,9 +27,9 @@ import {
   withBlobGuard,
   withLedgerGuard,
 } from "./core.ts";
-import { escapeHtml } from "./notify.ts";
 import {
   cleanReporterDisplayName,
+  escapeHtml,
   formatKstClock,
   normalizeReporterName,
   toNfc,

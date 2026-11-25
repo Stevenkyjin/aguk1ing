@@ -11,7 +11,7 @@
 // storage.ts — 플랫폼 독립형 영구 저장소 어댑터 (Val Town / Vercel KV / Upstash / Memory).
 // Vercel 이전 시 특정 플랫폼 종속성 없이 환경 변수(KV_REST_API_*, UPSTASH_*)로 스토리지를 자동 전환합니다.
 
-import type { BlobStore } from "./core.ts";
+import type { BlobStore } from "./shared.ts";
 
 export type SqliteExecuteResult = {
   columns: string[];
@@ -133,21 +133,26 @@ export async function getBlobStore(): Promise<BlobStore> {
   return cachedBlobStore;
 }
 
+let cachedSqliteClient: SqliteClient | null = null;
+
 /**
  * SQLite 클라이언트를 반환합니다.
  */
 export async function getSqliteClient(): Promise<SqliteClient> {
+  if (cachedSqliteClient) return cachedSqliteClient;
+
   try {
     const mod = await import("https://esm.town/v/std/sqlite/main.ts");
     if (mod.sqlite && typeof mod.sqlite.execute === "function") {
-      return mod.sqlite as unknown as SqliteClient;
+      cachedSqliteClient = mod.sqlite as unknown as SqliteClient;
+      return cachedSqliteClient;
     }
   } catch {
     // Vercel / Turso / 기타 환경에서는 로컬 또는 대안 SQLite로 확장 가능
   }
 
   // Fallback 인메모리 에뮬레이터 (테스트 호환)
-  return {
+  cachedSqliteClient = {
     async execute() {
       return { columns: [], rows: [], rowsAffected: 0 };
     },
@@ -155,4 +160,5 @@ export async function getSqliteClient(): Promise<SqliteClient> {
       return [];
     },
   };
+  return cachedSqliteClient;
 }

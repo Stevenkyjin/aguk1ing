@@ -10,7 +10,7 @@
 
 import { type BlobStore, getJSONOr } from "./core.ts";
 import { readDonationToday } from "./donation.ts";
-import { escapeHtml, won } from "./notify.ts";
+import { escapeHtml } from "./shared.ts";
 
 export const GOAL_KEY_PREFIX = "goal_"; // blob: goal_<채널> = { target, updatedAt }
 

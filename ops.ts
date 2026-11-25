@@ -84,10 +84,15 @@ import {
   type TgReply,
   won,
 } from "./notify.ts";
-import { formatKstStamp, label, toKstDate } from "./shared.ts";
+import { EXCEL_TABLES, formatKstStamp, label, toKstDate } from "./shared.ts";
+import { getSqliteClient } from "./storage.ts";
 import { apiUsage, dailyRunLimit, readRuns } from "./usage.ts";
 import { runRestoreTransaction } from "./restore_transaction.ts";
-import { assertExcelTablesExist, replaceExcelTable } from "./restore_sqlite.ts";
+import {
+  assertExcelTablesExist,
+  replaceExcelTable,
+  type RestoreSqlite,
+} from "./restore_sqlite.ts";
 import { checkCodeIntegrity } from "./integrity.ts";
 
 // ── 상태 기록 ─────────────────────────────────────────────────
@@ -1267,40 +1272,12 @@ function isLegacyLockEntry(key: string, value: unknown): boolean {
   return key.startsWith(LEGACY_STACK_GUARD_PREFIX) && isLockMark(value);
 }
 
-const EXCEL_TABLES = [
-  "excel_items",
-  "excel_logs",
-  "excel_emojis",
-  "excel_settings",
-];
 const MAX_RESTORE_BYTES = 20 * 1024 * 1024;
 const MAX_KEY_LENGTH = 200;
 
 export function isBackupKey(key: string): boolean {
   if (key.length > MAX_KEY_LENGTH) return false;
   return BACKUP_KEYS.has(key) || BACKUP_PREFIXES.some((p) => key.startsWith(p));
-}
-
-type Sqlite = {
-  execute: (q: string | { sql: string; args?: unknown[] }) => Promise<{
-    columns?: string[];
-    rows?: unknown[][];
-  }>;
-  batch?: (
-    qs: { sql: string; args?: unknown[] }[],
-    mode?: string,
-  ) => Promise<unknown>;
-};
-
-// 엑셀 코드는 백업·복원할 때만 불러온다. (스택 서버 평소 요청을 가볍게)
-async function ensureExcelTables(): Promise<void> {
-  const mod = await import("./excel.ts");
-  await mod.ensureExcelTables();
-}
-
-async function getSqlite(): Promise<Sqlite> {
-  const mod = await import("https://esm.town/v/std/sqlite/main.ts");
-  return mod.sqlite as unknown as Sqlite;
 }
 
 async function listBackupKeys(blob: BlobStore): Promise<string[]> {
@@ -1328,8 +1305,8 @@ async function buildBackupInner(blob: BlobStore) {
 
   const excel: Record<string, { columns: string[]; rows: unknown[][] }> = {};
   try {
-    await ensureExcelTables();
-    const sqlite = await getSqlite();
+    await (await import("./excel.ts")).ensureExcelTables();
+    const sqlite = await getSqliteClient();
     for (const table of EXCEL_TABLES) {
       const r = await sqlite.execute(`SELECT * FROM ${table}`);
       const columns = Array.isArray(r.columns) ? r.columns.map(String) : [];
@@ -1470,7 +1447,7 @@ function validateBackupRecord(
 }
 
 async function readExcelSnapshot(
-  sqlite: Sqlite,
+  sqlite: RestoreSqlite,
 ): Promise<Record<string, ExcelSnapshot>> {
   const snapshot: Record<string, ExcelSnapshot> = {};
   for (const table of EXCEL_TABLES) {
@@ -1493,7 +1470,7 @@ async function readExcelSnapshot(
 export function restoreBackup(
   blob: BlobStore,
   backup: Record<string, unknown>,
-  sqliteOverride?: Sqlite,
+  sqliteOverride?: RestoreSqlite,
 ) {
   return withLedgerGuard(
     blob,
@@ -1504,7 +1481,7 @@ export function restoreBackup(
 async function restoreBackupInner(
   blob: BlobStore,
   backup: Record<string, unknown>,
-  sqliteOverride?: Sqlite,
+  sqliteOverride?: RestoreSqlite,
 ) {
   if (
     !validateBackupRecord(backup) || backup.type !== "aguking-stack-backup" ||
@@ -1544,7 +1521,7 @@ async function restoreBackupInner(
 
   // 복원에서는 스키마를 자동 생성하지 않는다. 먼저 기존 표 존재 여부를 읽기 전용으로 확인해,
   // 스냅샷 전에 ensureExcelTables()가 스키마를 바꾸는 일을 막는다.
-  const sqlite = sqliteOverride ?? await getSqlite();
+  const sqlite = sqliteOverride ?? await getSqliteClient();
   await assertExcelTablesExist(sqlite, EXCEL_TABLES);
   const currentExcel = await readExcelSnapshot(sqlite);
   const excel: Record<string, ExcelSnapshot> = {};
