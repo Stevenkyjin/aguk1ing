@@ -23,7 +23,7 @@ export type RestoreSqlite = {
 
 export async function assertExcelTablesExist(
   sqlite: RestoreSqlite,
-  tables: string[],
+  tables: readonly string[],
 ): Promise<void> {
   if (!tables.length || tables.some((table) => !/^[a-z_]+$/.test(table))) {
     throw new Error("SQLite 표 이름 목록이 올바르지 않습니다.");

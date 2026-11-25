@@ -13,7 +13,7 @@ import {
   YT_BAN_PREFIX,
   YT_PERM_BAN_PREFIX,
 } from "./youtube_mod.ts";
-import { kstFullNow } from "./notify.ts";
+import { kstFullNow } from "./shared.ts";
 
 function createMockBlob(init: Record<string, unknown> = {}): BlobStore & { data: Record<string, unknown> } {
   const data: Record<string, unknown> = { ...init };

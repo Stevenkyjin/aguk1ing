@@ -68,6 +68,7 @@ import {
 } from "./core.ts";
 import { getNightbotAccessToken } from "./nightbot_oauth.ts";
 import { EXCEL_ORIGIN, PRIMARY_CHANNEL, STACK_ORIGIN } from "./shared.ts";
+import { getSqliteClient } from "./storage.ts";
 import { actorFact, notifyEvent, reportProblem, reportResolved } from "./notify.ts";
 
 type NightbotTimer = {
@@ -134,7 +135,7 @@ async function readState(blob: BlobStore, day: string): Promise<ExcelTimerState>
 //   2) 타이머 문구(= "!엑셀", 현재 표)에 0 이 아닌 금액이 하나라도 있어야 한다.
 // at 은 toISOString() 형식이라 글자 순서가 곧 시간 순서다.
 async function excelActivity(channel: string, day: string): Promise<ExcelActivity> {
-  const { sqlite } = await import("https://esm.town/v/std/sqlite/main.ts");
+  const sqlite = await getSqliteClient();
   try {
     // ? 는 SQL 에 나오는 순서대로 채워진다: 현재 표(channel) → 오늘 기록(channel, day)
     const result = await sqlite.execute({

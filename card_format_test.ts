@@ -1,7 +1,7 @@
 // 2026.10.31 Ver. 2.4.13
 // card_format_test.ts — 텔레그램 카드 렌더링 규약 및 직접 HTML 태그 사용 금지 가드.
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { escapeHtml as notifyEscapeHtml, renderCard } from "./notify.ts";
+import { renderCard } from "./notify.ts";
 import { escapeHtml, scriptJson } from "./shared.ts";
 
 // renderCard 는 lines/facts/hint 를 escapeHtml 로 이스케이프하고, 마크다운 표기만 서식으로 바꾼다.
@@ -59,9 +59,6 @@ Deno.test("escapeHtml & scriptJson: shared.ts 표준 5-엔티티 이스케이프
   const dangerous = `<script alert="xss"> & 'test'</script>`;
   const escaped = escapeHtml(dangerous);
   assertEquals(escaped, "&lt;script alert=&quot;xss&quot;&gt; &amp; &#39;test&#39;&lt;/script&gt;");
-
-  // notify.ts 에서 재내보낸 escapeHtml 과 동일 동작 보장
-  assertEquals(notifyEscapeHtml(dangerous), escaped);
 
   // scriptJson 은 < 문자를 \u003c 로 치환하여 </script> 태그 탈출 원천 차단
   const jsonWithScript = scriptJson({ html: "</script><script>alert(1)</script>" });

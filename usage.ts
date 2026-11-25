@@ -36,6 +36,7 @@ import {
   unauthorizedResponse,
   withBlobGuard,
 } from "./core.ts";
+import { getBlobStore } from "./storage.ts";
 
 const USAGE_KEY = "ops_usage"; // { utcDay, runs, worker, ptDay, youtube, updatedAt }
 const OLD_RUNS_KEY = "ops_runs"; // 예전 버전이 쓰던 키 (오늘 값 이어받기용)
@@ -70,8 +71,8 @@ export async function countRun(): Promise<void> {
   const add = { ...pending };
   pending.runs = pending.worker = pending.youtube = 0;
   try {
-    const { blob } = await import("https://esm.town/v/std/blob");
-    await withBlobGuard(blob as BlobStore, "ops_usage_guard", async () => {
+    const blob = await getBlobStore();
+    await withBlobGuard(blob, "ops_usage_guard", async () => {
       const cur = await readUsage(blob as BlobStore);
       await blob.setJSON(USAGE_KEY, {
         utcDay: cur.utcDay,

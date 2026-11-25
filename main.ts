@@ -34,15 +34,12 @@
 // 예약 공지는 Val Town 크론을 하나밖에 못 써서 Cloudflare Workers(cf-worker.js)가
 // 1분마다 /admin/announcement-run-due 를 호출하는 방식으로 보낸다.
 // Val Town 파일 크기 제한(80,000자) 때문에 기능별로 파일을 나눠 두었다.
-import { hasEmoji, toKstDate, toKstIso } from "./shared.ts";
+import { hasEmoji, label, PRIMARY_CHANNEL, toKstDate, toKstIso, toNfc } from "./shared.ts";
 import { getBlobStore } from "./storage.ts";
 import {
-  label,
   MONITOR_LOOK_KEY_PREFIX,
-  PRIMARY_CHANNEL,
   renderMonitorHtml,
   sanitizeMonitorLook,
-  toNfc,
 } from "./ui.ts";
 import { renderAdminHtml } from "./admin_ui.ts";
 import {

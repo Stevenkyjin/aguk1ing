@@ -25,8 +25,6 @@ import { checkHealth, dailyResetTitle } from "./ops.ts";
 import { toKstDate } from "./shared.ts";
 import { getBlobStore } from "./storage.ts";
 
-const getBlob = getBlobStore;
-
 // 스택 서버 주소. val 이름을 바꾸거나 포크하면 STACK_URL 환경 변수로 맞춘다.
 // (Cloudflare aguking-announce-cron 의 STACK_URL 과 같은 값)
 const STACK_API_URL =
@@ -41,7 +39,7 @@ const RETRY_DELAY_MS = 5_000;
 // 관리자 화면과 같은 규칙(core.ts)으로 읽는다.
 // 설정 읽기 실패 시 기본 채널로 대체하지 않고 예외를 호출자에게 전달한다.
 async function autoResetChannels(): Promise<string[]> {
-  const { blob } = await import("https://esm.town/v/std/blob");
+  const blob = await getBlobStore();
   return await readAutoResetChannels(blob);
 }
 
@@ -119,7 +117,7 @@ export async function runCron(_interval?: unknown) {
     return;
   }
 
-  const blob = await getBlob().catch(() => null);
+  const blob = await getBlobStore().catch(() => null);
   if (!STACK_API_SECRET) {
     console.error("STACK_API_SECRET이 없어 매일 초기화를 실행할 수 없습니다.");
     if (blob) {

@@ -53,11 +53,11 @@ import {
 import {
   actorFact,
   clearProblem,
-  kstFullNow,
   notifyEvent,
   reportProblem,
   reportResolved,
 } from "./notify.ts";
+import { kstFullNow } from "./shared.ts";
 import { countYouTube } from "./usage.ts";
 import {
   addMessages,

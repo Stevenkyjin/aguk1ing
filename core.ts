@@ -15,6 +15,8 @@
 // 그래서 어느 파일이든 여기서 바로 가져다 쓸 수 있고, 예전의 configureX() 주입이 필요 없다.
 import { AsyncLocalStorage } from "node:async_hooks";
 import {
+  type BlobListEntry,
+  type BlobStore,
   isSafeChannelName,
   normalizeChannel,
   ownValue,
@@ -22,16 +24,11 @@ import {
   toKstDate,
   toNfc,
 } from "./shared.ts";
+import { getBlobStore } from "./storage.ts";
 
 // ── 저장소 타입 ──────────────────────────────────────────────
 
-export type BlobStore = {
-  getJSON: (key: string) => Promise<unknown>;
-  setJSON: (key: string, value: unknown) => Promise<void>;
-  delete: (key: string) => Promise<void>;
-};
-
-export type BlobListEntry = { key: string; lastModified?: string };
+export type { BlobListEntry, BlobStore };
 
 // std/blob 의 list 는 타입에 없을 때가 있어서 있는지 확인하고 쓴다.
 export async function listBlobKeys(
@@ -593,7 +590,7 @@ function recordAuthFailure(): void {
   const add = authFailPending;
   authFailPending = 0;
   authFailFlushing = (async () => {
-    const { blob } = await import("https://esm.town/v/std/blob");
+    const blob = await getBlobStore();
     const cur = readAuthFailures(await blob.getJSON(AUTH_FAIL_KEY), now);
     const mergedBlocked: Record<string, number> = { ...cur.blocked };
     for (const [k, exp] of distributedBlockedClients) {

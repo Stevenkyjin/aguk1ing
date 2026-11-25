@@ -13,9 +13,8 @@
 import {
   AUTO_REFRESH_INTERVAL_MS,
   CLIENT_COMMON_JS,
-  EMOJI_MAP,
-  PRIMARY_CHANNEL,
 } from "./ui.ts";
+import { EMOJI_MAP, PRIMARY_CHANNEL } from "./shared.ts";
 import { ADMIN_SIDE_JS, ADMIN_TABS_HTML } from "./admin_parts.ts";
 import { ADMIN_POLICE_JS } from "./admin_police.ts";
 import {
