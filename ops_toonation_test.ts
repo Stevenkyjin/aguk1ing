@@ -8,7 +8,8 @@ import {
   telegramStatusBody,
 } from "./ops.ts";
 import { telegramCommands } from "./tg_commands.ts";
-import { kstClockNow, kstDateNow, renderCard } from "./notify.ts";
+import { renderCard } from "./notify.ts";
+import { kstClockNow, kstDateNow } from "./shared.ts";
 import type { BlobStore } from "./core.ts";
 
 Deno.env.set("TG_COMMANDS_ENABLED", "1");

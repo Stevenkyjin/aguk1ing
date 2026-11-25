@@ -62,8 +62,7 @@
 // Nightbot 등 외부 연동은 urlfetch라 헤더를 못 보내므로 URL 끝에 &key=<비밀키> 를 붙여야 한다. (정상)
 // 서버 간 호출은 헤더 권장. 채널 전용 key로 blast radius를 채널 하나로 제한하고,
 // 노출이 의심되면 관리자 화면에서 다시 만들 것.
-import { sqlite as valSqlite } from "https://esm.town/v/std/sqlite/main.ts";
-import { getBlobStore } from "./storage.ts";
+import { getBlobStore, getSqliteClient } from "./storage.ts";
 import { authorizeChannelAccess } from "./channel_access.ts";
 import { COPYRIGHT_NOTICE } from "./integrity.ts";
 import { renderExcelPage } from "./excel_ui.ts";
@@ -79,11 +78,11 @@ import {
 } from "./notify.ts";
 import {
   csvCell,
+  EXCEL_TABLES,
   formatKstClock,
   formatKstTime,
   isSafeChannelName,
   isSafeItemName,
-  KST_OFFSET_HOURS,
   normalizeChannel,
   ownValue,
   PRIMARY_CHANNEL,
@@ -115,11 +114,11 @@ import {
 
 // 데이터베이스. 테스트에서만 메모리 DB 로 바꾼다. (useExcelDbForTest)
 // deno-lint-ignore no-explicit-any
-let sqlite: any = valSqlite;
+let testSqlite: any = null;
 let testBlob: BlobStore | null = null;
 // deno-lint-ignore no-explicit-any
 export function useExcelDbForTest(db: any, blob: BlobStore): void {
-  sqlite = db;
+  testSqlite = db;
   testBlob = blob;
   tablesReady = null;
   aliasChannels.clear();
@@ -127,10 +126,13 @@ export function useExcelDbForTest(db: any, blob: BlobStore): void {
   migratedChannels.clear();
 }
 
-const TABLE = "excel_items";
-const LOG_TABLE = "excel_logs";
-const EMOJI_TABLE = "excel_emojis";
-const SETTINGS_TABLE = "excel_settings"; // 채널별 설정 (매일 06시 자동 비우기)
+// deno-lint-ignore no-explicit-any
+async function excelSqlite(): Promise<any> {
+  if (testSqlite) return testSqlite;
+  return await getSqliteClient();
+}
+
+const [TABLE, LOG_TABLE, EMOJI_TABLE, SETTINGS_TABLE] = EXCEL_TABLES; // 채널별 설정 (매일 06시 자동 비우기)
 // 기본 채널 (shared.ts 한 곳에서 정한다. PRIMARY_CHANNEL 환경 변수가 있으면 그 값)
 const DEFAULT_CHANNEL = PRIMARY_CHANNEL;
 const DECIMAL_PLACES = 6;
@@ -227,6 +229,7 @@ function nameEmoji(name: string): string {
 type EmojiMap = Record<string, string>;
 
 async function getEmojiMap(channel: string): Promise<EmojiMap> {
+  const sqlite = await excelSqlite();
   const result: any = await sqlite.execute({
     sql: `SELECT name, emoji FROM ${EMOJI_TABLE} WHERE channel = ?`,
     args: [channel],
@@ -252,6 +255,7 @@ async function setGuestEmoji(
   const name = toNfc(String(rawName ?? "").trim());
   const emoji = toNfc(String(rawEmoji ?? "").trim());
   if (!name) return { ok: false, message: "이름이 필요합니다." };
+  const sqlite = await excelSqlite();
   if (!emoji) {
     await sqlite.execute({
       sql: `DELETE FROM ${EMOJI_TABLE} WHERE channel = ? AND name = ?`,
@@ -404,6 +408,7 @@ async function settlementRange(
   channel: string,
   today = broadcastDay(),
 ): Promise<Range> {
+  const sqlite = await excelSqlite();
   const result: any = await sqlite.execute({
     sql: `SELECT MAX(id) AS id, MAX(day) AS day, MAX(at) AS at
           FROM ${LOG_TABLE}
@@ -471,6 +476,7 @@ export function ensureExcelTables(): Promise<void> {
 function ensureTable(): Promise<void> {
   if (!tablesReady) {
     tablesReady = (async () => {
+      const sqlite = await excelSqlite();
       await sqlite.execute(
         `CREATE TABLE IF NOT EXISTS ${TABLE} (
           channel TEXT NOT NULL,
@@ -537,6 +543,7 @@ function ensureTable(): Promise<void> {
 }
 
 async function getItems(channel: string): Promise<Item[]> {
+  const sqlite = await excelSqlite();
   const result: any = await sqlite.execute({
     sql: `SELECT name, qty
           FROM ${TABLE}
@@ -555,6 +562,7 @@ async function getItems(channel: string): Promise<Item[]> {
 }
 
 async function getQty(channel: string, name: string): Promise<number | null> {
+  const sqlite = await excelSqlite();
   const result: any = await sqlite.execute({
     sql: `SELECT qty FROM ${TABLE} WHERE channel = ? AND name = ?`,
     args: [channel, name],
@@ -571,6 +579,7 @@ async function qtyMap(
 ): Promise<[string, number][]> {
   const uniq = [...new Set(names.filter((n) => n))];
   if (!uniq.length) return [];
+  const sqlite = await excelSqlite();
   const result: any = await sqlite.execute({
     sql: `SELECT name, qty FROM ${TABLE} WHERE channel = ? AND name IN (${
       uniq.map(() => "?").join(",")
@@ -596,6 +605,7 @@ type Kind = "추가" | "차감" | "삭제" | "초기화" | "이전누적" | "이
 type Actor = { source: Source; actor?: string | null; memo?: string | null };
 
 async function runWrite(stmts: Stmt[]): Promise<any[]> {
+  const sqlite = await excelSqlite();
   // deno-lint-ignore no-explicit-any
   return await withLedgerGuard(
     await excelBlob(),
@@ -819,6 +829,7 @@ export async function dailyResetExcel(
 }
 
 async function getAutoReset(channel: string): Promise<boolean> {
+  const sqlite = await excelSqlite();
   const result: any = await sqlite.execute({
     sql: `SELECT auto_reset FROM ${SETTINGS_TABLE} WHERE channel = ?`,
     args: [channel],
@@ -903,6 +914,7 @@ type NameStat = {
 type DayStat = { day: string; total: number; count: number };
 
 async function getNameStats(channel: string, f: Filter): Promise<NameStat[]> {
+  const sqlite = await excelSqlite();
   const w = periodWhere(channel, f);
   const result: any = await sqlite.execute({
     sql: `SELECT name,
@@ -928,6 +940,7 @@ async function getNameStats(channel: string, f: Filter): Promise<NameStat[]> {
 }
 
 async function getDayStats(channel: string, f: Filter): Promise<DayStat[]> {
+  const sqlite = await excelSqlite();
   const w = periodWhere(channel, f);
   const result: any = await sqlite.execute({
     sql: `SELECT day,
@@ -996,6 +1009,7 @@ async function getSummary(
   const sums = cols.map((c) =>
     `ROUND(SUM(CASE WHEN kind != '이전누적' AND day BETWEEN ? AND ? THEN delta ELSE 0 END), 6) AS ${c}`
   ).join(",\n            ");
+  const sqlite = await excelSqlite();
   const result: any = await sqlite.execute({
     sql: `SELECT
             ${sums},
@@ -1020,6 +1034,7 @@ async function getSummary(
 // 이름이 현재 표나 기록에 있는지
 async function knownName(channel: string, name: string): Promise<boolean> {
   if ((await getQty(channel, name)) !== null) return true;
+  const sqlite = await excelSqlite();
   const result: any = await sqlite.execute({
     sql:
       `SELECT 1 AS one FROM ${LOG_TABLE} WHERE channel = ? AND name = ? LIMIT 1`,
@@ -1244,7 +1259,7 @@ async function excelNotice(
   suffix?: string,
 ): Promise<void> {
   if (!telegramReady()) return;
-  const { blob } = await import("https://esm.town/v/std/blob");
+  const blob = await excelBlob();
   await briefly(notifyEvent(blob, "admin", title, detail, { suffix }));
 }
 
@@ -1364,6 +1379,7 @@ async function handleCommand(
 // ── 되돌리기 ──────────────────────────────────────────────────
 
 async function undoLog(channel: string, id: number): Promise<string> {
+  const sqlite = await excelSqlite();
   const result: any = await sqlite.execute({
     sql: `SELECT * FROM ${LOG_TABLE} WHERE channel = ? AND id = ?`,
     args: [channel, id],
@@ -1506,6 +1522,7 @@ async function lastClearIds(
 ): Promise<Map<string, number>> {
   const uniq = [...new Set(names.filter((n) => n))];
   if (!uniq.length) return new Map();
+  const sqlite = await excelSqlite();
   const result: any = await sqlite.execute({
     sql: `SELECT name, MAX(id) AS id FROM ${LOG_TABLE}
           WHERE channel = ? AND kind IN ('삭제','초기화') AND undone = 0
@@ -1545,6 +1562,7 @@ async function listLogs(
   }
   sql += ` ORDER BY id DESC LIMIT ?`;
   args.push(limit);
+  const sqlite = await excelSqlite();
   const result: any = await sqlite.execute({ sql, args });
   return readRows(result).map((r) => ({
     id: Number(r.id),
@@ -1691,6 +1709,7 @@ async function resolveExcelChannel(raw: string): Promise<string> {
   const known = aliasChannels.get(raw);
   if (known) return known;
   await ensureTable();
+  const sqlite = await excelSqlite();
   const r: any = await sqlite.execute({
     sql: `SELECT 1 AS one FROM ${LOG_TABLE} WHERE channel = ?
           UNION ALL SELECT 1 AS one FROM ${TABLE} WHERE channel = ? LIMIT 1`,
@@ -1707,7 +1726,7 @@ async function checkExcelChannelKey(
   channel: string,
 ): Promise<boolean> {
   try {
-    const { blob } = await import("https://esm.town/v/std/blob");
+    const blob = await excelBlob();
     return await checkChannelKey(req, normalizeChannel(toNfc(channel)), blob, [
       "x-excel-key",
     ]);

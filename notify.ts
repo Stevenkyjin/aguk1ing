@@ -96,7 +96,6 @@ import {
   PRIMARY_CHANNEL,
   toKstIso,
 } from "./shared.ts";
-export { escapeHtml, kstClockNow, kstDateNow, kstFullNow };
 import {
   type BlobStore,
   forbiddenResponse,

@@ -8,11 +8,11 @@
 import { assertEquals, assertMatch } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
   extractClientIp,
-  kstFullNow,
   readSecurityAuditLogs,
   recordSecurityIncident,
   renderCard,
 } from "./notify.ts";
+import { kstFullNow } from "./shared.ts";
 import { telegramCommands } from "./tg_commands.ts";
 import { type BlobStore, maskSensitive, maskSensitiveUrl } from "./core.ts";
 import { ADMIN_TELEGRAM_JS } from "./admin_panels.ts";

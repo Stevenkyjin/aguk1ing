@@ -4,11 +4,11 @@ You are an advanced assistant specialized in maintaining and developing the Aguk
 
 - **공식 도메인 및 런타임**: 공식 도메인은 `https://agu.thenoir.dev`이며 Vercel Serverless Node 24에서 동작한다. Deno v2.x는 개발 및 회귀 검사에 사용한다.
 - **3대 진입점**: `main.ts`(HTTP/Admin/Stack/Nightbot), `excel.ts`(HTTP/Excel), `cron.ts`(Vercel Cron). React·Tailwind 등 무거운 외부 프레임워크는 사용하지 않으며 서버 렌더 HTML + 순수 JavaScript로 경량화하여 동작한다.
-- **스토리지 계층**: `storage.ts`의 `getBlobStore()`는 KV 설정이 있으면 KV 어댑터를 선택한다. 나머지 Blob·SQLite import는 Vercel 빌드에서 `vercel/storage.ts`·`vercel/sqlite.ts`의 Turso 어댑터로 치환된다. Val Town 전용 배포 자료는 제거했으며, 현재 빌드가 치환하는 import와 구분한다.
+- **스토리지 계층**: Blob 및 SQLite 접근은 `storage.ts`의 `getBlobStore()`·`getSqliteClient()`로 일원화한다. `getBlobStore()`는 KV 설정이 있으면 KV 어댑터를 선택하며, `storage.ts` 내부의 `esm.town` import는 Vercel 빌드에서 `vercel/storage.ts`·`vercel/sqlite.ts`의 Turso 어댑터로 치환된다.
 - **수맘 랭킹 및 시청기록 집계 영구 제외 (OFF)**: `!수맘`, `!수맘시청`, `!내시청`, `!내기록` 및 VOD 수맘 댓글은 영구 비활성화 상태를 엄격히 유지한다. 사용자 명시적 지침에 따라 관련 코드(~400줄)는 데드 코드로 남아있더라도 절대 임의 삭제하지 않는다.
 - **나이트봇 채팅 명령어 기본 무응답 (Silent OFF)**: `NIGHTBOT_CHAT_COMMANDS_ENABLED = false` 및 `EXCEL_CHAT_COMMANDS_ENABLED = false`가 기본값이며, 허용된 요청은 200 OK 빈 본문(`""`)으로 응답한다. 메인 나이트봇 경로에서 이용 허용 검사에 실패하면 차단 사유와 `COPYRIGHT_NOTICE`를 200 OK 본문으로 반환한다. 필요 시 환경 변수(`1`)로만 선택 활성화한다.
 - **버전 동기화 규약**: 모든 파일의 첫 줄 헤더(`// 날짜 Ver. x.y.z`) 및 `package.json`, `main.ts`의 버전은 단일 버전으로 동기화한다.
-- **모듈 의존성 격리**: `core.ts`는 `shared.ts` 외의 다른 서버 파일을 import하지 않는다 (순환 참조 방지). 공통 상수, 검증 함수, KST 시간 함수는 반드시 `shared.ts`에 둔다.
+- **모듈 의존성 격리**: `core.ts`는 `shared.ts`와 `storage.ts`(저장소 어댑터, `shared.ts`만 참조) 외의 다른 서버 파일을 import하지 않는다 (순환 참조 방지). 공통 상수, 검증 함수, KST 시간 함수는 반드시 `shared.ts`에 둔다.
 - **KST 시각 연산 표준화**: 한국 표준시(KST) 연산은 반드시 `shared.ts`의 공통 함수(`toKstDate`, `toKstIso`, `kstClockNow`, `kstDateNow`, `kstFullNow`, `formatKstClock`, `formatKstStamp`, `formatKstTime`)를 사용한다. 로컬 시간 오프셋을 개별 파일에서 재구현하지 않는다.
 - **동시성 잠금 (Locking)**: 스택 및 장부 변경 코드는 반드시 `withStackGuard()`(또는 `withChannelLock`) 안에서 실행하며, 잠금 획득 실패 시 `LockBusyError`를 발생시켜 정형화된 안내/응답을 반환한다.
 - **이용 키 인가 기준**: 메인·엑셀·타이머는 해당 채널의 `channel_keys` 전용 키 하나로 인가한다. 누락·미등록·다른 채널 키·`channel_access`에서 차단한 채널은 비인가다. 기존 키 값은 유지하며 별도 사용자 키·공용 환경 변수로 대체하지 않는다. 설정 → 채널 설정의 채널 키 관리 한 곳에서 선택 채널의 키 생성·복사·재발급·사용자 이름·사용 허용·차단을 관리한다. 과거 `access_users`는 인가에 사용하지 않는다.
