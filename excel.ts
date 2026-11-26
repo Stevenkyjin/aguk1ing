@@ -1872,7 +1872,10 @@ export default async function (
   options: { waitUntil?: (task: Promise<unknown>) => void } = {},
 ): Promise<Response> {
   const url = new URL(req.url);
-  if (url.searchParams.has("q") && url.pathname !== "/admin" && !url.pathname.startsWith("/admin/")) {
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+  const legacyTimer = (path === "/" || path === "/api/excel") && isNightbotTimer(req);
+  const q = url.searchParams.get("q") ?? (legacyTimer ? "" : null);
+  if (q !== null && path !== "/admin" && !path.startsWith("/admin/")) {
     const blob = await excelBlob();
     const access = await authorizeChannelAccess(req, blob);
     if (!access.authorized) {
@@ -1886,7 +1889,7 @@ export default async function (
   try {
     return await withLedgerGuard(
       await excelBlob(),
-      () => handleExcelRequest(req),
+      () => handleExcelRequest(req, q),
     );
   } catch (err) {
     if (!(err instanceof LockBusyError)) throw err;
@@ -1904,14 +1907,13 @@ export default async function (
   }
 }
 
-async function handleExcelRequest(req: Request): Promise<Response> {
+async function handleExcelRequest(req: Request, q: string | null): Promise<Response> {
   countRun().catch(() => {}); // Val Town 하루 실행 한도 확인용 (기다리지 않음)
   const url = new URL(req.url);
   const rawChannel = url.searchParams.get("ch")?.trim() || DEFAULT_CHANNEL;
   if (!isSafeChannelName(rawChannel)) {
     return textResponse("채널명이 올바르지 않습니다.", 400);
   }
-  const q = url.searchParams.get("q");
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const isAdminPath = path === "/admin" || path.startsWith("/admin/");
   const unauthorized = () =>
@@ -2041,15 +2043,7 @@ async function handleExcelRequest(req: Request): Promise<Response> {
     }
 
     if (q !== null) {
-      // ── [기능 OFF] 나이트봇 실시간 !엑셀 명령어 전면 비활성화 및 무음 처리 ──
-      // 환경 변수 EXCEL_CHAT_COMMANDS_ENABLED=1 설정 시 활성화 가능 (기본값 false)
-      const envExcel = typeof Deno !== "undefined"
-        ? Deno.env.get("EXCEL_CHAT_COMMANDS_ENABLED")
-        : undefined;
-      const EXCEL_CHAT_COMMANDS_ENABLED = envExcel !== undefined
-        ? envExcel.trim() === "1"
-        : false;
-      if (!EXCEL_CHAT_COMMANDS_ENABLED && !isAdminPath) {
+      if (!isAdminPath && !req.headers.get("nightbot-user") && !isNightbotTimer(req)) {
         return textResponse("");
       }
 
