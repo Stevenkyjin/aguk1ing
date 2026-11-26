@@ -77,7 +77,7 @@ async function assertBackgroundExcelAlert(
   }
 }
 
-test("actual application bundles preserve authentication, OFF flags, cross-links and SQLite schema", async () => {
+test("actual application bundles preserve authentication, live commands, cross-links and SQLite schema", async () => {
   const db = createClient({ url: ":memory:" });
   (globalThis as any).__migrationTestDatabase = db;
   process.env.STACK_URL = "https://stack.example";
@@ -127,9 +127,13 @@ test("actual application bundles preserve authentication, OFF flags, cross-links
       const routes = app === "main" ? ["/", "/excel/"] : ["/"];
       for (const route of routes) {
         await store.setJSON("security_audit_logs", []);
-        const wrong = await web(new Request(`${origin}${route}?ch=test&q=today&%6bey=fixture-wrong-key`));
+        const wrong = await web(new Request(`${origin}${route}?ch=test&q=today&%6bey=fixture-wrong-key`, {
+          headers: { "Nightbot-Channel": "name=test&provider=twitch", "Nightbot-User": "name=fixture&userLevel=owner" },
+        }));
         assert.equal(wrong.status, 200);
-        assert.ok((await wrong.text()).includes("권한"));
+        const denial = await wrong.text();
+        assert.ok(denial.includes("권한"));
+        assert.ok(denial.includes("Copyright (c) 2026 Stevenkyjin. All rights reserved."));
         // main records asynchronously; wait for its bounded local storage operation.
         let logs: any[] = [];
         for (let attempt = 0; attempt < 100; attempt++) {
@@ -139,9 +143,11 @@ test("actual application bundles preserve authentication, OFF flags, cross-links
         }
         assert.equal(logs.length, 1);
         assert.ok(!JSON.stringify(logs).includes("fixture-wrong-key"));
-        const allowed = await web(new Request(`${origin}${route}?ch=test&q=today&key=${channelKey}`));
+        const allowed = await web(new Request(`${origin}${route}?ch=test&q=&key=${channelKey}`, {
+          headers: { "Nightbot-Channel": "name=test&provider=twitch", "Nightbot-User": "name=fixture&userLevel=owner" },
+        }));
         assert.equal(allowed.status, 200);
-        assert.equal(await allowed.text(), "");
+        assert.match(await allowed.text(), app === "main" && route === "/" ? /없음\./ : /아직 비어 있어요/);
         assert.equal((await store.getJSON("security_audit_logs") as any[]).length, 1);
         if (app === "excel" || route === "/excel/") {
           await assertBackgroundExcelAlert(web, origin, route, store);
@@ -214,6 +220,32 @@ test("actual application bundles preserve authentication, OFF flags, cross-links
           if (oldUrl === undefined) delete process.env.VERCEL_URL; else process.env.VERCEL_URL = oldUrl;
         }
       }
+      await store.setJSON("stack_test", { 타이머항목: 7 });
+      await db.execute("INSERT INTO excel_items (channel, name, qty) VALUES ('test', '타이머게스트', 12)");
+      const timerRoutes = app === "main" ? ["/", "/excel/", "/excel/api/excel"] : ["/", "/api/excel"];
+      const timerHeaders = { "Nightbot-Channel": "name=test&provider=twitch" };
+      for (const route of timerRoutes) {
+        const stack = app === "main" && route === "/";
+        for (const query of stack ? ["", "&q="] : ["", "&q=", "&q=오늘"]) {
+          const url = new URL(`${origin}${route}?ch=test${query}`);
+          for (const key of [null, "revoked-fixture-key", otherKey]) {
+            if (key !== null) url.searchParams.set("key", key);
+            const denied = await web(new Request(url, { headers: timerHeaders }));
+            assert.equal(denied.status, 200);
+            assert.match(denied.headers.get("content-type") ?? "", /^text\/plain/);
+            const body = await denied.text();
+            assert.ok(body.includes("Copyright (c) 2026 Stevenkyjin. All rights reserved."));
+            assert.ok(body.includes("권한"));
+            if (key !== null) assert.ok(!body.includes(key));
+          }
+          url.searchParams.set("key", channelKey);
+          const allowed = await web(new Request(url, { headers: timerHeaders }));
+          assert.equal(allowed.status, 200);
+          assert.match(await allowed.text(), stack ? /타이머항목 7/ : /타이머게스트 12/);
+        }
+      }
+      await store.delete("stack_test");
+      await db.execute("DELETE FROM excel_items WHERE channel = 'test' AND name = '타이머게스트'");
     }
   } finally {
     // countRun is deliberately approximate and detached in the existing app.

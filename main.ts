@@ -824,13 +824,7 @@ async function handleNightbotRequest(
   url: URL,
   blob: BlobStore,
 ): Promise<Response> {
-  const envVal = typeof Deno !== "undefined"
-    ? Deno.env.get("NIGHTBOT_CHAT_COMMANDS_ENABLED")
-    : undefined;
-  const NIGHTBOT_CHAT_COMMANDS_ENABLED = envVal !== undefined
-    ? envVal.trim() === "1"
-    : false;
-  if (!NIGHTBOT_CHAT_COMMANDS_ENABLED) {
+  if (!req.headers.get("nightbot-user") && !isNightbotTimer(req)) {
     return textResponse("");
   }
 
