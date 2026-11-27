@@ -7,7 +7,7 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
 ![Vercel](https://img.shields.io/badge/Host-Vercel%20(agu.thenoir.dev)-000000?style=for-the-badge&logo=vercel&logoColor=white)
 ![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?style=for-the-badge&logo=cloudflare&logoColor=white)
-![Version](https://img.shields.io/badge/Version-v2.4.28%20(Vercel)-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-v2.4.31%20(Vercel)-blue?style=for-the-badge)
 
 <p align="center">
   <b>유튜브 라이브 방송 · 투네이션 후원 중계 · 나이트봇 채팅 · 텔레그램 관리자를 결합한 고가용성 방송 도우미 분산 봇 시스템</b><br>
@@ -19,13 +19,13 @@
 ---
 
 > [!NOTE]  
-> **현재 운영 버전: `2026.11.20 Ver. 2.4.28 (Vercel Production & agu.thenoir.dev)`**
-> - **공식 도메인**: `https://agu.thenoir.dev` (Vercel Serverless Node 24 / Tokyo Turso libSQL SQLite 배포)  
+> **현재 운영 버전: `Ver. 2.4.31 (2026.11.28 점검 · Vercel Production: agu.thenoir.dev)`**
+> - **공식 도메인**: `https://agu.thenoir.dev` (Vercel Serverless Node 24 / 통합 `main` + `/excel` 마운트 / Turso libSQL & Upstash KV)  
 > - **운영 원칙**:
->   - **나이트봇 채팅 명령어**: 기본 **무음(Silent OFF / 200 OK 빈 응답)** 상태로 대기하며, 필요 시 환경 변수(`NIGHTBOT_CHAT_COMMANDS_ENABLED=1`, `EXCEL_CHAT_COMMANDS_ENABLED=1`)로 개별 활성화합니다.
+>   - **나이트봇 채팅 명령어 & 타이머**: 유효한 채널 전용 키(`channel_keys`)와 Nightbot 요청 헤더(`Nightbot-User` 또는 타이머 `Nightbot-Channel`)가 있는 요청은 **실시간 응답(ON)**하며, 해당 헤더 없는 직접 호출은 200 OK 빈 본문(`""`), 비인가 키/차단 채널은 차단 사유와 저작권 안내를 반환합니다.
 >   - **핵심 백엔드 서비스**: 투네이션 후원 자동 적립, OBS 오버레이 3종, 텔레그램 원격 제어, 06:00 KST 스택 초기화, 1분 공지 크론, 도배 3단계 자동 채금은 **전면 가동(ON)** 상태입니다.
 >   - **영구 제외 기능**: 수맘 랭킹 및 시청 체류시간 집계는 **영구 제외(OFF)**를 엄격히 유지합니다.
-> - 상세 동작 명세는 [`operation_Guide.md`](./operation_Guide.md)(나이트봇 운영 가이드 & 런북), [`WORKERS.md`](./WORKERS.md)(외부 워커 연동 계약), [`AGENTS.md`](./AGENTS.md)(개발자 및 에이전트 가이드), [`VERCEL_MIGRATION.md`](./VERCEL_MIGRATION.md)(Vercel 이전 가이드)를 참고하세요.  
+> - 상세 동작 명세는 [`operation_Guide.md`](./operation_Guide.md)(나이트봇 운영 가이드 & 런북), [`CHANNEL_KEYS.md`](./CHANNEL_KEYS.md)(채널 전용 키 계약), [`WORKERS.md`](./WORKERS.md)(외부 워커 연동 계약), [`AGENTS.md`](./AGENTS.md)(개발자 및 에이전트 가이드), [`VERCEL_MIGRATION.md`](./VERCEL_MIGRATION.md)(Vercel 이전 가이드)를 참고하세요.  
 > - 시스템 복구 상세 내역은 [**`RESTORATION_WORKBOOK_20261104.md`**](./RESTORATION_WORKBOOK_20261104.md)를 참고합니다.
 
 ---
@@ -33,7 +33,7 @@
 ## 📌 목차 (Table of Contents)
 
 1. [시스템 아키텍처](#-시스템-아키텍처-system-architecture)
-2. [현재 시스템 상태 요약](#-현재-시스템-상태-요약-v2425)
+2. [현재 시스템 상태 요약](#-현재-시스템-상태-요약-v2431)
 3. [핵심 기능 안내](#-핵심-기능-key-features)
    - [채널 잠금 (Channel-Lock) & 라이선스 가드](#1-채널-잠금-channel-lock--라이선스-가드)
    - [유튜브 스튜디오 영구 차단 대조기](#2-유튜브-스튜디오-영구-차단-대조기-match-tool)
@@ -41,7 +41,7 @@
    - [게스트 엑셀 정산 (SQLite)](#4-게스트-엑셀-정산-sqlite)
    - [라이브 채팅 제재 & 참여 기능](#5-라이브-채팅-제재--참여-기능)
 4. [명령어 가이드](#-명령어-가이드-commands-reference)
-   - [나이트봇 시청자 명령어](#1-나이트봇-채팅-명령어-현재-무음-대기)
+   - [나이트봇 시청자 명령어](#1-나이트봇-채팅-명령어-채널-키--nightbot-헤더-인가-on)
    - [텔레그램 원격 관리 명령어](#2-텔레그램-원격-관리자-명령어)
 5. [환경 변수 체크리스트](#-환경-변수-체크리스트-environment-variables)
 6. [보안 및 동시성 제어 아키텍처](#-보안-및-동시성-제어-아키텍처)
@@ -109,16 +109,16 @@ flowchart TB
 
 ---
 
-## ⚡ 현재 시스템 상태 요약 (v2.4.28)
+## ⚡ 현재 시스템 상태 요약 (v2.4.31)
 
-수맘 랭킹/체류 시간 집계(영구 제외) 및 나이트봇 실시간 명령어(기본 무음 대기)를 제외한 **모든 핵심 서비스가 전면 복구(ON)**되어 Vercel 프로덕션 환경(`https://agu.thenoir.dev`)에서 안정적으로 가동 중입니다.
+수맘 랭킹/체류 시간 집계(영구 제외)를 제외한 **모든 핵심 서비스가 정상 가동(ON)**되어 Vercel 프로덕션 환경(`https://agu.thenoir.dev`)에서 운영 중입니다.
 
 | 기능 영역 | 컴포넌트 | 현재 상태 | 동작 설명 |
 | :--- | :--- | :---: | :--- |
-| **핵심 보안** | **요청 키 인가** | **소스 기준** | 메인 나이트봇 요청은 등록된 사용자별 무작위 키가 작동 중일 때만 허용하며, 채널명만으로 인가하지 않음 |
+| **핵심 보안** | **채널 전용 키 인가** | **🟢 ON** | 메인·엑셀 나이트봇 요청(타이머 포함)은 `channel_keys` 일치 및 `channel_access` 활성 채널만 허용, 비인가 시 차단 사유·저작권 문구 반환 |
 | **관리 도구** | **스튜디오 영구 차단 대조기** | **🟢 ON** | `/admin/youtube-match-bans` 유튜브 스튜디오 명단 대조 및 영구 보존 DB 관리 |
 | **관리 도구** | **텔레그램 원격 봇 명령어** | **🟢 ON** | 봇 알림 및 `/status`, `/today`, `/stack`, `/excel` 등 원격 조작 인터페이스 |
-| **방송 채팅** | **나이트봇 실시간 명령어** | **⚪ 기본 무음 (OFF)** | 기본 200 OK 빈 본문(무음 대기). 환경변수(`NIGHTBOT_CHAT_COMMANDS_ENABLED=1`) 설정 시 즉시 활성화 |
+| **방송 채팅** | **나이트봇 실시간 명령어** | **🟢 ON (Nightbot 헤더 검증)** | `Nightbot-User` 또는 타이머(`Nightbot-Channel`) 요청에 실시간 응답. 해당 헤더 없는 직접 호출은 200 OK 빈 본문 반환 |
 | **방송 채팅** | **수맘 랭킹 / 체류 시간 집계** | **🔴 OFF (영구 제외)** | `!수맘`, `!수맘시청`, `!내시청`, `!내기록`, VOD 수맘 댓글 완전 차단(빈 응답 200 무음) |
 | **후원 연동** | **투네이션 실시간 자동 적립** | **🟢 ON** | 실시간 후원 수신 API 및 스택 자동 가산 정상 가동 |
 | **배경 작업** | **06:00 스택 리셋 & 1분 크론** | **🟢 ON** | 매일 06:00 KST 스택 초기화 및 예약 공지/엑셀 타이머 수신 가동 |
@@ -170,13 +170,12 @@ flowchart TB
 
 ## 💬 명령어 가이드 (Commands Reference)
 
-### 1. 나이트봇 채팅 명령어 (⚪ 기본 무음 대기 / 옵트인 활성화)
+### 1. 나이트봇 채팅 명령어 (채널 키 & Nightbot 헤더 인가 ON)
 
-메인·엑셀 나이트봇 경로는 해당 채널의 전용 키가 일치하고 차단되지 않았을 때만 허용합니다. 키가 없는 채널은 비인가이며, 비인가 요청이 차단되면 차단 사유와 `Copyright (c) 2026 Stevenkyjin. All rights reserved.`를 HTTP 200으로 반환합니다. 기본 무응답 정책은 허용된 요청에 적용합니다.
+메인·엑셀 나이트봇 경로는 해당 채널의 전용 키(`channel_keys`)가 일치하고 `channel_access`에서 차단되지 않았을 때만 허용합니다. 키가 없는 채널은 비인가이며, 비인가 요청(구형 타이머 경로 포함)이 차단되면 차단 사유와 `Copyright (c) 2026 Stevenkyjin. All rights reserved.`를 HTTP 200으로 반환합니다.
 
 > [!NOTE]
-> 실시간 방송 채팅의 무결성을 위해 나이트봇 명령어는 **기본 무음(Silent OFF, 200 OK 빈 본문)**으로 동작합니다.  
-> 환경 변수 `NIGHTBOT_CHAT_COMMANDS_ENABLED=1` (엑셀의 경우 `EXCEL_CHAT_COMMANDS_ENABLED=1`)을 설정하면 아래 명령어들이 즉시 활성화됩니다 (단, 수맘 랭킹 및 체류시간 집계는 영구 제외). 자세한 설정 및 점검은 [`operation_Guide.md`](./operation_Guide.md)를 참고하세요.
+> 유효한 채널 키가 있더라도 `Nightbot-User` 및 타이머(`Nightbot-Channel`) 헤더가 없는 일반 HTTP 호출에는 HTTP 200 빈 본문(`""`)으로 무응답 처리합니다. 수맘 랭킹 및 체류시간 집계(`!수맘`, `!수맘시청`, `!내시청`, `!내기록`)는 영구 제외입니다. 자세한 운영 절차는 [`operation_Guide.md`](./operation_Guide.md)를 참고하세요.
 
 | 명령어 | 매개변수 | 설명 |
 | :--- | :--- | :--- |
@@ -217,13 +216,12 @@ flowchart TB
 | `ANNOUNCEMENT_CRON_SECRET`| **필수** | — | Cloudflare 1분 크론 전용 인증 키 (`POST /admin/announcement-run-due`) |
 | `TURSO_DATABASE_URL` | **필수** | — | Turso libSQL SQLite 클라우드 DB 접속 URL |
 | `TURSO_AUTH_TOKEN` | **필수** | — | Turso libSQL SQLite 인증 토큰 |
-| `KV_REST_API_URL` | **필수** | — | Upstash Redis / Vercel KV REST URL |
-| `KV_REST_API_TOKEN` | **필수** | — | Upstash Redis / Vercel KV REST Token |
+| `KV_REST_API_URL` | **선택** | — | Upstash Redis / Vercel KV REST URL (`SCAN` 기반 `list()` 지원, 미설정 시 Turso `app_json_store` 사용) |
+| `KV_REST_API_TOKEN` | **선택** | — | Upstash Redis / Vercel KV REST Token |
 | `PRIMARY_CHANNEL` | 선택 | `암본이수혁aguking` | 시스템 기본 기준 채널 식별자 |
-| `NIGHTBOT_CHAT_COMMANDS_ENABLED` | 선택 | `0` (기본 무음) | 나이트봇 실시간 명령어 응답 허용 여부 (`1` 설정 시 활성화) |
-| `EXCEL_CHAT_COMMANDS_ENABLED` | 선택 | `0` (기본 무음) | 엑셀 실시간 명령어 응답 허용 여부 (`1` 설정 시 활성화) |
-| `CRON_SECRET` | 선택 | — | Vercel 06:00 KST 크론 요청 Bearer 인증 키 |
-| `CRON_RESET_ENABLED` | 선택 | `1` | Vercel 06:00 KST 스택 일일 초기화 가동 여부 |
+| `STACK_URL` / `EXCEL_URL` | 선택 | `https://agu.thenoir.dev` | 스택(메인)·엑셀 서비스 주소 (동일 오리진 통합 시 엑셀은 `/excel` 하위 경로 사용) |
+| `CRON_SECRET` | 선택 | — | Vercel 06:00 KST 크론 요청 Bearer 인증 키 (`GET /api/cron`) |
+| `CRON_RESET_ENABLED` | 선택 | `1` | Vercel 06:00 KST 스택 일일 초기화 가동 여부 (`0` 설정 시 비활성화) |
 | `VERCEL_DAILY_RUNS` | 선택 | `100000` | 일일 Vercel 서버리스 호출 한도 모니터링 기준치 |
 
 ### 2. 외부 서비스 연동
@@ -291,6 +289,7 @@ Val Town 전용 배포 로더와 해당 로더의 테스트는 제거했습니�
 
 | 버전 | 일자 | 주요 변경 내용 | 관련 모듈 |
 | :---: | :---: | :--- | :--- |
+| **v2.4.31** | 2026-11-28 | 채널 전용 키·`channel_access` 인가 일원화, 스토리지 어댑터 통일, Nightbot 명령·타이머 실시간 응답(ON), Turso 백업/복원 Row 정규화, `/excel` 통합 마운트·KV `SCAN` 지원 | `storage.ts` `ops.ts` `timers.ts` `excel.ts` `excel_ui.ts` `admin_parts.ts` |
 | **v2.4.26** | 2026-11-19 | 나이트봇 실시간 명령어 전면 기본 무음화(Silent), KST 유틸 중앙화, 198개 테스트 완비 | `main.ts` `excel.ts` `shared.ts` |
 | **v2.4.25** | 2026-11-14 | Vercel API 사용량 모니터링 공식 전환 및 Vercel 이전 가이드 완비 | `usage.ts` `admin_panels.ts` |
 | **v2.4.24** | 2026-11-14 | 핵심 서비스 전면 복구 (수맘 랭킹 및 체류시간 집계 영구 제외 원칙 준수) | `main.ts` `cron.ts` `notify.ts` |

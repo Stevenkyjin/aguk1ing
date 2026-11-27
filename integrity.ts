@@ -268,7 +268,7 @@ function _0xsec(index: number): string {
  */
 export function verifyDeploymentAuthorization(
   url: URL,
-  req: Request,
+  _req: Request,
 ): { authorized: boolean; reason?: string } {
   // 1. Anti-Tamper & Self-Defending Guard (코드 포맷팅/들여쓰기 강제 변조 감지)
   const _0xcheck = function () {

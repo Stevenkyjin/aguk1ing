@@ -22,13 +22,12 @@
 import { isKst06Hour, readAutoResetChannels } from "./core.ts";
 import { reportProblem, reportResolved } from "./notify.ts";
 import { checkHealth, dailyResetTitle } from "./ops.ts";
-import { toKstDate } from "./shared.ts";
+import { STACK_ORIGIN, toKstDate } from "./shared.ts";
 import { getBlobStore } from "./storage.ts";
 
-// 스택 서버 주소. val 이름을 바꾸거나 포크하면 STACK_URL 환경 변수로 맞춘다.
-// (Cloudflare aguking-announce-cron 의 STACK_URL 과 같은 값)
+// 스택 서버 주소. STACK_URL 환경 변수로 맞춘다. (미설정 시 공식 도메인)
 const STACK_API_URL =
-  ((Deno.env.get("STACK_URL") || "").trim() || "https://aguking-stack.val.run")
+  ((Deno.env.get("STACK_URL") || "").trim() || STACK_ORIGIN)
     .replace(/\/+$/, "") + "/api/stack";
 const STACK_API_SECRET = (Deno.env.get("STACK_API_SECRET") || "").trim();
 

@@ -13,13 +13,70 @@
 export type RestoreSqlite = {
   execute: (q: string | { sql: string; args?: unknown[] }) => Promise<{
     columns?: string[];
-    rows?: unknown[][];
+    rows?: (unknown[] | ArrayLike<unknown> | Record<string, unknown>)[];
   }>;
   batch?: (
     qs: { sql: string; args?: unknown[] }[],
-    mode?: string,
+    mode?: "write" | "read" | "deferred",
   ) => Promise<unknown>;
 };
+
+export type ExcelTableSnapshot = { columns: string[]; rows: unknown[][] };
+
+/**
+ * libSQL Row 유사배열 객체와 일반 배열 행을 모두 plain array 로 정규화합니다.
+ */
+export function normalizeSqliteRow(
+  row: unknown,
+  columns: readonly string[],
+): unknown[] | null {
+  if (Array.isArray(row)) {
+    return row.length === columns.length ? [...row] : null;
+  }
+  if (!row || typeof row !== "object") return null;
+  const record = row as Record<string | number, unknown> & { length?: unknown };
+  if (typeof record.length === "number") {
+    if (!Number.isInteger(record.length) || record.length !== columns.length) {
+      return null;
+    }
+    for (let i = 0; i < columns.length; i++) {
+      if (!(i in record)) return null;
+    }
+    return Array.from({ length: columns.length }, (_, i) => record[i]);
+  }
+  if (
+    Object.keys(record).length === columns.length &&
+    columns.every((col) => Object.hasOwn(record, col))
+  ) {
+    return columns.map((col) => record[col]);
+  }
+  return null;
+}
+
+export async function readExcelTablesSnapshot(
+  sqlite: RestoreSqlite,
+  tables: readonly string[],
+  formatError: (table: string) => string,
+): Promise<Record<string, ExcelTableSnapshot>> {
+  const snapshot: Record<string, ExcelTableSnapshot> = {};
+  for (const table of tables) {
+    if (!/^[a-z_]+$/.test(table)) throw new Error(formatError(table));
+    const result = await sqlite.execute(`SELECT * FROM ${table}`);
+    const columns = Array.isArray(result.columns)
+      ? result.columns.map(String)
+      : [];
+    const rawRows = Array.isArray(result.rows) ? result.rows : null;
+    if (!columns.length || !rawRows) throw new Error(formatError(table));
+    const rows: unknown[][] = [];
+    for (const rawRow of rawRows) {
+      const normalized = normalizeSqliteRow(rawRow, columns);
+      if (!normalized) throw new Error(formatError(table));
+      rows.push(normalized);
+    }
+    snapshot[table] = { columns, rows };
+  }
+  return snapshot;
+}
 
 export async function assertExcelTablesExist(
   sqlite: RestoreSqlite,
@@ -34,9 +91,13 @@ export async function assertExcelTablesExist(
     args: ["table", ...tables],
   });
   const found = new Set(
-    (result.rows ?? []).flatMap((row) =>
-      typeof row[0] === "string" ? [row[0]] : []
-    ),
+    (result.rows ?? []).flatMap((row) => {
+      const val = Array.isArray(row)
+        ? row[0]
+        : (row as Record<string | number, unknown>)?.[0] ??
+          (row as Record<string, unknown>)?.name;
+      return typeof val === "string" ? [val] : [];
+    }),
   );
   const missing = tables.filter((table) => !found.has(table));
   if (missing.length) {

@@ -4,7 +4,7 @@ You are an advanced assistant specialized in maintaining and developing the Aguk
 
 - **공식 도메인 및 런타임**: 공식 도메인은 `https://agu.thenoir.dev`이며 Vercel Serverless Node 24에서 동작한다. Deno v2.x는 개발 및 회귀 검사에 사용한다.
 - **3대 진입점**: `main.ts`(HTTP/Admin/Stack/Nightbot), `excel.ts`(HTTP/Excel), `cron.ts`(Vercel Cron). React·Tailwind 등 무거운 외부 프레임워크는 사용하지 않으며 서버 렌더 HTML + 순수 JavaScript로 경량화하여 동작한다.
-- **스토리지 계층**: Blob 및 SQLite 접근은 `storage.ts`의 `getBlobStore()`·`getSqliteClient()`로 일원화한다. `getBlobStore()`는 KV 설정이 있으면 KV 어댑터를 선택하며, `storage.ts` 내부의 `esm.town` import는 Vercel 빌드에서 `vercel/storage.ts`·`vercel/sqlite.ts`의 Turso 어댑터로 치환된다.
+- **스토리지 계층**: Blob 및 SQLite 접근은 `storage.ts`의 `getBlobStore()`·`getSqliteClient()`로 일원화한다. `getBlobStore()`는 KV 설정이 있으면 `UpstashKvBlobStore`(Redis `SCAN` 기반 `list()` 포함)를 선택하며, 미설정 시 Vercel 빌드에서 `vercel/storage.ts`·`vercel/sqlite.ts`의 Turso 어댑터로 치환된다. `vercel/entry.ts`는 단일 `main` 배포에서 `/excel` 경로를 `basePath: "/excel"`로 마운트한다.
 - **수맘 랭킹 및 시청기록 집계 영구 제외 (OFF)**: `!수맘`, `!수맘시청`, `!내시청`, `!내기록` 및 VOD 수맘 댓글은 영구 비활성화 상태를 엄격히 유지한다. 사용자 명시적 지침에 따라 관련 코드(~400줄)는 데드 코드로 남아있더라도 절대 임의 삭제하지 않는다.
 - **나이트봇 실시간 채팅 명령어 ON**: 유효한 채널 키와 Nightbot-User 헤더가 있는 스택·엑셀 실시간 명령은 기존 사용자 등급별 권한으로 처리한다. 정상 키의 스택·엑셀 타이머는 점검 중이 아니면 해당 채널의 조회 결과를 반환한다. 채널 키가 유효하지 않은 나이트봇 요청(타이머 포함)은 차단 사유와 `COPYRIGHT_NOTICE`를 200 OK 본문으로 반환한다.
 - **버전 동기화 규약**: 모든 파일의 첫 줄 헤더(`// 날짜 Ver. x.y.z`) 및 `package.json`, `main.ts`의 버전은 단일 버전으로 동기화한다.

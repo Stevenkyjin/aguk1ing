@@ -109,7 +109,7 @@ async function callGemini(prompt: string): Promise<string> {
 function buildFactSummary(
   elapsedLabel: string,
   highlights: Highlight[],
-  topChatters: { author: string; count: number }[],
+  _topChatters: { author: string; count: number }[],
   stackText: string,
 ): string {
   const parts: string[] = [];

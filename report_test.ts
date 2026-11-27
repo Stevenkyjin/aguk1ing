@@ -6,7 +6,6 @@ import {
   clearReportLogs,
   deleteReportLog,
   extractReportTarget,
-  getBlockedReporters,
   getPoliceData,
   getProtectedTargets,
   getReportLogs,
@@ -17,7 +16,6 @@ import {
   protectTarget,
   setReportEnabled,
   unblockReporter,
-  unprotectTarget,
 } from "./report.ts";
 import { handleCall, isCallEnabled, setCallEnabled } from "./call.ts";
 import { telegramCommands } from "./tg_commands.ts";

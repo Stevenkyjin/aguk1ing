@@ -52,15 +52,11 @@ import {
   unbanUser,
 } from "./youtube_mod.ts";
 import {
-  checkAndClaimQuiz,
   formatMention,
-  isNightbotUser,
   pickDrawWinner,
   readAttendanceState,
-  readChatActivityState,
   readDrawState,
   readQuizState,
-  recordAttendance,
   resetDraw,
   startDraw,
   startQuiz,

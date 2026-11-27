@@ -16,12 +16,12 @@ import {
   checkRateLimit,
   RATE_BLOCK_KEY,
   syncRateBlocks,
-  GLOBAL_SECURITY_HEADERS,
   maskSensitive,
   resetRateLimits,
 } from "./core.ts";
 import { PRIMARY_CHANNEL } from "./shared.ts";
 import { sanitizeBackup } from "./ops.ts";
+import { UpstashKvBlobStore } from "./storage.ts";
 
 Deno.test("loginClient: cf-connecting-ip 만 믿고 위조 가능한 헤더는 무시한다 (1.8.3)", () => {
   const ip = (headers: Record<string, string>) =>
@@ -475,4 +475,40 @@ Deno.test("isKst06Hour: 한국 시각 기준 06시대(06:00~06:59)만 정확히 
   if (isKst06Hour(kst0700)) throw new Error("07:00:00 KST가 true로 판정됨");
   if (isKst06Hour(kst1200)) throw new Error("12:00:00 KST가 true로 판정됨");
   if (isKst06Hour(kst0000)) throw new Error("00:00:00 KST가 true로 판정됨");
+});
+
+Deno.test("UpstashKvBlobStore.list: 다중 SCAN 커서와 glob 특수문자 prefix 를 안전하게 처리한다", async () => {
+  const originalFetch = globalThis.fetch;
+  const seenCommands: unknown[][] = [];
+  globalThis.fetch = async (_input, init) => {
+    const cmd = JSON.parse(String(init?.body || "[]")) as unknown[];
+    seenCommands.push(cmd);
+    if (cmd[1] === "0") {
+      return Response.json({
+        result: ["17", ["stack_[a]*_1", "stack_[a]*_2", "stack_other"]],
+      });
+    }
+    return Response.json({
+      result: ["0", ["stack_[a]*_2", "stack_[a]*_3"]],
+    });
+  };
+  try {
+    const kv = new UpstashKvBlobStore("https://kv.example/", "test-token");
+    const list = await kv.list("stack_[a]*_");
+    if (
+      JSON.stringify(list) !==
+        JSON.stringify([
+          { key: "stack_[a]*_1" },
+          { key: "stack_[a]*_2" },
+          { key: "stack_[a]*_3" },
+        ])
+    ) {
+      throw new Error(`예상과 다른 KV list 결과: ${JSON.stringify(list)}`);
+    }
+    if (seenCommands[0]?.[3] !== "stack_\\[a\\]\\*_*") {
+      throw new Error(`glob 이스케이프가 누락됨: ${JSON.stringify(seenCommands[0])}`);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

@@ -32,6 +32,20 @@ Deno.test("timers: timerBot - Nightbot 타이머 메시지에서 봇 종류와 �
   const extMsg = "$(urlfetch https://api.rtainc.co/twitch/uptime)";
   const r3 = timerBot(extMsg, origins);
   assertEquals(r3, null);
+
+  // 4. 통합 도메인(https://agu.thenoir.dev)에서 스택 vs /excel 타이머 구분
+  const unifiedOrigins = ["https://agu.thenoir.dev"];
+  const r4 = timerBot("$(urlfetch https://agu.thenoir.dev/?ch=aguking&q=$(querystring)&key=k)", unifiedOrigins);
+  assertEquals(r4?.bot, "stack");
+  assertEquals(r4?.channel, "aguking");
+
+  const r5 = timerBot("$(urlfetch https://agu.thenoir.dev/excel/?ch=aguking&q=&key=k)", unifiedOrigins);
+  assertEquals(r5?.bot, "excel");
+  assertEquals(r5?.channel, "aguking");
+
+  const r6 = timerBot("$(urlfetch https://agu.thenoir.dev/excel?ch=aguking&q=)", unifiedOrigins);
+  assertEquals(r6?.bot, "excel");
+  assertEquals(r6?.channel, "aguking");
 });
 
 Deno.test("timers: botDown - 점검 모드(전체/채널별/엑셀별)에 따른 봇 차단 판정", () => {

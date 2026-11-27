@@ -28,8 +28,6 @@ import {
   withLedgerGuard,
 } from "./core.ts";
 import {
-  cleanReporterDisplayName,
-  escapeHtml,
   formatKstClock,
   normalizeReporterName,
   toNfc,
@@ -786,7 +784,7 @@ export async function readDrawState(
   );
 }
 
-export async function startDraw(
+export function startDraw(
   blob: BlobStore,
   title?: string,
 ): Promise<DrawState> {
@@ -802,7 +800,7 @@ export async function startDraw(
   });
 }
 
-export async function addDrawEntry(
+export function addDrawEntry(
   blob: BlobStore,
   author?: string | null,
   authorId?: string | null,
@@ -853,7 +851,7 @@ export async function addDrawEntry(
   });
 }
 
-export async function pickDrawWinner(
+export function pickDrawWinner(
   blob: BlobStore,
 ): Promise<{ winner: DrawWinner | null; total: number }> {
   return withLedgerGuard(blob, async () => {
@@ -879,7 +877,7 @@ export async function pickDrawWinner(
   });
 }
 
-export async function resetDraw(
+export function resetDraw(
   blob: BlobStore,
 ): Promise<void> {
   return withLedgerGuard(blob, async () => {

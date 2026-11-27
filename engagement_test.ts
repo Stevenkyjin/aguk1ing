@@ -10,7 +10,6 @@ import {
   formatSumamComment,
   formatSumamTelegram,
   formatSumamWatchRanking,
-  formatTimeKst,
   formatUserWatchRecord,
   getChatterDurationMs,
   getTopChatters,

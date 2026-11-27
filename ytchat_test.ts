@@ -26,7 +26,6 @@ import {
   isDuplicateOrSimilar,
   isSpamExempt,
   readReports,
-  readSpamTracker,
   REPORTS_KEY,
   type ReportsState,
   stringSimilarity,

@@ -11,11 +11,11 @@
 // storage.ts — 플랫폼 독립형 영구 저장소 어댑터 (Val Town / Vercel KV / Upstash / Memory).
 // Vercel 이전 시 특정 플랫폼 종속성 없이 환경 변수(KV_REST_API_*, UPSTASH_*)로 스토리지를 자동 전환합니다.
 
-import type { BlobStore } from "./shared.ts";
+import type { BlobListEntry, BlobStore } from "./shared.ts";
 
 export type SqliteExecuteResult = {
   columns: string[];
-  rows: unknown[][];
+  rows: (unknown[] | ArrayLike<unknown>)[];
   rowsAffected: number;
 };
 
@@ -28,22 +28,33 @@ export type SqliteClient = {
 class MemoryBlobStore implements BlobStore {
   private data = new Map<string, unknown>();
 
-  async getJSON(key: string): Promise<unknown> {
+  getJSON(key: string): Promise<unknown> {
     const val = this.data.get(key);
-    return val !== undefined ? JSON.parse(JSON.stringify(val)) : null;
+    return Promise.resolve(val !== undefined ? JSON.parse(JSON.stringify(val)) : null);
   }
 
-  async setJSON(key: string, value: unknown): Promise<void> {
+  setJSON(key: string, value: unknown): Promise<void> {
     this.data.set(key, JSON.parse(JSON.stringify(value)));
+    return Promise.resolve();
   }
 
-  async delete(key: string): Promise<void> {
+  delete(key: string): Promise<void> {
     this.data.delete(key);
+    return Promise.resolve();
+  }
+
+  list(prefix = ""): Promise<BlobListEntry[]> {
+    return Promise.resolve(
+      [...this.data.keys()]
+        .filter((k) => k.startsWith(prefix))
+        .sort()
+        .map((key) => ({ key })),
+    );
   }
 }
 
 // ── 2. Vercel KV / Upstash Redis REST 어댑터 ────────────────────────
-class UpstashKvBlobStore implements BlobStore {
+export class UpstashKvBlobStore implements BlobStore {
   private url: string;
   private token: string;
 
@@ -90,6 +101,30 @@ class UpstashKvBlobStore implements BlobStore {
   async delete(key: string): Promise<void> {
     await this.command("DEL", key);
   }
+
+  async list(prefix = ""): Promise<BlobListEntry[]> {
+    const keys = new Set<string>();
+    const escaped = prefix.replace(/[\\*?[\]]/g, "\\$&");
+    let cursor = "0";
+    for (let iter = 0; iter < 10_000; iter++) {
+      const args: (string | number)[] = escaped
+        ? ["SCAN", cursor, "MATCH", `${escaped}*`, "COUNT", 500]
+        : ["SCAN", cursor, "COUNT", 500];
+      const raw = await this.command(...args);
+      if (!Array.isArray(raw) || raw.length < 2) {
+        throw new Error("KV SCAN 응답 형식이 올바르지 않습니다.");
+      }
+      const nextCursor = String(raw[0] ?? "0");
+      const batch = Array.isArray(raw[1]) ? raw[1] : [];
+      for (const item of batch) {
+        const key = String(item);
+        if (!prefix || key.startsWith(prefix)) keys.add(key);
+      }
+      cursor = nextCursor;
+      if (cursor === "0") break;
+    }
+    return [...keys].sort().map((key) => ({ key }));
+  }
 }
 
 let cachedBlobStore: BlobStore | null = null;
@@ -120,6 +155,7 @@ export async function getBlobStore(): Promise<BlobStore> {
   }
 
   try {
+    // deno-lint-ignore no-import-prefix
     const { blob } = await import("https://esm.town/v/std/blob");
     if (blob && typeof blob.getJSON === "function") {
       cachedBlobStore = blob as BlobStore;
@@ -142,6 +178,7 @@ export async function getSqliteClient(): Promise<SqliteClient> {
   if (cachedSqliteClient) return cachedSqliteClient;
 
   try {
+    // deno-lint-ignore no-import-prefix
     const mod = await import("https://esm.town/v/std/sqlite/main.ts");
     if (mod.sqlite && typeof mod.sqlite.execute === "function") {
       cachedSqliteClient = mod.sqlite as unknown as SqliteClient;
@@ -153,11 +190,11 @@ export async function getSqliteClient(): Promise<SqliteClient> {
 
   // Fallback 인메모리 에뮬레이터 (테스트 호환)
   cachedSqliteClient = {
-    async execute() {
-      return { columns: [], rows: [], rowsAffected: 0 };
+    execute() {
+      return Promise.resolve({ columns: [], rows: [], rowsAffected: 0 });
     },
-    async batch() {
-      return [];
+    batch() {
+      return Promise.resolve([]);
     },
   };
   return cachedSqliteClient;
