@@ -154,7 +154,6 @@ import {
   handleYoutubePermanentBanSave,
   handleYoutubeStatus,
   handleYoutubeUnban,
-  listPermanentBans,
   listSavedBans,
 } from "./youtube_mod.ts";
 import { changeMaintenance, maintenanceBody } from "./bot_control.ts";
@@ -209,7 +208,6 @@ import {
 import {
   addDrawEntry,
   checkAndClaimQuiz,
-  findChatterRecord,
   formatDurationKst,
   getChatterDurationMs,
   getTopChatters,

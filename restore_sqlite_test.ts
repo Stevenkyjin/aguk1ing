@@ -1,6 +1,12 @@
 // 2026.11.21 Ver. 2.4.31
 // restore_sqlite_test.ts — SQLite 교체 경계의 입력 검증과 순차 실행 실패 회귀 테스트.
-import { assertExcelTablesExist, replaceExcelTable, type RestoreSqlite } from "./restore_sqlite.ts";
+import {
+  assertExcelTablesExist,
+  normalizeSqliteRow,
+  readExcelTablesSnapshot,
+  replaceExcelTable,
+  type RestoreSqlite,
+} from "./restore_sqlite.ts";
 import { runRestoreTransaction } from "./restore_transaction.ts";
 
 Deno.test("잘못된 행 길이는 SQLite를 변경하기 전에 거부한다", async () => {
@@ -165,5 +171,42 @@ Deno.test("batch 실패는 호출자에게 전달하고 개별 execute로 재시
     throw new Error(
       `batch 실패가 안전하게 전파되지 않았습니다: batch=${batchCalls}, execute=${executeCalls}, error=${caught}`,
     );
+  }
+});
+
+Deno.test("libSQL Row 유사배열 객체(Array.isArray=false)도 plain array 스냅샷으로 정규화한다", async () => {
+  const rowLike = { channel: "아구", name: "게스트", after: null };
+  Object.defineProperty(rowLike, 0, { value: "아구", enumerable: true });
+  Object.defineProperty(rowLike, 1, { value: "게스트", enumerable: true });
+  Object.defineProperty(rowLike, 2, { value: null, enumerable: true });
+  Object.defineProperty(rowLike, "length", { value: 3, enumerable: false });
+
+  if (Array.isArray(rowLike)) throw new Error("테스트 전제 실패");
+  const normalized = normalizeSqliteRow(rowLike, ["channel", "name", "after"]);
+  if (JSON.stringify(normalized) !== JSON.stringify(["아구", "게스트", null])) {
+    throw new Error(`유사배열 행 정규화 실패: ${JSON.stringify(normalized)}`);
+  }
+
+  const sqlite: RestoreSqlite = {
+    async execute() {
+      return {
+        columns: ["channel", "name", "after"],
+        rows: [rowLike],
+      };
+    },
+  };
+  const snapshot = await readExcelTablesSnapshot(
+    sqlite,
+    ["excel_logs"],
+    (table) => `${table} 오류`,
+  );
+  if (JSON.stringify(snapshot.excel_logs.rows) !== JSON.stringify([["아구", "게스트", null]])) {
+    throw new Error(`스냅샷 행 변환 실패: ${JSON.stringify(snapshot)}`);
+  }
+
+  const badRow = { 0: "only-one" };
+  Object.defineProperty(badRow, "length", { value: 1, enumerable: false });
+  if (normalizeSqliteRow(badRow, ["channel", "name", "after"]) !== null) {
+    throw new Error("컬럼 수가 다른 행을 거부하지 않았습니다.");
   }
 });

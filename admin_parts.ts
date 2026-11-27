@@ -13,12 +13,12 @@
 // 색·부품·확인 시트(uiSheet, uiConfirm)는 ./theme.ts 에 있다. 모든 파일은 같은 버전끼리 배포할 것.
 import { icon } from "./theme.ts";
 import {
-  EXCEL_ORIGIN as CONFIGURED_EXCEL_ORIGIN,
+  EXCEL_BASE_URL,
   PRIMARY_CHANNEL,
   scriptJson,
 } from "./shared.ts";
 
-export const EXCEL_ADMIN_URL = CONFIGURED_EXCEL_ORIGIN + "/admin";
+export const EXCEL_ADMIN_URL = EXCEL_BASE_URL + "/admin";
 
 // 탭 목록. 각 패널은 data-tab 속성으로 어느 탭에 보일지 정한다.
 export const ADMIN_TABS_HTML =
@@ -156,7 +156,7 @@ const chKeyRegenBtn = document.getElementById("chKeyRegenBtn");
 const chKeyDeleteBtn = document.getElementById("chKeyDeleteBtn");
 const chCmdListEl = document.getElementById("chCmdList");
 const chSetStatusEl = document.getElementById("chSetStatus");
-const EXCEL_ORIGIN = ${scriptJson(CONFIGURED_EXCEL_ORIGIN)};
+const EXCEL_BASE = ${scriptJson(EXCEL_BASE_URL)};
 let chSetChannel = "";
 let chSetKey = null;
 
@@ -174,10 +174,10 @@ function buildChannelCommands() {
       interval: "*/15 * * * *", enabled: true,
       text: "$(urlfetch " + origin + "/?ch=" + enc + keyParam + ")" },
     { label: "!엑셀 명령어", kind: "command", name: "!엑셀",
-      text: "$(urlfetch " + EXCEL_ORIGIN + "/?ch=" + enc + "&q=$(querystring)" + keyParam + ")" },
+      text: "$(urlfetch " + EXCEL_BASE + "/?ch=" + enc + "&q=$(querystring)" + keyParam + ")" },
     { label: "엑셀 타이머", kind: "timer", name: "엑셀 타이머",
       interval: "*/30 * * * *", enabled: false, auto: true,
-      text: "$(urlfetch " + EXCEL_ORIGIN + "/?ch=" + enc + "&q=" + keyParam + ")" },
+      text: "$(urlfetch " + EXCEL_BASE + "/?ch=" + enc + "&q=" + keyParam + ")" },
     { label: "!호출 명령어", kind: "command", name: "!호출", coolDown: 10,
       text: "$(urlfetch " + origin + "/?ch=" + enc + "&q=호출%20$(querystring)" + keyParam + ")" },
     { label: "!신고 명령어", kind: "command", name: "!신고", coolDown: 5,

@@ -277,6 +277,7 @@ export function chatDonorName(donor: string): string {
 // "독허니)" → "독허니", "독허니(dokhoney)" → "독허니"
 export function cleanDonorName(raw: unknown): string {
   let s = toNfc(String(raw ?? ""))
+    // deno-lint-ignore no-control-regex
     .replace(/[\x00-\x1F\x7F]/g, "")
     .replace(/\s+/g, " ")
     .trim();

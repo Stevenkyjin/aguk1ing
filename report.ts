@@ -30,8 +30,8 @@ export {
   normalizeReporterName,
 };
 import { type BlobStore, getJSONOr, passCooldown, withBlobGuard } from "./core.ts";
-import { channelTag, notifyTelegram } from "./notify.ts";
-import { readReports, reportIgnore, REPORTS_KEY, reportMaxPerUser } from "./ytchat.ts";
+import { notifyTelegram } from "./notify.ts";
+import { readReports, REPORTS_KEY, reportMaxPerUser } from "./ytchat.ts";
 
 export const FEATURE_REPORT_DISABLED_PREFIX = "feature_report_disabled_";
 export const FEATURE_REPORT_BLOCKED_PREFIX = "feature_report_blocked_";
@@ -398,7 +398,7 @@ export async function handleReport(
     return "사용법 : !신고 @[대상] [사유] (예: !신고 @홍길동 도배 및 욕설)";
   }
 
-  const { target, reason, hasAt } = extractReportTarget(content);
+  const { target, hasAt } = extractReportTarget(content);
   if (!hasAt || !target || target === "신고대상") {
     return "";
   }

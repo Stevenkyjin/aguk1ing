@@ -1,61 +1,59 @@
 # aguk1ing 나이트봇 운영 가이드
 
-운영자는 나이트봇 채팅 명령어를 기본 OFF로 유지하고, 필요한 기능만 환경변수로 활성화합니다. 이 가이드는 설정, HTTP와 cron 구성, 테스트 판독, 배포 후 점검, 장애 복구에 사용합니다.
+운영자는 채널 전용 키(`channel_keys`) 및 `channel_access`를 통해 나이트봇 실시간 채팅 명령어·타이머를 인가하고 운영합니다. 이 가이드는 설정, HTTP와 cron 구성, 테스트 판독, 배포 후 점검, 장애 복구에 사용합니다.
 
-문서 점검일은 2026년 11월 19일 KST입니다. 소스 정책의 기준 커밋은 `d4c14c94bbf4366033238dcf0d495acd72de2228`입니다. **Production의 실제 ON 또는 OFF 상태는 적용 환경변수와 배포 커밋, 등록 URL의 응답을 함께 확인한 뒤 판정합니다.** 아래 소스와 CI 결과는 정책 패치 및 기존 가이드의 확인 기록이며, 현재 배포 상태를 뜻하지 않습니다.
+문서 점검일은 2026년 11월 28일 KST (코드 기준 `Ver. 2.4.31`)입니다. **Production의 실제 ON 또는 OFF 상태는 적용 환경변수와 배포 URL, 등록 URL의 실응답을 함께 확인한 뒤 판정합니다.**
 
 # 운영 정책과 확인 상태
 
 | 항목 | 근거와 확인 범위 | 현재 운영 판단 |
 | --- | --- | --- |
-| PR #69와 기본 OFF | 나이트봇 및 엑셀 채팅 명령어 기본값 OFF(`NIGHTBOT_CHAT_COMMANDS_ENABLED=false`, `EXCEL_CHAT_COMMANDS_ENABLED=false`) 및 빈 본문(200 OK) 무음 처리 | 소스 정책 적용 완료 (v2.4.26) |
-| 전체 Deno tests | Deno v2.x 환경 28개 테스트 스위트, 총 198개 테스트 100% 통과 | CI 및 로컬 테스트 검증 완료 |
-| Production 환경변수 | `NIGHTBOT_CHAT_COMMANDS_ENABLED`, `EXCEL_CHAT_COMMANDS_ENABLED`, `ADMIN_ACCOUNTS`, `STACK_URL` | 운영 시 필요한 기능별로 선택 설정 |
-| DB 및 저장소 연결 | Tokyo Turso libSQL SQLite(`TURSO_DATABASE_URL`) 및 Upstash KV REST API | Vercel 환경 변수 등록 확인 필요 |
+| 나이트봇 실시간 명령·타이머 | `channel_keys` 인가 + `Nightbot-User` 또는 타이머(`Nightbot-Channel`) 헤더 존재 시 실시간 응답(ON), 헤더 없는 직접 호출은 200 OK 빈 본문, 비인가 시 차단 사유 + 저작권 문구 반환 | 소스 정책 적용 완료 (`v2.4.31`) |
+| 전체 Deno / Vercel 테스트 | Deno v2.x 테스트 스위트(`deno test -A`) 및 Node.js 24 Vercel 통합 테스트(`npm run test:vercel`) | CI 및 로컬 검증 대상 |
+| 통합 `/excel` 마운트 & 타이머 | 통합 도메인(`agu.thenoir.dev`)에서 `/excel` 하위 마운트, `EXCEL_BASE_URL` 및 `timerBot` 경로 분리 반영 | 소스 적용 완료 |
+| DB 및 저장소 연결 | Tokyo Turso libSQL SQLite(`TURSO_DATABASE_URL`) 및 선택적 Upstash KV REST(`KV_REST_API_URL`, `SCAN` 기반 `list()` 지원) | Vercel 환경 변수 확인 |
 | YouTube 및 Nightbot OAuth | 스패너(모더레이터) 및 나이트봇 토큰 상태 | `/admin` 대시보드 봇 탭에서 상태 확인 |
 | 영구 제외 정책 | `!수맘`, `!수맘시청`, `!내시청`, `!내기록` 및 VOD 수맘 댓글 | 영구 제외(OFF) 엄격 유지 |
 
-[PR #69](https://github.com/Stevenkyjin/aguk1ing/pull/69) · [PR #64](https://github.com/Stevenkyjin/aguk1ing/pull/64) · [Deno tests](https://github.com/Stevenkyjin/aguk1ing/actions)
+[Deno tests](https://github.com/Stevenkyjin/aguk1ing/actions)
 
-투네이션, OBS, 06시 초기화, 1분 공지, 채금, VOD 하이라이트와 결산 카드의 ON 표시는 2026년 11월 14일의 복구 기록입니다. 이 기록만으로 현재 정상 가동을 확정하지 않습니다. 채팅 플래그 변경으로 다른 기능을 일괄 변경하지 않습니다.
+투네이션, OBS, 06시 초기화, 1분 공지, 채금, VOD 하이라이트와 결산 카드는 정상 운영(ON) 기준입니다.
 
-`!수맘`, `!수맘시청`, `!내시청`, `!내기록` 및 VOD 수맘 댓글의 제외 정책은 유지합니다. 채팅 플래그를 1로 설정해도 제외 기능의 복구 절차로 사용하지 않습니다.
+`!수맘`, `!수맘시청`, `!내시청`, `!내기록` 및 VOD 수맘 댓글의 영구 제외 정책은 계속 엄격히 유지합니다.
 
 ## 기존 가이드 대비 보완 사항
 
 | 점검 영역 | 기존 가이드 내용 | 이번 보완과 남은 확인 |
 | --- | --- | --- |
-| HTTP와 채팅 정책 | main 및 excel의 역할, 라우팅, 기본 OFF와 무음 범위 포함 | 유지. 실제 등록 URL과 처리 프로젝트를 연결하는 점검표 추가 |
-| 환경변수 | 두 플래그와 프로젝트별 확인 절차 포함 | Preview와 Production의 구분, 과거 삭제 완료 이력, 필요한 기능별 변수 확인표 보완 |
-| 배포 후 검증 | Ready, 조회, 인증, 로그, 예약 작업 체크리스트 포함 | 사용자 확인과 당시 답변의 점검 기록 구분. 현재 운영 완료 판정 기준 추가 |
-| cron | 일일 초기화와 Cloudflare 공지를 구분 | 실행 주체와 대상, 예정 시각과 실제 결과를 함께 남기도록 보완 |
-| 오류 복구 | 채팅 중지, 배포 복구, 데이터 복원 절차 포함 | 되돌리기와 이력 삭제의 차이, 코드와 설정 및 데이터의 복구 범위 명확화 |
-| 근거의 시점 | 일부 확인 상태가 현재형으로 표현됨 | PR 상태와 Preview 결과를 과거 기록으로 한정. 미검증 운영 항목은 미완료 유지 |
+| HTTP와 채팅 정책 | 과거 기본 OFF 플래그(`NIGHTBOT_CHAT_COMMANDS_ENABLED` 등) 기준 | `v2.4.31` 채널 키 + Nightbot 헤더 인가 기반 실시간 응답(ON) 및 구형 타이머 호환으로 최신화 |
+| 환경변수 | 필수/선택 변수 목록 | `KV_REST_API_URL` 선택적 사용, `EXCEL_URL`/`STACK_URL` 통합 도메인 동작 반영 |
+| 배포 후 검증 | Ready, 조회, 인증, 로그, 예약 작업 체크리스트 | `/excel` 마운트 UI·백업/복원 Turso `Row` 호환·KV `SCAN` 동작 포함 |
+| cron | `CRON_RESET_ENABLED=1` 필수 여부 차이 | `vercel/entry.ts`가 `cronResetEnabled()`를 직접 사용해 `CRON_RESET_DEFAULT=true`로 통일 (`0`으로만 비활성화) |
 
 # 파일 역할과 HTTP 구성
 
 | 파일 | 역할 | 운영 시 확인할 점 |
 | --- | --- | --- |
-| main.ts | 메인 HTTP 요청, 관리자 화면, 스택 API, Nightbot 명령어, 후원 및 외부 연동 경로 처리 | NIGHTBOT_CHAT_COMMANDS_ENABLED, 인증과 채널 잠금, 저장소 연결 |
-| excel.ts | 게스트 후원 장부, 합계와 변동 이력, 관리자 기능, 엑셀 채팅 요청 처리 | EXCEL_CHAT_COMMANDS_ENABLED, 장부 DB, API 키와 관리자 인증 |
-| cron.ts | 매일 06시 KST의 스택 자동 초기화 실행 | 대상 채널, STACK_URL, STACK_API_SECRET, 실행 시간과 재시도 로그 |
-| vercel/entry.ts | Vercel 요청을 메인, 엑셀, cron으로 분기 | APP_ENTRY와 경로별 인증 |
-| scripts/build-vercel.mjs | APP_ENTRY에 맞는 Node 24 번들 및 Vercel 출력 생성 | main 또는 excel만 허용, 기본 main |
+| main.ts | 메인 HTTP 요청, 관리자 화면, 스택 API, Nightbot 명령어, 후원 및 외부 연동 경로 처리 | 채널 키·Nightbot 헤더 검증, 채널 잠금, 저장소 연결 |
+| excel.ts | 게스트 후원 장부, 합계와 변동 이력, 관리자 기능, 엑셀 채팅·타이머 요청 처리 | 채널 키·API 키·관리자 인증, 장부 DB, `basePath` 마운트 |
+| cron.ts | 매일 06시 KST의 스택 자동 초기화 실행 | 대상 채널, `STACK_URL`, `STACK_API_SECRET`, 실행 시간과 재시도 로그 |
+| vercel/entry.ts | Vercel 요청을 메인, 엑셀(`/excel`), cron(`/api/cron`)으로 분기 | `APP_ENTRY`, `basePath: "/excel"`, `cronResetEnabled()` |
+| scripts/build-vercel.mjs | APP_ENTRY에 맞는 Node 24 번들 및 Vercel 출력 생성 | `main` 또는 `excel`만 허용, 기본 `main` |
 
-HTTP 역할과 빌드 분기는 위 기준 커밋에 대한 기존 가이드의 소스 확인 기록입니다. 실제 운영 프로젝트의 `APP_ENTRY`, 배포 SHA, Nightbot 등록 URL을 대조해야 현재 라우팅을 확정할 수 있습니다.
+HTTP 역할과 빌드 분기는 현재 저장소 기준입니다. 실제 운영 프로젝트의 `APP_ENTRY`, 배포 SHA, Nightbot 등록 URL을 대조하여 라우팅을 확인합니다.
 
-[main.ts](https://github.com/Stevenkyjin/aguk1ing/blob/d4c14c94bbf4366033238dcf0d495acd72de2228/main.ts) · [excel.ts](https://github.com/Stevenkyjin/aguk1ing/blob/d4c14c94bbf4366033238dcf0d495acd72de2228/excel.ts) · [cron.ts](https://github.com/Stevenkyjin/aguk1ing/blob/d4c14c94bbf4366033238dcf0d495acd72de2228/cron.ts) · [Vercel 진입점](https://github.com/Stevenkyjin/aguk1ing/blob/d4c14c94bbf4366033238dcf0d495acd72de2228/vercel/entry.ts) · [빌드 설정](https://github.com/Stevenkyjin/aguk1ing/blob/d4c14c94bbf4366033238dcf0d495acd72de2228/scripts/build-vercel.mjs)
+[main.ts](./main.ts) · [excel.ts](./excel.ts) · [cron.ts](./cron.ts) · [Vercel 진입점](./vercel/entry.ts) · [빌드 설정](./scripts/build-vercel.mjs)
 
 ## 요청 경로
 
 | 요청 | main 빌드의 처리 | 주의점 |
 | --- | --- | --- |
-| GET /?ch=채널&q=스택 | 메인 Nightbot 핸들러 | 배포 인증과 채널 잠금 등 선행 검사 후 OFF 분기 |
-| /excel/?ch=채널&q= | /excel 접두사를 제거하고 excel.ts로 전달 | q가 빈 값이어도 q 파라미터가 존재하므로 채팅 OFF 조건 대상 |
-| /admin | 메인 관리자 화면 | 채팅 OFF와 별도로 인증 유지 |
-| /excel/admin | 엑셀 관리자 화면 | 관리자 경로는 엑셀 채팅 OFF 조건에서 제외, 기존 인증 유지 |
-| /health 또는 /ping | 메인 상태 확인 JSON | 저장소 전체의 정상 동작 증명으로 단독 사용하지 않음 |
-| GET /api/cron | main 빌드에서만 일일 cron 실행 | CRON_SECRET 및 CRON_RESET_ENABLED 조건 필요 |
+| GET /?ch=채널&q=스택 | 메인 Nightbot 핸들러 | 배포 인증·채널 키 검사 후 `Nightbot-User`/타이머 헤더 확인 |
+| /excel/?ch=채널&q= | `/excel` 접두사를 제거하고 `basePath: "/excel"`로 `excel.ts`에 전달 | 구형 타이머(헤더 `Nightbot-Channel`만 있고 `q` 없음)도 자동 호환 |
+| /admin | 메인 관리자 화면 | 관리자 Basic 인증 + 동일 출처 CSRF 검증 |
+| /excel/admin | 엑셀 관리자 화면 | UI 내 API/폼/리다이렉트 모두 `/excel/admin...` 하위 경로 유지 |
+| /health 또는 /ping | 메인 상태 확인 JSON | 저장소 읽기 실패 시 503과 `ok:false` 반환 |
+| GET /api/cron | main 빌드에서만 일일 cron 실행 | `CRON_SECRET` 인증 및 `cronResetEnabled()`(`0`이 아니면 ON) |
 
 `APP_ENTRY=excel`인 별도 빌드에서는 루트 경로를 `excel.ts`가 처리하고 `/api/cron`은 404입니다. 통합 main 빌드의 `/excel/` 경로와 별도 Excel 프로젝트 주소 중 **실제 Nightbot 등록 주소가 어느 쪽인지** 확인합니다. 같은 main 프로젝트에서 두 경로를 제공하면 두 채팅 플래그도 그 프로젝트에 설정해야 합니다.
 
@@ -76,8 +74,8 @@ Vercel의 Deno 어댑터는 `Deno.env.get`을 `process.env`로 연결합니다. 
 | 구분 | 확인 항목 | 적용 대상과 판정 |
 | --- | --- | --- |
 | 빌드와 요청 분기 | APP_ENTRY, 배포 SHA, 실제 서비스 URL | main 통합 경로인지 별도 excel 프로젝트인지 확인 |
-| 채팅 | NIGHTBOT_CHAT_COMMANDS_ENABLED, EXCEL_CHAT_COMMANDS_ENABLED | 실제 요청 처리 프로젝트에서 각각 확인. 기본 OFF, 선택한 기능만 1 |
-| 관리자와 주소 | ADMIN_ACCOUNTS, STACK_URL, EXCEL_URL | 해당 기능에 필요한 대상 환경 설정 확인. Production의 과거 삭제 이력과 대조 |
+| 채팅 | Nightbot 헤더 & `channel_keys` | 관리자 설정 → 채널 설정에서 전용 키 생성·할당 및 `channel_access` 허용/차단 관리 |
+| 관리자와 주소 | `ADMIN_ACCOUNTS`, `STACK_URL`, `EXCEL_URL` | 통합 운영 시 `https://agu.thenoir.dev` / `https://agu.thenoir.dev/excel` 기준 확인 |
 | DB | TURSO_DATABASE_URL, TURSO_AUTH_TOKEN | 프로젝트별 연결 대상 확인. 같은 변수명만으로 같은 DB나 같은 값으로 판단하지 않음 |
 | 일일 초기화 | CRON_SECRET, CRON_RESET_ENABLED, STACK_URL, STACK_API_SECRET | main의 예약 실행 인증 및 실제 스택 호출 대상과 일치 여부 확인 |
 | 공지 | ANNOUNCEMENT_CRON_SECRET, Worker의 대상 주소와 일정 | Vercel 일일 초기화와 별도 관리 |
@@ -91,44 +89,19 @@ Vercel의 Deno 어댑터는 `Deno.env.get`을 `process.env`로 연결합니다. 
 
 - [ ] 과거 35개라는 개수만으로 설정 완료를 판정하지 않고 필요한 변수명과 적용 범위를 대조합니다.
 
-# 채팅 명령어 설정
+# 채팅 명령어 동작 규칙 (`v2.4.31`)
 
-| 환경변수 | 제어 대상 | OFF 설정 | ON 설정 |
-| --- | --- | --- | --- |
-| NIGHTBOT_CHAT_COMMANDS_ENABLED | main.ts의 채팅 명령어 | 미설정 또는 0 | 1 |
-| EXCEL_CHAT_COMMANDS_ENABLED | excel.ts의 비관리자 q 요청 | 미설정 또는 0 | 1 |
+| 요청 조건 | `main.ts` / `excel.ts` 응답 | 비고 |
+| --- | --- | --- |
+| 유효한 `channel_keys` + `Nightbot-User` 또는 `Nightbot-Channel`(타이머) 헤더 | 실시간 명령/타이머 응답(200 OK) | 점검 중일 때 타이머는 빈 본문 반환, 영구 제외 명령(`!수맘` 등)은 빈 본문 유지 |
+| 유효한 `channel_keys` + Nightbot 헤더 모두 없음 | 빈 본문(200 OK, `""`) | 브라우저/외부 단순 호출 무음 처리 |
+| 채널 키 누락·오류·타 채널 키·`channel_access` 차단 | 차단 사유 + `COPYRIGHT_NOTICE`(200 OK) | 보안 감사 로그(`security_audit_logs`) 기록 및 텔레그램 경보 |
 
-두 변수는 독립적입니다. 앞뒤 공백을 제거한 값이 정확히 `1`일 때만 ON입니다. `true`, `false`, `0`, 빈 값은 모두 OFF입니다. 소스 상수를 `true`로 고정하는 과거 복구 지시는 사용하지 않습니다.
-
-## 변경 체크리스트
-
-- [ ] 원하는 상태를 기록합니다. 기본은 두 기능 OFF이며, 활성화가 필요한 대상만 정합니다.
-
-- [ ] 요청을 처리하는 Vercel 프로젝트와 Production 또는 Preview 환경을 확인합니다.
-
-- [ ] 변경 전 두 플래그 값과 현재 배포 SHA를 기록합니다.
-
-- [ ] Settings의 Environment Variables에서 대상 변수만 1 또는 0으로 설정합니다.
-
-- [ ] 별도 Stack과 Excel 프로젝트를 쓰면 각각 확인합니다. Preview의 브랜치별 설정도 확인합니다.
-
-- [ ] 대상 환경에 새로 배포하고 Ready 상태와 배포 SHA를 확인합니다.
-
-- [ ] 조회 요청으로 상태와 본문 크기를 확인한 뒤 실제 Nightbot에서 읽기 명령을 한 번 점검합니다.
-
-- [ ] ON 점검 시 기존 인증과 권한 조건을 확인합니다. Excel 외부 명령에는 유효한 API 키 등이 필요하며, 플래그만으로 권한이 생기지 않습니다.
-
-- [ ] 영구 제외 명령이 계속 차단되는지 확인합니다.
-
-Nightbot OAuth 재연결은 채팅 ON 설정과 별개입니다. 필요한 경우 관리자 봇 화면에서 다시 연결하고, 실제 운영 오리진의 `/oauth/callback/nightbot`, YouTube용 `/youtube/callback`과 공급자 등록 URI가 일치하는지 확인합니다. 이전 Preview 점검 이후 재연결이 완료됐는지는 별도로 확인합니다.
+Nightbot OAuth 재연결이 필요한 경우 관리자 봇 탭에서 다시 연결하고, 실제 운영 오리진의 `/admin`(기본 `NIGHTBOT_REDIRECT_URI`, 또는 `/nightbot/callback`) 및 YouTube용 `/youtube/callback`과 공급자 등록 URI가 일치하는지 확인합니다.
 
 ## 무음 응답의 정확한 범위
 
-기본 OFF에서 main의 채팅 핸들러는 명령 실행 전에 HTTP 200과 빈 본문을 반환합니다. Excel은 `q`가 있는 비관리자 경로 요청이 OFF 분기에 도달했을 때 HTTP 200과 빈 본문을 반환합니다. Excel의 관리자 경로와 기존 인증은 유지됩니다.
-
-main에서 `isNightbotQuery(url)`로 판정한 요청의 속도 제한, `LockBusyError`, 최상위 예외는 플래그 ON 여부와 별개로 200과 빈 본문으로 처리합니다. 이 판정은 ch 파라미터가 있고 admin 및 api 경로가 아닌 요청을 기준으로 합니다. 로그와 관리자 알림까지 꺼지는 것은 아닙니다.
-
-**모든 오류가 무음인 것은 아닙니다.** main의 배포 인증 및 채널 잠금 실패는 OFF 분기보다 앞에 있으며 차단 문구가 나올 수 있습니다. Excel은 채널 검증, 저장소 잠금과 DB 준비 등의 선행 처리에서 실패할 수 있고, 외부 장부 잠금 충돌은 503을 반환합니다. 활성화 후 개별 명령이 처리하는 오류도 별도입니다. Nightbot 타이머 자체의 가동, 공지 전송, OAuth, 후원, OBS, 관리자 기능 및 cron 전체의 OFF를 의미하지 않습니다.
+유효한 채널 키가 있어도 `Nightbot-User` 및 타이머(`Nightbot-Channel`) 헤더가 없는 호출이나 점검 중 타이머 요청은 HTTP 200 빈 본문을 반환합니다. 또한 `isNightbotQuery(url)`로 판정한 요청의 속도 제한, `LockBusyError`, 최상위 예외도 HTTP 200 빈 본문으로 처리합니다. 반면 배포 인증 및 채널 키 인가 실패는 그보다 앞에서 검사되므로 차단 사유와 저작권 문구가 반환됩니다.
 
 # 일일 초기화와 공지 cron
 
@@ -144,13 +117,13 @@ Vercel 진입점은 다음 순서로 검사합니다.
 
 3. `CRON_SECRET`이 설정돼 있고 `Authorization: Bearer <CRON_SECRET>`와 일치하는지 확인합니다. 실패 시 401입니다.
 
-4. `CRON_RESET_ENABLED`가 공백 제거 후 `1`인지 확인합니다. 아니면 `ok: true, skipped: true, reason: disabled`로 종료합니다.
+4. `cronResetEnabled()`가 false(`CRON_RESET_ENABLED=0`)이면 `ok: true, skipped: true, reason: disabled`로 종료합니다. 기본값은 ON(`CRON_RESET_DEFAULT = true`)입니다.
 
 5. `cron.ts`가 KST 06시 시간대인지 다시 검사하고 자동 초기화 대상 채널을 읽습니다.
 
-6. `STACK_URL/api/stack`에 `x-stack-key: <STACK_API_SECRET>`와 `action: 초기화`, `trigger: daily-reset`을 담은 POST를 보냅니다.
+6. `STACK_URL/api/stack`(미설정 시 `https://agu.thenoir.dev/api/stack`)에 `x-stack-key: <STACK_API_SECRET>`와 `action: 초기화`, `trigger: daily-reset`을 담은 POST를 보냅니다.
 
-`cron.ts` 자체의 기본값은 ON이지만 **Vercel HTTP 경로는 CRON_RESET_ENABLED=1이 필수**입니다. `STACK_URL` 미설정 시 cron 소스는 과거 Val Town 주소로 대체하므로 Vercel 운영에서는 실제 메인 주소를 명시해야 합니다. [일정](https://github.com/Stevenkyjin/aguk1ing/blob/d4c14c94bbf4366033238dcf0d495acd72de2228/vercel.json) · [인증과 분기](https://github.com/Stevenkyjin/aguk1ing/blob/d4c14c94bbf4366033238dcf0d495acd72de2228/vercel/entry.ts) · [초기화 로직](https://github.com/Stevenkyjin/aguk1ing/blob/d4c14c94bbf4366033238dcf0d495acd72de2228/cron.ts)
+`cron.ts`와 `vercel/entry.ts` 모두 `cronResetEnabled()`를 사용하여 `CRON_RESET_ENABLED=0`일 때만 비활성화됩니다. `STACK_URL` 미설정 시 기본값은 공식 도메인(`https://agu.thenoir.dev`)입니다. [일정](./vercel.json) · [인증과 분기](./vercel/entry.ts) · [초기화 로직](./cron.ts)
 
 ## cron 운영 체크리스트
 
@@ -282,12 +255,12 @@ $excelEndpoint = "https://agu.thenoir.dev/excel/"
 
 curl.exe -sS --max-time 20 "$stackOrigin/health"
 
-curl.exe -sS --max-time 20 -o nightbot-stack-body.txt -w "%{http_code} %{size_download}" --get "$stackOrigin/" --data-urlencode "ch=아구" --data-urlencode "q=스택"
+curl.exe -sS --max-time 20 -o nightbot-stack-body.txt -w "%{http_code} %{size_download}" -H "Nightbot-Channel: name=test" -H "Nightbot-User: name=viewer&userLevel=subscriber" --get "$stackOrigin/" --data-urlencode "ch=아구" --data-urlencode "q=스택" --data-urlencode "key=<채널전용키>"
 
-curl.exe -sS --max-time 20 -o nightbot-excel-body.txt -w "%{http_code} %{size_download}" --get "$excelEndpoint" --data-urlencode "ch=아구" --data-urlencode "q="
+curl.exe -sS --max-time 20 -o nightbot-excel-body.txt -w "%{http_code} %{size_download}" -H "Nightbot-Channel: name=test" --get "$excelEndpoint" --data-urlencode "ch=아구" --data-urlencode "q=" --data-urlencode "key=<채널전용키>"
 ```
 
-OFF 분기까지 정상 도달하면 각 조회의 기대 출력은 `200 0`입니다. `200 2`와 본문 `""`는 0바이트가 아닙니다. 리디렉션이나 로그인 HTML, 차단 문구가 나오면 올바른 서비스 경로에 도달했는지부터 확인합니다.
+Nightbot 헤더 없이 호출하면 200과 0바이트를 반환하며, `Nightbot-User` 또는 타이머(`Nightbot-Channel`) 헤더와 유효한 채널 전용 키를 함께 보내면 200과 조회 문구가 반환됩니다. 리디렉션이나 로그인 HTML, 차단 문구가 나오면 키·채널·경로가 맞는지 확인합니다.
 
 빈 응답은 OFF, 속도 제한, 잠금 충돌, 예외 또는 원래 무음인 명령에서도 나올 수 있습니다. **빈 본문만으로 OFF를 확정하지 말고 환경변수, 배포 SHA, 요청 시각의 로그를 대조합니다.** 속도 제한과 예외 유발 시험은 격리된 환경에서 수행합니다.
 

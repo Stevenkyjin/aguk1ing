@@ -13,9 +13,9 @@
     ]
   },
   "lint": {
-    "include": ["deno:/https/esm.town/**/*"],
+    "exclude": ["build/", "node_modules/", ".vercel/", "scratch/"],
     "rules": {
-      "exclude": ["no-explicit-any"]
+      "exclude": ["no-explicit-any", "no-import-prefix", "require-await"]
     }
   },
   "nodeModulesDir": "none",

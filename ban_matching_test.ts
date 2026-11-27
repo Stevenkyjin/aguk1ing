@@ -5,15 +5,12 @@ import type { BlobStore } from "./core.ts";
 import {
   deletePermanentBan,
   listPermanentBans,
-  listSavedBans,
   matchBansWithStudio,
   parseStudioHiddenInput,
   savePermanentBan,
-  unbanUser,
   YT_BAN_PREFIX,
   YT_PERM_BAN_PREFIX,
 } from "./youtube_mod.ts";
-import { kstFullNow } from "./shared.ts";
 
 function createMockBlob(init: Record<string, unknown> = {}): BlobStore & { data: Record<string, unknown> } {
   const data: Record<string, unknown> = { ...init };

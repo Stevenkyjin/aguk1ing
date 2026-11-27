@@ -16,9 +16,9 @@
 | 구성 | 역할 |
 |---|---|
 | `scripts/build-vercel.mjs` | Node.js 24용 메인·엑셀 함수 빌드 |
-| `vercel/entry.ts` | HTTP 요청과 인증된 `/api/cron` 라우팅 |
+| `vercel/entry.ts` | HTTP 요청, `/excel` 하위 마운트 및 인증된 `/api/cron` 라우팅 |
 | `vercel/storage.ts`, `vercel/sqlite.ts` | Turso의 JSON 저장소와 엑셀 SQL 어댑터 |
-| `storage.ts` | KV 설정 시 해당 어댑터 선택, 그 외 빌드에서 치환되는 저장소 사용 |
+| `storage.ts` | KV 설정 시 `SCAN` `list()` 지원 KV 어댑터 선택, 그 외 빌드에서 치환되는 저장소 사용 |
 | Cloudflare Workers | 후원 중계, 1분 공지 호출, 외부 상태 감시 |
 
 `esm.town` import는 Vercel 빌드에서 로컬 어댑터로 치환됩니다. 현재 소스에서 이 import를 삭제하면 빌드 계약을 바꾸게 되므로, Val Town 배포 자료와 구분합니다. 개발·회귀 검사에 쓰는 Deno 런타임도 계속 사용합니다.
@@ -36,7 +36,7 @@
 
 메인·엑셀·타이머는 기존 채널 전용 키 하나로 인가합니다. 키는 해당 채널에만 유효하며, 누락·오류·차단 시 요청에 저작권 안내를 반환합니다. 관리자는 `/admin`의 설정 → 채널 설정에서 키를 만들고 Nightbot에 적용하며, 채널 키 관리에서 사용자 이름과 사용 허용·차단 상태를 관리합니다. 과거 사용자 키와 공용 환경 변수는 인가에 사용하지 않습니다. 상세 계약은 [CHANNEL_KEYS.md](./CHANNEL_KEYS.md)를 참조합니다.
 
-허용된 요청은 기본 무응답을 유지합니다. 비인가 요청은 HTTP 200으로 차단 사유와 `Copyright (c) 2026 Stevenkyjin. All rights reserved.`를 반환합니다. `NIGHTBOT_CHAT_COMMANDS_ENABLED`, `EXCEL_CHAT_COMMANDS_ENABLED`는 공백 제거 후 `1`일 때만 명령 응답을 활성화합니다. 수맘 랭킹과 시청기록 집계는 계속 제외합니다.
+유효한 채널 키와 Nightbot 요청 헤더(`Nightbot-User` 또는 타이머 `Nightbot-Channel`)가 있는 스택·엑셀 요청은 정상 응답하며, 해당 헤더가 없는 직접 호출은 HTTP 200 빈 본문(`""`)을 반환합니다. 비인가 요청은 HTTP 200으로 차단 사유와 `Copyright (c) 2026 Stevenkyjin. All rights reserved.`를 반환합니다. 수맘 랭킹과 시청기록 집계는 계속 제외합니다.
 
 상태 점검 수정본의 `/health`와 `/ping`은 저장소 읽기 실패 시 503과 `ok:false`를 반환합니다. Cloudflare 감시는 정상 HTTP 응답과 `ok:true`를 함께 확인합니다. 이 계약의 로컬 검증과 실제 운영 배포 여부는 구분합니다.
 

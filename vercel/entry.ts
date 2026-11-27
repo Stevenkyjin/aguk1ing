@@ -1,7 +1,7 @@
 // 2026.11.21 Ver. 2.4.31
 import handler from "aguking-entry";
 import excel from "../excel.ts";
-import cron from "../cron.ts";
+import cron, { cronResetEnabled } from "../cron.ts";
 import { createNodeHandler } from "./bridge.ts";
 import { waitUntil } from "@vercel/functions";
 
@@ -14,7 +14,7 @@ export async function handleWeb(request: Request): Promise<Response> {
     if (request.method !== "GET") return new Response("Method not allowed", { status: 405, headers: { allow: "GET" } });
     const secret = process.env.CRON_SECRET?.trim();
     if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) return new Response("Unauthorized", { status: 401 });
-    if (process.env.CRON_RESET_ENABLED?.trim() !== "1") return Response.json({ ok: true, skipped: true, reason: "disabled" });
+    if (!cronResetEnabled()) return Response.json({ ok: true, skipped: true, reason: "disabled" });
     await cron();
     return Response.json({ ok: true });
   }
@@ -22,7 +22,7 @@ export async function handleWeb(request: Request): Promise<Response> {
     const stripped = new URL(request.url);
     const sub = url.pathname.slice("/excel".length);
     stripped.pathname = sub || "/";
-    return excel(new Request(stripped.toString(), request), { waitUntil });
+    return excel(new Request(stripped.toString(), request), { waitUntil, basePath: "/excel" });
   }
   if (APP_ENTRY === "excel") return excel(request, { waitUntil });
   return handler(request);

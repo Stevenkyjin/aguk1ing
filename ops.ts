@@ -90,6 +90,8 @@ import { apiUsage, dailyRunLimit, readRuns } from "./usage.ts";
 import { runRestoreTransaction } from "./restore_transaction.ts";
 import {
   assertExcelTablesExist,
+  type ExcelTableSnapshot,
+  readExcelTablesSnapshot,
   replaceExcelTable,
   type RestoreSqlite,
 } from "./restore_sqlite.ts";
@@ -1159,7 +1161,9 @@ export async function checkDailyMorningBriefing(
           }%`
         );
       if (parts.length) quotaLine = `📊 일일 한도: ${parts.join(" · ")}`;
-    } catch {}
+    } catch {
+      // 일일 한도 조회 실패 시 상태 점검 전체를 중단하지 않는다.
+    }
 
     // 7. 진행 중인 장애 현황 (보안 차단 기록은 시스템 장애가 아닌 정상 방어 이벤트이므로 분리)
     await clearLegacySecurityAlerts(blob).catch(() => {});
@@ -1289,7 +1293,7 @@ async function listBackupKeys(blob: BlobStore): Promise<string[]> {
   return [...keys].filter(isBackupKey);
 }
 
-async function buildBackup(blob: BlobStore) {
+function buildBackup(blob: BlobStore) {
   return withLedgerGuard(blob, () => buildBackupInner(blob));
 }
 
@@ -1303,22 +1307,15 @@ async function buildBackupInner(blob: BlobStore) {
     data[key] = value;
   }
 
-  const excel: Record<string, { columns: string[]; rows: unknown[][] }> = {};
+  let excel: Record<string, ExcelTableSnapshot>;
   try {
     await (await import("./excel.ts")).ensureExcelTables();
     const sqlite = await getSqliteClient();
-    for (const table of EXCEL_TABLES) {
-      const r = await sqlite.execute(`SELECT * FROM ${table}`);
-      const columns = Array.isArray(r.columns) ? r.columns.map(String) : [];
-      const rows = Array.isArray(r.rows) ? r.rows : [];
-      if (
-        !columns.length ||
-        rows.some((row) => !Array.isArray(row) || row.length !== columns.length)
-      ) {
-        throw new Error(`${table} 표 구조가 올바르지 않습니다.`);
-      }
-      excel[table] = { columns, rows };
-    }
+    excel = await readExcelTablesSnapshot(
+      sqlite,
+      EXCEL_TABLES,
+      (table) => `${table} 표 구조가 올바르지 않습니다.`,
+    );
   } catch (err) {
     console.error("엑셀 백업 실패:", String(err));
     await sendAlert(
@@ -1327,7 +1324,7 @@ async function buildBackupInner(blob: BlobStore) {
       {
         quote: String(err),
         hint:
-          "불완전한 백업 파일은 만들지 않았어요. Val Town 로그를 확인하고 다시 시도해 주세요.",
+          "불완전한 백업 파일은 만들지 않았어요. 서버 로그를 확인하고 다시 시도해 주세요.",
       },
       undefined,
       { level: "warning" },
@@ -1438,7 +1435,7 @@ export async function restoreKeepCurrent(
   return { written: true, kept: 0 };
 }
 
-type ExcelSnapshot = { columns: string[]; rows: unknown[][] };
+type ExcelSnapshot = ExcelTableSnapshot;
 
 function validateBackupRecord(
   value: unknown,
@@ -1446,25 +1443,14 @@ function validateBackupRecord(
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-async function readExcelSnapshot(
+function readExcelSnapshot(
   sqlite: RestoreSqlite,
 ): Promise<Record<string, ExcelSnapshot>> {
-  const snapshot: Record<string, ExcelSnapshot> = {};
-  for (const table of EXCEL_TABLES) {
-    const result = await sqlite.execute(`SELECT * FROM ${table}`);
-    const columns = Array.isArray(result.columns)
-      ? result.columns.map(String)
-      : [];
-    const rows = Array.isArray(result.rows) ? result.rows : [];
-    if (
-      !columns.length ||
-      rows.some((row) => !Array.isArray(row) || row.length !== columns.length)
-    ) {
-      throw new Error(`${table} 표 구조를 읽을 수 없습니다.`);
-    }
-    snapshot[table] = { columns, rows };
-  }
-  return snapshot;
+  return readExcelTablesSnapshot(
+    sqlite,
+    EXCEL_TABLES,
+    (table) => `${table} 표 구조를 읽을 수 없습니다.`,
+  );
 }
 
 export function restoreBackup(

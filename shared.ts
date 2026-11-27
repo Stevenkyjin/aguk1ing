@@ -13,13 +13,14 @@
 // ui.ts 는 예전 import 가 깨지지 않게 여기 것을 그대로 다시 내보낸다.
 // 이 파일은 다른 서버 파일을 import 하지 않는다.
 
+export type BlobListEntry = { key: string; lastModified?: string };
+
 export type BlobStore = {
   getJSON: (key: string) => Promise<unknown>;
   setJSON: (key: string, value: unknown) => Promise<void>;
   delete: (key: string) => Promise<void>;
+  list?: (prefix?: string) => Promise<BlobListEntry[]>;
 };
-
-export type BlobListEntry = { key: string; lastModified?: string };
 
 export const EXCEL_TABLES = [
   "excel_items",
@@ -50,6 +51,8 @@ export const PRIMARY_CHANNEL =
 // 스택(메인) · 엑셀 서버 주소. Nightbot 타이머 메시지가 어느 봇을 부르는지 가릴 때 쓴다. (timers.ts)
 export const STACK_ORIGIN = originOf(Deno.env.get("STACK_URL"), "https://agu.thenoir.dev");
 export const EXCEL_ORIGIN = originOf(Deno.env.get("EXCEL_URL"), "https://agu.thenoir.dev");
+// 통합 배포(STACK_URL 과 같은 오리진)에서는 /excel 하위 경로를 엑셀 기본 경로로 사용한다.
+export const EXCEL_BASE_URL = excelBaseOf(Deno.env.get("EXCEL_URL"), STACK_ORIGIN);
 
 // Object.prototype 에 있는 이름 (constructor · toString · __proto__ …).
 // 일반 객체에서 이 이름으로 꺼내면 저장한 적 없는 함수·객체가 나온다.
@@ -128,9 +131,23 @@ function originOf(raw: string | undefined, fallback: string): string {
   }
 }
 
+function excelBaseOf(raw: string | undefined, stackOrigin: string): string {
+  const input = (raw || "").trim();
+  if (!input) return `${stackOrigin}/excel`;
+  try {
+    const u = new URL(input);
+    const path = u.pathname.replace(/\/+$/, "");
+    if (u.origin === stackOrigin) {
+      return `${u.origin}${!path || path === "/" ? "/excel" : path}`;
+    }
+    return `${u.origin}${path === "/" ? "" : path}`;
+  } catch {
+    return `${stackOrigin}/excel`;
+  }
+}
+
 export function extractReportTarget(content: string): { target: string; reason: string; hasAt: boolean } {
   const trimmed = toNfc(String(content || "")).replace(/\s+/g, " ").trim();
-  const hasAt = /^[@＠]/.test(trimmed);
   const match = trimmed.match(/^[@＠]+([^\s,]+)(?:\s+(.*))?$/);
   if (!match) {
     const fallbackMatch = trimmed.match(/^([^\s,]+)(?:\s+(.*))?$/);

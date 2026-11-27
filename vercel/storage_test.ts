@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createClient } from "@libsql/client";
 import { createBlobStore } from "./storage.ts";
 import { createSqlite } from "./sqlite.ts";
+import { assertExcelTablesExist, readExcelTablesSnapshot, replaceExcelTable } from "../restore_sqlite.ts";
 
 test("JSON store preserves data, literal prefixes and deletion across adapters", async () => {
   const db = createClient({ url: ":memory:" });
@@ -59,5 +60,26 @@ test("JSON storage retries schema creation after a transient failure", async () 
     await assert.rejects(store.getJSON("key"), /temporary failure/);
     await store.setJSON("key", 42);
     assert.equal(await store.getJSON("key"), 42);
+  } finally { db.close(); }
+});
+
+test("libSQL ResultSet Row objects round-trip through Excel snapshot backup and restore", async () => {
+  const db = createClient({ url: ":memory:" });
+  try {
+    const sql = createSqlite(() => db);
+    await sql.execute("CREATE TABLE excel_items (channel TEXT NOT NULL, name TEXT NOT NULL, qty REAL NOT NULL, note TEXT)");
+    await sql.execute("INSERT INTO excel_items VALUES (?, ?, ?, ?)", ["test", "alice", 12.5, null]);
+    await assertExcelTablesExist(sql, ["excel_items"]);
+    const snapshot = await readExcelTablesSnapshot(sql, ["excel_items"], (t) => `${t} failed`);
+    assert.deepEqual(snapshot.excel_items.columns, ["channel", "name", "qty", "note"]);
+    assert.deepEqual(snapshot.excel_items.rows, [["test", "alice", 12.5, null]]);
+    const serialized = JSON.parse(JSON.stringify(snapshot));
+    await sql.execute("DELETE FROM excel_items");
+    await replaceExcelTable(sql, "excel_items", serialized.excel_items.columns, serialized.excel_items.rows);
+    const restored = await sql.execute("SELECT channel, name, qty, note FROM excel_items");
+    assert.equal(restored.rows.length, 1);
+    assert.equal(restored.rows[0].name, "alice");
+    assert.equal(restored.rows[0].qty, 12.5);
+    assert.equal(restored.rows[0].note, null);
   } finally { db.close(); }
 });

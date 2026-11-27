@@ -1869,10 +1869,11 @@ async function handleCsv(url: URL, channel: string): Promise<Response> {
 
 export default async function (
   req: Request,
-  options: { waitUntil?: (task: Promise<unknown>) => void } = {},
+  options: { waitUntil?: (task: Promise<unknown>) => void; basePath?: string } = {},
 ): Promise<Response> {
   const url = new URL(req.url);
   const path = url.pathname.replace(/\/+$/, "") || "/";
+  const basePath = (options.basePath || "").replace(/\/+$/, "");
   const legacyTimer = (path === "/" || path === "/api/excel") && isNightbotTimer(req);
   const q = url.searchParams.get("q") ?? (legacyTimer ? "" : null);
   if (q !== null && path !== "/admin" && !path.startsWith("/admin/")) {
@@ -1889,7 +1890,7 @@ export default async function (
   try {
     return await withLedgerGuard(
       await excelBlob(),
-      () => handleExcelRequest(req, q),
+      () => handleExcelRequest(req, q, basePath),
     );
   } catch (err) {
     if (!(err instanceof LockBusyError)) throw err;
@@ -1907,7 +1908,7 @@ export default async function (
   }
 }
 
-async function handleExcelRequest(req: Request, q: string | null): Promise<Response> {
+async function handleExcelRequest(req: Request, q: string | null, basePath = ""): Promise<Response> {
   countRun().catch(() => {}); // Val Town 하루 실행 한도 확인용 (기다리지 않음)
   const url = new URL(req.url);
   const rawChannel = url.searchParams.get("ch")?.trim() || DEFAULT_CHANNEL;
@@ -2098,11 +2099,11 @@ async function handleExcelRequest(req: Request, q: string | null): Promise<Respo
     if (path === "/") {
       return new Response(null, {
         status: 302,
-        headers: { location: `/admin?ch=${encodeURIComponent(channel)}` },
+        headers: { location: `${basePath}/admin?ch=${encodeURIComponent(channel)}` },
       });
     }
 
-    return new Response(renderExcelPage(channel, EMOJIS), {
+    return new Response(renderExcelPage(channel, EMOJIS, basePath), {
       headers: {
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store",
@@ -2119,7 +2120,7 @@ async function handleExcelRequest(req: Request, q: string | null): Promise<Respo
       const { reportProblem } = await import("./notify.ts");
       await reportProblem(blob, "excel_http", "엑셀 페이지 오류", {
         quote: String(error),
-        hint: "새로 고침해도 계속되면 Val Town 로그를 확인해 주세요.",
+        hint: "새로 고침해도 계속되면 서버 로그를 확인해 주세요.",
       }, { level: "warning" });
     } catch {
       // 알림 실패는 무시한다.

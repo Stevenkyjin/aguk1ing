@@ -246,6 +246,39 @@ test("actual application bundles preserve authentication, live commands, cross-l
       }
       await store.delete("stack_test");
       await db.execute("DELETE FROM excel_items WHERE channel = 'test' AND name = '타이머게스트'");
+      if (app === "main") {
+        // Verify /excel mount preserves /excel prefix in redirects, HTML UI and mutations.
+        const redirectRes = await web(new Request(`${origin}/excel/?ch=test`, { headers: auth }));
+        assert.equal(redirectRes.status, 302);
+        assert.equal(redirectRes.headers.get("location"), "/excel/admin?ch=test");
+        const excelPage = await (await web(new Request(`${origin}/excel/admin?ch=test`, { headers: auth }))).text();
+        assert.ok(excelPage.includes('"basePath":"/excel"'));
+        assert.ok(excelPage.includes('action="/excel/admin"'));
+        const excelStats = await web(new Request(`${origin}/excel/admin/api/stats?ch=test`, { headers: auth }));
+        assert.equal(excelStats.status, 200);
+        const excelAdd = await web(new Request(`${origin}/excel/admin?ch=test&q=${encodeURIComponent("추가 백업게스트 5")}`, {
+          method: "POST", headers: { ...auth, origin },
+        }));
+        assert.equal(excelAdd.status, 200);
+        // Exercise backup and restore through the main bundle while libSQL Excel tables are non-empty.
+        const backupRes = await web(new Request(`${origin}/admin/backup`, { headers: auth }));
+        assert.equal(backupRes.status, 200);
+        const backupJson = await backupRes.json() as any;
+        assert.ok(Array.isArray(backupJson.excel?.excel_items?.rows));
+        assert.ok(backupJson.excel.excel_items.rows.some((row: unknown[]) => row.includes("백업게스트")));
+        await db.execute("DELETE FROM excel_items WHERE channel = 'test' AND name = '백업게스트'");
+        const restoreRes = await web(new Request(`${origin}/admin/restore`, {
+          method: "POST",
+          headers: { ...auth, origin, "content-type": "application/json" },
+          body: JSON.stringify(backupJson),
+        }));
+        assert.equal(restoreRes.status, 200);
+        assert.equal((await restoreRes.json() as any).ok, true);
+        const restoredRow = await db.execute({ sql: "SELECT qty FROM excel_items WHERE channel = ? AND name = ?", args: ["test", "백업게스트"] });
+        assert.equal(restoredRow.rows[0].qty, 5);
+        await db.execute("DELETE FROM excel_items WHERE channel = 'test'");
+        await db.execute("DELETE FROM excel_logs WHERE channel = 'test'");
+      }
     }
   } finally {
     // countRun is deliberately approximate and detached in the existing app.

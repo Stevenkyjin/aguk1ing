@@ -698,7 +698,7 @@ export async function telegramWebhookSecret(): Promise<string> {
 }
 
 function defaultOrigin(): string {
-  return ((Deno.env.get("STACK_URL") || "").trim() || "https://aguking-stack.val.run")
+  return ((Deno.env.get("STACK_URL") || "").trim() || "https://agu.thenoir.dev")
     .replace(/\/+$/, "");
 }
 
@@ -1444,7 +1444,7 @@ function helpReply(): TgReply {
     title: "명령어 안내 가이드",
     body: {
       lines: [
-        // 섹션 사이 간격은 폭 0 공백(​) 한 줄. 빈 문자열("")은 renderCard 가 걸러낸다.
+        // 섹션 사이 간격은 폭 0 공백(U+200B) 한 줄. 빈 문자열("")은 renderCard 가 걸러낸다.
         "📊 **현황 조회**",
         "• `/today` : 오늘 후원·스택·엑셀·방송 전체 요약",
         "• `/stack` : 현재 채널 스택 현황",
@@ -1746,7 +1746,7 @@ export async function recordSecurityIncident(
     const existing = await readSecurityAuditLogs(blob);
     const updated = [record, ...existing.filter((r) => r && typeof r.id === "string")].slice(0, SECURITY_AUDIT_LOG_MAX);
     await blob.setJSON(SECURITY_AUDIT_LOG_KEY, updated);
-  } catch (err) {
+  } catch {
     // Storage errors can echo serialized request data; never print their payload.
     console.error("보안 감사 로그 저장 오류");
   }

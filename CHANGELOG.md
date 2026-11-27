@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.4.31] - 2026-11-28
+
+### Added
+- **채널 전용 키 및 접근 제어 통합 (`channel_access.ts`, `admin_parts.ts`)**:
+  - `channel_keys` 및 `channel_access`(`{ user, status }`) 기반 단일 인가 체계 구축, 설정 → 채널 설정 내 키·사용자·허용/차단 통합 관리 UI 제공.
+  - 보안 감사 로그 인증키 마스킹(`maskSensitiveUrl`, `maskSensitive`) 및 엑셀 비인가 경보 지연 발송(`waitUntil`) 적용.
+- **Upstash KV `list()` 지원 (`storage.ts`)**:
+  - `UpstashKvBlobStore`에 Redis `SCAN` 기반 `list(prefix)`(glob 메타문자 이스케이프 + `startsWith` 필터링) 구현으로 KV 환경에서도 백업·복원·채널목록·진단 정상 동작.
+- **회귀 테스트 확충**:
+  - `restore_sqlite_test.ts`, `timers_test.ts`, `core_test.ts`, `vercel/storage_test.ts`, `vercel/app_test.ts`에 libSQL `Row` 백업/복원, 통합 `/excel` 마운트, `timerBot` 통합 오리진 구분, KV `SCAN` 테스트 추가.
+
+### Changed
+- **나이트봇 실시간 명령어 및 타이머 응답 활성화 (`main.ts`, `excel.ts`)**:
+  - `channel_keys` 인가를 통과하고 `Nightbot-User` 또는 타이머(`Nightbot-Channel`) 헤더가 포함된 스택·엑셀 실시간 명령·타이머 정상 응답(ON). 해당 헤더 없는 직접 호출은 200 OK 빈 본문 반환, 비인가 요청은 차단 사유 + 저작권 문구 반환.
+- **통합 도메인(`/excel`) 라우팅·타이머 판별 일원화 (`shared.ts`, `timers.ts`, `admin_parts.ts`, `excel_ui.ts`, `vercel/entry.ts`)**:
+  - `EXCEL_BASE_URL` 도입으로 통합 도메인(`https://agu.thenoir.dev`)에서 `/excel` 하위 경로 링크·명령 생성 및 `timerBot()` 스택/엑셀 구분 정상화.
+  - `excel.ts`·`excel_ui.ts`가 마운트 `basePath`(`/excel`)를 유지하여 리다이렉트·API·폼 요청이 메인 `/admin`으로 이탈하지 않도록 수정.
+- **스토리지·백업·크론·린트 정리 (`storage.ts`, `restore_sqlite.ts`, `ops.ts`, `cron.ts`, `notify.ts`, `deno.json`)**:
+  - 모든 `esm.town` import를 `storage.ts`로 일원화하고 `ui.ts`·`notify.ts` 간접 re-export 제거, 미사용 `scripts/obfuscate.ts` 및 중복 `scripts/build-valtown.sh` 정리.
+  - `cron.ts`·`notify.ts`의 레거시 `aguking-stack.val.run` 폴백을 `https://agu.thenoir.dev`로 교체하고 `vercel/entry.ts` `/api/cron` 활성화 판정을 `cronResetEnabled()`로 일원화.
+  - `deno.json` 린트 대상 수정 및 프로덕션 소스 미사용 import/변수·경고 정리.
+
+### Fixed
+- **Turso(`@libsql/client`) 엑셀 백업·복원 호환성 오류 수정 (`restore_sqlite.ts`, `ops.ts`)**:
+  - `@libsql/client`의 `Row` 유사배열 객체(`Array.isArray(row) === false`)를 `normalizeSqliteRow()` / `readExcelTablesSnapshot()`으로 plain array 정규화하여 비어 있지 않은 엑셀 DB의 백업(`/admin/backup`)·복원(`/admin/restore`) 실패 해결.
+
 ## [2.4.26] - 2026-11-19
 
 ### Added

@@ -690,10 +690,15 @@ export function timerBot(message: string, stackOrigins: string[]): { bot: BotNam
     } catch {
       continue;
     }
-    const isExcel = u.origin === EXCEL_ORIGIN ||
-      u.origin === "https://aguking-excel.val.run" ||
-      u.pathname.startsWith("/excel") ||
+    const pathIsExcel = u.pathname === "/excel" ||
+      u.pathname.startsWith("/excel/") ||
       u.pathname.startsWith("/api/excel");
+    const separateExcelOrigin = EXCEL_ORIGIN !== STACK_ORIGIN &&
+      !stackOrigins.includes(EXCEL_ORIGIN) &&
+      EXCEL_ORIGIN !== "https://agu.thenoir.dev";
+    const isExcel = pathIsExcel ||
+      u.origin === "https://aguking-excel.val.run" ||
+      (separateExcelOrigin && u.origin === EXCEL_ORIGIN);
     const bot: BotName | null = isExcel
       ? "excel"
       : (stackOrigins.includes(u.origin) || u.origin === STACK_ORIGIN || u.origin === "https://agu.thenoir.dev")

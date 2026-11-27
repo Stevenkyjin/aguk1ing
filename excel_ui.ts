@@ -15,11 +15,8 @@
 //   PC : 왼쪽 메뉴 (위 네 개 + 스택 관리 · 방송 화면 바로가기)
 // 화면은 비어 있는 틀만 서버에서 그리고, 데이터는 /admin/api/stats 등에서 받아 브라우저가 채운다.
 // 확인·입력은 브라우저 기본 창 대신 아래에서 올라오는 시트(uiSheet)로 받는다.
-import { escapeHtml, scriptJson } from "./shared.ts";
+import { escapeHtml, scriptJson, STACK_ORIGIN } from "./shared.ts";
 import { icon, THEME_CSS, THEME_JS, themeHead } from "./theme.ts";
-
-// 스택 관리 화면 주소.
-const STACK_ORIGIN = "https://agu.thenoir.dev";
 
 const EXCEL_CSS = `
 .topbar { display:flex; align-items:center; gap:6px; min-height:60px; }
@@ -108,8 +105,8 @@ button.amount:hover { background:var(--c-btn); }
 const SCRIPT = String.raw`
 (function () {
   const CFG = JSON.parse(document.getElementById("cfg").textContent);
-  const CH = CFG.channel, EMOJIS = CFG.emojis;
-  const API = "/admin/api/";
+  const CH = CFG.channel, EMOJIS = CFG.emojis, BASE = CFG.basePath || "";
+  const API = BASE + "/admin/api/";
   const PERIODS = [["오늘","오늘"],["어제","어제"],["이번주","이번 주"],["지난주","지난주"],["이번달","이번 달"],["지난달","지난달"],["정산이후","정산 이후"],["전체","전체"]];
   const KIND = {
     "추가": { hue: 4, icon: "plus" }, "차감": { hue: 2, icon: "minus" }, "삭제": { hue: 2, icon: "trash" },
@@ -466,7 +463,7 @@ const SCRIPT = String.raw`
 
   // ── 바꾸기: 명령 · 금액 · 이름 · 이모지 ──
   async function act(q, doneTitle) {
-    const r = await post("/admin?ch=" + encodeURIComponent(CH) + "&q=" + encodeURIComponent(q));
+    const r = await post(BASE + "/admin?ch=" + encodeURIComponent(CH) + "&q=" + encodeURIComponent(q));
     if (!r.ok) { toast("처리하지 못했어요", r.text); return; }
     toast(doneTitle || "처리했어요", r.text);
     load();
@@ -644,10 +641,12 @@ const SCRIPT = String.raw`
 export function renderExcelPage(
   channel: string,
   emojis: string[],
+  basePath = "",
 ): string {
+  const base = basePath.replace(/\/+$/, "");
   const ch = escapeHtml(channel);
   const q = encodeURIComponent(channel);
-  const cfg = scriptJson({ channel, emojis });
+  const cfg = scriptJson({ channel, emojis, basePath: base });
   const tab = (id: string, ico: string, label: string) =>
     `<button class="tab" type="button" role="tab" data-tab="${id}" aria-selected="false">${icon(ico)}<span>${label}</span></button>`;
 
@@ -672,7 +671,7 @@ ${themeHead()}
 </nav>
 <main class="app">
   <header class="topbar">
-    <form class="ch-form" method="get" action="/admin">
+    <form class="ch-form" method="get" action="${escapeHtml(base)}/admin">
       <input class="ch-input" name="ch" value="${ch}" aria-label="채널" autocomplete="off">
     </form>
     <button class="icon-btn" id="refreshBtn" type="button" aria-label="다시 불러오기" title="다시 불러오기">${icon("refresh")}</button>
