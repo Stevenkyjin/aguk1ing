@@ -53,15 +53,8 @@
 //   되돌릴 기록 뒤에 같은 이름의 삭제·초기화(되돌리지 않은 것)가 있으면, 현재 표는 그대로 두고 기록만 되돌린다.
 //   (예전에는 초기화 뒤 새로 쌓인 금액에서 빼서, 어제 기록을 되돌리면 오늘 금액이 깎였다)
 //
-// key 는 공용 key(EXCEL_API_SECRET/STACK_API_SECRET) 외에 채널 전용 key 도 받는다.
-// 채널 전용 key 는 스택 관리자 화면 ⚙️ 설정에서 만들며, 그 채널에만 통한다.
-//
-// 명령(?q=)은 아무나 실행할 수 없다. 둘 중 하나가 필요하다.
-//   1) 관리자 로그인 + 같은 화면(/admin)에서 보낸 POST 요청
-//   2) API Key : 헤더 x-excel-key 또는 ?key= (EXCEL_API_SECRET, 없으면 STACK_API_SECRET)
-// Nightbot 등 외부 연동은 urlfetch라 헤더를 못 보내므로 URL 끝에 &key=<비밀키> 를 붙여야 한다. (정상)
-// 서버 간 호출은 헤더 권장. 채널 전용 key로 blast radius를 채널 하나로 제한하고,
-// 노출이 의심되면 관리자 화면에서 다시 만들 것.
+// 공개 명령과 타이머는 선택한 채널의 전용 키와 사용 허용 상태를 먼저 확인한다.
+// 관리자 화면의 명령은 로그인과 별도의 관리자 요청 검사를 거친다.
 import { getBlobStore, getSqliteClient } from "./storage.ts";
 import { authorizeChannelAccess } from "./channel_access.ts";
 import { COPYRIGHT_NOTICE } from "./integrity.ts";
@@ -83,6 +76,7 @@ import {
   formatKstTime,
   isSafeChannelName,
   isSafeItemName,
+  nightbotRequestKind,
   normalizeChannel,
   ownValue,
   PRIMARY_CHANNEL,
@@ -2044,7 +2038,8 @@ async function handleExcelRequest(req: Request, q: string | null, basePath = "")
     }
 
     if (q !== null) {
-      if (!isAdminPath && !req.headers.get("nightbot-user") && !isNightbotTimer(req)) {
+      const kind = nightbotRequestKind(req);
+      if (!isAdminPath && kind === "direct") {
         return textResponse("");
       }
 
@@ -2071,7 +2066,7 @@ async function handleExcelRequest(req: Request, q: string | null, basePath = "")
         // 엑셀봇이 꺼져 있으면 점검 안내만. 타이머는 빈 답 (채팅에 안 나옴)
         if (isExcelOff(await getMaintenanceState(await excelBlob()), channel)) {
           return textResponse(
-            isNightbotTimer(req) ? "" : EXCEL_MAINTENANCE_MESSAGE,
+            kind === "timer" ? "" : EXCEL_MAINTENANCE_MESSAGE,
           );
         }
       }

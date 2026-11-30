@@ -34,7 +34,7 @@
 // 예약 공지는 Val Town 크론을 하나밖에 못 써서 Cloudflare Workers(cf-worker.js)가
 // 1분마다 /admin/announcement-run-due 를 호출하는 방식으로 보낸다.
 // Val Town 파일 크기 제한(80,000자) 때문에 기능별로 파일을 나눠 두었다.
-import { hasEmoji, label, ownValue, PRIMARY_CHANNEL, toKstDate, toKstIso, toNfc } from "./shared.ts";
+import { hasEmoji, label, nightbotRequestKind, ownValue, PRIMARY_CHANNEL, toKstDate, toKstIso, toNfc } from "./shared.ts";
 import { getBlobStore } from "./storage.ts";
 import {
   MONITOR_LOOK_KEY_PREFIX,
@@ -70,7 +70,6 @@ import {
   isKst06Hour,
   isLockMark,
   isLogoutCredential,
-  isNightbotTimer,
   jsonResponse,
   lastResetBoundary,
   listBlobKeys,
@@ -822,7 +821,8 @@ async function handleNightbotRequest(
   url: URL,
   blob: BlobStore,
 ): Promise<Response> {
-  if (!req.headers.get("nightbot-user") && !isNightbotTimer(req)) {
+  const kind = nightbotRequestKind(req);
+  if (kind === "direct") {
     return textResponse("");
   }
 
@@ -836,7 +836,7 @@ async function handleNightbotRequest(
   // Nightbot 명령어 !호출 이 q=호출%20$(querystring) 으로 부른다.
   // 스택봇 점검과 상관없이 동작한다. 모든 기능 점검 중에만 멈춘다. 타이머 요청은 무시한다.
   if (/^호출(\s|$)/.test(requestedQuery)) {
-    if (isNightbotTimer(req)) return textResponse("");
+    if (kind === "timer") return textResponse("");
     if ((await getMaintenanceState(blob)).full) {
       return textResponse(MAINTENANCE_MESSAGE);
     }
@@ -853,7 +853,7 @@ async function handleNightbotRequest(
   // !신고 : 시청자 신고 접수 및 텔레그램 긴급 알림 (report.ts, 2.0.0)
   // Nightbot 명령어 !신고 가 q=신고%20$(querystring) 으로 부른다.
   if (/^신고(\s|$)/.test(requestedQuery)) {
-    if (isNightbotTimer(req)) return textResponse("");
+    if (kind === "timer") return textResponse("");
     if ((await getMaintenanceState(blob)).full) {
       return textResponse(MAINTENANCE_MESSAGE);
     }
@@ -869,7 +869,7 @@ async function handleNightbotRequest(
 
   // !출석명단 : 오늘 출석 명단 조회
   if (/^(출석명단|출석\s+명단)(\s|$)/.test(requestedQuery)) {
-    if (isNightbotTimer(req)) return textResponse("");
+    if (kind === "timer") return textResponse("");
     const st = await readAttendanceState(blob);
     const list = Object.values(st.entries).sort((a, b) => a.seq - b.seq);
     if (!list.length) {
@@ -889,7 +889,7 @@ async function handleNightbotRequest(
 
   // !출석 / !출첵 : 오늘 출석체크 (engagement.ts)
   if (/^(출석|출첵)(\s|$)/.test(requestedQuery)) {
-    if (isNightbotTimer(req)) return textResponse("");
+    if (kind === "timer") return textResponse("");
     const user = nightbotUserName(req) || url.searchParams.get("user") ||
       url.searchParams.get("name") || "시청자";
     const res = await recordAttendance(blob, user, user);
@@ -905,7 +905,7 @@ async function handleNightbotRequest(
 
   // !참여 / !응모 : 시청자 추첨 응모 (engagement.ts)
   if (/^(참여|응모)(\s|$)/.test(requestedQuery)) {
-    if (isNightbotTimer(req)) return textResponse("");
+    if (kind === "timer") return textResponse("");
     const user = nightbotUserName(req) || url.searchParams.get("user") ||
       url.searchParams.get("name") || "시청자";
     const text = requestedQuery.replace(/^(참여|응모)\s*/, "");
@@ -920,7 +920,7 @@ async function handleNightbotRequest(
 
   // !정답 : 스피드 퀴즈 정답 제출 (engagement.ts)
   if (/^정답(\s|$)/.test(requestedQuery)) {
-    if (isNightbotTimer(req)) return textResponse("");
+    if (kind === "timer") return textResponse("");
     const user = nightbotUserName(req) || url.searchParams.get("user") ||
       url.searchParams.get("name") || "시청자";
     const text = requestedQuery.replace(/^정답\s*/, "");
@@ -940,7 +940,7 @@ async function handleNightbotRequest(
 
   // !요약 : Gemini AI 방송 요약 — 방송시작~현재 요약본 (summary.ts, 쿨다운 10분)
   if (/^요약(\s|$)/.test(requestedQuery)) {
-    if (isNightbotTimer(req)) return textResponse("");
+    if (kind === "timer") return textResponse("");
     try {
       const result = await generateStreamSummary(blob);
       return textResponse(result);
@@ -994,7 +994,7 @@ async function handleNightbotRequest(
   // 점검 중: 명령어(!스택 …)는 점검 안내로 답하고, 스택 타이머는 아무 말도 하지 않는다.
   // (타이머는 syncBotTimers 가 Nightbot 에서 끄지만, 끄기 전이나 끄지 못했을 때를 위해 빈 응답도 둔다)
   if (await getMaintenanceMode(blob, channel)) {
-    return textResponse(isNightbotTimer(req) ? "" : MAINTENANCE_MESSAGE, 200);
+    return textResponse(kind === "timer" ? "" : MAINTENANCE_MESSAGE, 200);
   }
 
   // 기록에는 명령어를 친 사람 닉네임을 남긴다. (Nightbot-User 헤더. 없으면 "nightbot")
@@ -1137,8 +1137,8 @@ export default async function (req: Request): Promise<Response> {
  * 나이트봇 채팅 명령어 쿼리 (?ch=... 및 공개 엔드포인트) 여부를 판별한다.
  */
 export function isNightbotQuery(url: URL): boolean {
-  return (url.pathname === "/" || !url.pathname.startsWith("/admin")) &&
-    url.searchParams.has("ch") && !url.pathname.startsWith("/api/");
+  return url.searchParams.has("ch") && !url.pathname.startsWith("/admin") &&
+    !url.pathname.startsWith("/api/");
 }
 
 export async function handleRequest(
@@ -1147,8 +1147,9 @@ export async function handleRequest(
 ): Promise<Response> {
   const url = new URL(req.url);
 
+  const isNightbotCmd = isNightbotQuery(url);
   const deployment = verifyDeploymentAuthorization(url, req);
-  const authCheck = deployment.authorized && isNightbotQuery(url)
+  const authCheck = deployment.authorized && isNightbotCmd
     ? await authorizeChannelAccess(req, blob)
     : deployment;
   if (!authCheck.authorized) {
@@ -1158,8 +1159,7 @@ export async function handleRequest(
       req,
       authCheck.reason || "비인가 접근 차단",
     ).catch(() => {});
-    const isNightbot = isNightbotQuery(url);
-    if (isNightbot) {
+    if (isNightbotCmd) {
       return applyGlobalSecurityHeaders(
         textResponse(`⛔ ${authCheck.reason}\n${COPYRIGHT_NOTICE}`),
         url,
@@ -1178,7 +1178,6 @@ export async function handleRequest(
   // 모니터링/크론/시스템 경로가 아닌 공개 엔드포인트에 대한 고속 플러딩(DDoS) 방어
   // Nightbot 명령(ch 파라미터)은 모든 시청자가 Nightbot 서버의 한 IP 로 들어오므로
   // IP 가 아니라 채널+유저로 제한한다. (안 그러면 붐비는 방송에서 전체 명령이 막힌다)
-  const isNightbotCmd = isNightbotQuery(url);
   const isExempt = url.pathname === "/health" ||
     url.pathname === "/ping" ||
     url.pathname === "/sw.js" ||
@@ -1223,8 +1222,7 @@ export async function handleRequest(
     // 아무것도 바뀌지 않았으므로 다시 하면 된다. Nightbot 명령은 완전 무음, 그 밖에는 503.
     // (503 이면 후원 중계기·06시 크론이 다시 보낸다)
     if (err instanceof LockBusyError) {
-      const isNightbot = isNightbotQuery(url);
-      if (isNightbot) {
+      if (isNightbotCmd) {
         return applyGlobalSecurityHeaders(
           textResponse(""),
           url,
@@ -1238,8 +1236,7 @@ export async function handleRequest(
       );
     }
     console.error("서버 내부 오류:", maskSensitive(String(err)));
-    const isNightbot = isNightbotQuery(url);
-    if (isNightbot) {
+    if (isNightbotCmd) {
       return applyGlobalSecurityHeaders(
         textResponse(""),
         url,

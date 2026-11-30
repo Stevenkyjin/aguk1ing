@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+- 스택과 엑셀의 Nightbot 요청 구분 및 변경 권한 판정을 공통화하고 채팅·타이머·직접 호출의 기존 동작을 회귀 검사로 확인한다.
+- 채널 키 안내와 운영 가이드에 통합 `/excel` 경로, 채팅 중지 방법, 일일 초기화와 1분 공지의 실행 조건을 반영한다.
+
 ## [2.4.31] - 2026-11-28
 
 ### Added

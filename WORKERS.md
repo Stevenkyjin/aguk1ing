@@ -1,7 +1,7 @@
 # 외부 Workers (Cloudflare)
 
 Vercel 백엔드(`https://agu.thenoir.dev`)와 함께 도는 Cloudflare Workers. 장애 대응·인수인계용으로 동작 계약만 정리한다.
-현재 가동 워커는 3개다 (2026-11-19 기준):
+이 문서가 다루는 워커는 다음 3개다. 실제 가동 여부는 각 워커의 배포와 실행 기록에서 확인한다.
 
 1. **aguking-announce-cron** — 1분 크론 (핵심)
 2. **toonation-listener** — 후원 중계 (핵심)
@@ -19,14 +19,11 @@ Vercel 백엔드(`https://agu.thenoir.dev`)와 함께 도는 Cloudflare Workers.
   (헤더 `x-announcement-key: <ANNOUNCEMENT_CRON_SECRET>`)
 - 받는 쪽이 한 번에 처리한다: 예약 공지 발송 + 방송 시간 알림(리방)·방송 시작/종료·결산 + 엑셀 자동 타이머 + 상태 점검
   (`main.ts` → `handleAnnouncementRunDue`, `announce.ts`, `syncExcelTimer`, `checkHealth`)
-- 1.9.x ~ 2.4.26: 같은 run-due 안에서 라이브 채팅도 처리한다 — 채팅 폴링(하이라이트 액기스 선별 및 화력 점수 기반 보존, 투표, 명령통계, 시청자 신고 무응답/중복 방지, 스피드 퀴즈 감지, 출석/추첨 수집, 단시간 동일/유사 문장 도배 자동 3단계 채금),
+- 라이브 채팅 수집(`YT_CHAT_ENABLED=1`)을 켜면 같은 run-due 안에서 라이브 채팅도 처리한다 — 채팅 폴링(하이라이트 액기스 선별 및 화력 점수 기반 보존, 투표, 명령통계, 시청자 신고 무응답/중복 방지, 스피드 퀴즈 감지, 출석/추첨 수집, 단시간 동일/유사 문장 도배 자동 3단계 채금),
   `YT_MOD_ENABLED` 위반 신고, `YT_AUTO_TIMEOUT` 자동 채금, `YT_VOD_COMMENT` 방송 종료 후 VOD 하이라이트 댓글(수맘 제외).
   모두 실패해도 run-due 본 작업(공지·타이머)은 계속된다. 유튜브 호출은 모더레이터 OAuth 토큰을 쓴다. (`ytchat.ts` · `youtube_mod.ts`)
-- 확인된 동작 (외부에서 호출해 검증):
-  - `GET /` → 상태 문구 ("예약 공지 발송기가 동작 중입니다…")
-  - `GET /?key=<키>` → 키가 맞으면 run-due 1회 실행, 틀리면 403 (지금 배포된 코드)
-  - 직접 실행은 `POST /` + 헤더 `x-announcement-key` 로만 지원,
-    `GET /?key=` 는 실행하지 않는다. (주소에 실린 키가 기록·로그에 남고, 링크만 눌러도 실행되던 문제 방어) 키 비교는 같은 시간 비교.
+- `GET /`은 상태 문구를 반환한다. `?key=`가 붙은 GET 요청도 상태 조회다.
+- 수동으로 공지를 실행하려면 `POST /`에 `x-announcement-key` 헤더가 필요하다. 키가 일치하지 않으면 403, GET·POST 외의 메서드는 405다. [공지 Worker 소스](https://github.com/Stevenkyjin/aguk1ing_cloudflare/blob/main/aguking-announce-cron/src/index.js)
 - 멈추면: 예약 공지·엑셀 자동 타이머가 안 돌고, 상태 점검이 "Cloudflare 크론이 멈췄어요"로 알린다.
   (5분 이상 수신 없으면 문제. `ops.ts` runDue)
 - 키 불일치 시: Vercel 서버가 403을 돌려준다. 양쪽 `ANNOUNCEMENT_CRON_SECRET`이 같은지 확인할 것.

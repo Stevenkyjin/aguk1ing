@@ -18,6 +18,7 @@ import {
   type BlobListEntry,
   type BlobStore,
   isSafeChannelName,
+  nightbotRequestKind,
   normalizeChannel,
   ownValue,
   PRIMARY_CHANNEL,
@@ -905,8 +906,8 @@ function nightbotUserParams(req: Request): URLSearchParams | null {
 const EDIT_LEVELS = new Set(["owner", "moderator", "regular"]);
 
 export function canEditFromNightbot(req: Request): boolean {
-  if (isNightbotTimer(req)) return false;
-  if (!req.headers.get("nightbot-user")) return true;
+  const kind = nightbotRequestKind(req);
+  if (kind !== "command") return kind === "direct";
   const level = (nightbotUserParams(req)?.get("userLevel") || "").trim()
     .toLowerCase();
   return EDIT_LEVELS.has(level);
@@ -916,20 +917,12 @@ export function canEditFromNightbot(req: Request): boolean {
 // Nightbot-User 는 사람이 명령어를 쳤을 때만 붙인다. (docs.nightbot.tv/variables/urlfetch)
 // 그래서 "채널 헤더는 있고 사용자 헤더는 없음" = 타이머. key 로 직접 부른 요청(헤더 둘 다 없음)은 타이머가 아니다.
 export function isNightbotTimer(req: Request): boolean {
-  return !!req.headers.get("nightbot-channel") &&
-    !req.headers.get("nightbot-user");
+  return nightbotRequestKind(req) === "timer";
 }
 
-// 봇 켜고 끄기(!스택 온/오프 · !엑셀 온/오프)는 방장·모더레이터·Nightbot 레귤러만. (시청자는 무응답)
-// key 로 직접 부른 요청(헤더 없음)은 허용하고, 타이머가 부른 것은 막는다.
-const TOGGLE_LEVELS = new Set(["owner", "moderator", "regular"]);
-
+// !스택·!엑셀의 점검 전환과 장부 변경에는 같은 Nightbot 등급이 필요하다.
 export function canToggleFromNightbot(req: Request): boolean {
-  if (isNightbotTimer(req)) return false;
-  if (!req.headers.get("nightbot-user")) return true;
-  const level = (nightbotUserParams(req)?.get("userLevel") || "").trim()
-    .toLowerCase();
-  return TOGGLE_LEVELS.has(level);
+  return canEditFromNightbot(req);
 }
 
 // "온"/"on" → true, "오프"/"off" → false, 그 밖에는 null

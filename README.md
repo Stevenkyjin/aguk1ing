@@ -18,22 +18,18 @@
 
 ---
 
-> [!NOTE]  
-> **현재 운영 버전: `Ver. 2.4.31 (2026.11.28 점검 · Vercel Production: agu.thenoir.dev)`**
-> - **공식 도메인**: `https://agu.thenoir.dev` (Vercel Serverless Node 24 / 통합 `main` + `/excel` 마운트 / Turso libSQL & Upstash KV)  
-> - **운영 원칙**:
->   - **나이트봇 채팅 명령어 & 타이머**: 유효한 채널 전용 키(`channel_keys`)와 Nightbot 요청 헤더(`Nightbot-User` 또는 타이머 `Nightbot-Channel`)가 있는 요청은 **실시간 응답(ON)**하며, 해당 헤더 없는 직접 호출은 200 OK 빈 본문(`""`), 비인가 키/차단 채널은 차단 사유와 저작권 안내를 반환합니다.
->   - **핵심 백엔드 서비스**: 투네이션 후원 자동 적립, OBS 오버레이 3종, 텔레그램 원격 제어, 06:00 KST 스택 초기화, 1분 공지 크론, 도배 3단계 자동 채금은 **전면 가동(ON)** 상태입니다.
->   - **영구 제외 기능**: 수맘 랭킹 및 시청 체류시간 집계는 **영구 제외(OFF)**를 엄격히 유지합니다.
-> - 상세 동작 명세는 [`operation_Guide.md`](./operation_Guide.md)(나이트봇 운영 가이드 & 런북), [`CHANNEL_KEYS.md`](./CHANNEL_KEYS.md)(채널 전용 키 계약), [`WORKERS.md`](./WORKERS.md)(외부 워커 연동 계약), [`AGENTS.md`](./AGENTS.md)(개발자 및 에이전트 가이드), [`VERCEL_MIGRATION.md`](./VERCEL_MIGRATION.md)(Vercel 이전 가이드)를 참고하세요.  
-> - 시스템 복구 상세 내역은 [**`RESTORATION_WORKBOOK_20261104.md`**](./RESTORATION_WORKBOOK_20261104.md)를 참고합니다.
+> **소스 버전 v2.4.31 · 문서 점검 2026-12-01**
+>
+> 공식 주소는 `https://agu.thenoir.dev`입니다. 기본 Vercel 빌드는 Node.js 24에서 스택 `/`과 엑셀 `/excel/`을 함께 제공합니다.
+>
+> 운영자는 [나이트봇 운영 가이드](./operation_Guide.md)와 [채널 키 관리](./CHANNEL_KEYS.md)에서 등록 URL과 기대 응답을 확인할 수 있습니다. 배포·OAuth 설정은 [Vercel 가이드](./VERCEL_MIGRATION.md), 외부 연동은 [Workers 문서](./WORKERS.md), 개발 규칙은 [AGENTS.md](./AGENTS.md)에 있습니다.
 
 ---
 
 ## 📌 목차 (Table of Contents)
 
 1. [시스템 아키텍처](#-시스템-아키텍처-system-architecture)
-2. [현재 시스템 상태 요약](#-현재-시스템-상태-요약-v2431)
+2. [기능과 실행 조건](#-기능과-실행-조건)
 3. [핵심 기능 안내](#-핵심-기능-key-features)
    - [채널 잠금 (Channel-Lock) & 라이선스 가드](#1-채널-잠금-channel-lock--라이선스-가드)
    - [유튜브 스튜디오 영구 차단 대조기](#2-유튜브-스튜디오-영구-차단-대조기-match-tool)
@@ -51,81 +47,40 @@
 
 ---
 
-## 🏛️ 시스템 아키텍처 (System Architecture)
+## 🏛 시스템 아키텍처 (System Architecture)
 
-Aguking Stack은 외부 웹훅, 1분 크론, 채팅 폴링, 서버리스 스토리지(Blob & SQLite) 간 유기적인 데이터 파이프라인으로 구성되어 있습니다.
+Vercel이 스택과 엑셀 HTTP 요청을 받아 처리합니다. Cloudflare의 1분 공지와 Vercel의 일일 초기화는 각각 다른 경로를 호출합니다.
 
 ```mermaid
-flowchart TB
-    subgraph Clients["외부 진입점 (Clients & Webhooks)"]
-        YT["YouTube Live Chat"]
-        NB["Nightbot (urlfetch)"]
-        TN["Toonation (웹소켓)"]
-        TG["Telegram (웹훅/관리자)"]
-    end
-
-    subgraph Edge["Cloudflare Workers (Edge Infrastructure)"]
-        CF_CRON["aguking-announce-cron<br>(1분 주기 핑)"]
-        CF_TOON["toonation-listener<br>(Durable Object 큐)"]
-        CF_MON["aguking-health-monitor<br>(24시간 3각 감시망)"]
-    end
-
-    subgraph Core["Vercel Serverless / Edge Core (agu.thenoir.dev)"]
-        GUARD["integrity.ts<br>(Channel-Lock / agu.thenoir.dev)"]
-        AUTH["core.ts<br>(PBKDF2 / CSRF / Rate-Limit)"]
-        ROUTER{"main.ts 라우터"}
-        
-        MOD["youtube_mod.ts<br>(차단 대조 / 채금)"]
-        ENG["engagement.ts<br>(퀴즈 / 출석 / 활력)"]
-        DON["donation.ts<br>(스택 적립 / 공배수)"]
-        NOTIFY["notify.ts<br>(텔레그램 카드 알림)"]
-    end
-
-    subgraph Storage["영속 데이터 계층 (Persistence - storage.ts)"]
-        BLOB[("Vercel KV / Upstash / Blob<br>(스택 장부 / 분산 락)")]
-        SQLITE[("Turso libSQL / SQLite<br>(게스트 엑셀 / 영구차단 DB)")]
-    end
-
-    YT --> CF_CRON
-    TN --> CF_TOON
-    NB --> GUARD
-    TG --> GUARD
-
-    CF_CRON -->|POST /admin/run-due| GUARD
-    CF_TOON -->|POST /api/donation| GUARD
-
-    GUARD --> AUTH --> ROUTER
-
-    ROUTER --> MOD
-    ROUTER --> ENG
-    ROUTER --> DON
-    ROUTER --> NOTIFY
-
-    MOD <--> BLOB
-    MOD <--> SQLITE
-    DON <--> BLOB
-    ENG <--> BLOB
+flowchart TD
+    N["Nightbot"] -->|스택 명령·타이머| M["main.ts"]
+    N -->|엑셀 명령·타이머| E["excel.ts"]
+    W["Cloudflare 공지 Worker"] -->|POST /admin/announcement-run-due| M
+    T["투네이션 중계기"] -->|POST /api/donation| M
+    V["Vercel Cron"] -->|GET /api/cron| C["cron.ts"]
+    C -->|POST /api/stack| M
+    M --> J["스택·설정 JSON"]
+    E --> J
+    E --> S["Turso 장부"]
+    M -->|엑셀 백업·복원| S
 ```
+
+메인은 텔레그램 웹훅과 OBS 화면도 제공합니다. JSON 저장소는 기본으로 Turso를 사용하며, KV REST 주소와 토큰을 지정하면 Upstash KV를 사용합니다. [저장소 어댑터](./storage.ts) · [Vercel 진입점](./vercel/entry.ts)
 
 ---
 
-## ⚡ 현재 시스템 상태 요약 (v2.4.31)
+## ⚡ 기능과 실행 조건
 
-수맘 랭킹/체류 시간 집계(영구 제외)를 제외한 **모든 핵심 서비스가 정상 가동(ON)**되어 Vercel 프로덕션 환경(`https://agu.thenoir.dev`)에서 운영 중입니다.
+| 기능 | 소스 기준 동작 | 운영 확인 위치 |
+| --- | --- | --- |
+| 나이트봇 스택·엑셀 | 허용된 채널 키와 Nightbot 헤더로 명령·타이머를 처리합니다. | 채널 설정, 방송 채팅, Nightbot 타이머 |
+| 수맘 랭킹·체류시간 | `!수맘`, `!수맘시청`, `!내시청`, `!내기록`과 VOD 수맘 댓글은 영구 제외입니다. | 채팅 응답 및 VOD 댓글 |
+| 후원 적립·OBS | 후원 중계기를 통해 스택을 갱신하고 `/monitor`, `/goal`, `/draw` 화면을 제공합니다. | 중계기 상태, 후원 이력, OBS 소스 |
+| 일일 초기화·1분 공지 | 스택 초기화는 KST 06시 Vercel Cron, 공지·엑셀 타이머 동기화는 Cloudflare 1분 호출에서 처리합니다. | 채널별 초기화 이력, 공지 처리 기록 |
+| 유튜브 채팅·제재·방송 종료 | 모더레이터 OAuth와 기능 설정에 따라 채팅 수집, 자동 채금, VOD 하이라이트와 결산을 처리합니다. | 관리자 봇 탭, 방송 로그, 결산 알림 |
+| 관리자 도구 | 스튜디오 영구 차단 명단 대조, 텔레그램 원격 관리, 일일 사용량 집계를 제공합니다. | 관리자 화면, 텔레그램, API 탭 |
 
-| 기능 영역 | 컴포넌트 | 현재 상태 | 동작 설명 |
-| :--- | :--- | :---: | :--- |
-| **핵심 보안** | **채널 전용 키 인가** | **🟢 ON** | 메인·엑셀 나이트봇 요청(타이머 포함)은 `channel_keys` 일치 및 `channel_access` 활성 채널만 허용, 비인가 시 차단 사유·저작권 문구 반환 |
-| **관리 도구** | **스튜디오 영구 차단 대조기** | **🟢 ON** | `/admin/youtube-match-bans` 유튜브 스튜디오 명단 대조 및 영구 보존 DB 관리 |
-| **관리 도구** | **텔레그램 원격 봇 명령어** | **🟢 ON** | 봇 알림 및 `/status`, `/today`, `/stack`, `/excel` 등 원격 조작 인터페이스 |
-| **방송 채팅** | **나이트봇 실시간 명령어** | **🟢 ON (Nightbot 헤더 검증)** | `Nightbot-User` 또는 타이머(`Nightbot-Channel`) 요청에 실시간 응답. 해당 헤더 없는 직접 호출은 200 OK 빈 본문 반환 |
-| **방송 채팅** | **수맘 랭킹 / 체류 시간 집계** | **🔴 OFF (영구 제외)** | `!수맘`, `!수맘시청`, `!내시청`, `!내기록`, VOD 수맘 댓글 완전 차단(빈 응답 200 무음) |
-| **후원 연동** | **투네이션 실시간 자동 적립** | **🟢 ON** | 실시간 후원 수신 API 및 스택 자동 가산 정상 가동 |
-| **배경 작업** | **06:00 스택 리셋 & 1분 크론** | **🟢 ON** | 매일 06:00 KST 스택 초기화 및 예약 공지/엑셀 타이머 수신 가동 |
-| **화면 송출** | **OBS 3종 오버레이** | **🟢 ON** | `/monitor`(배지), `/goal`(후원바), `/draw`(추첨기) 정상 송출 |
-| **제재 방어** | **도배 3단계 제재 & 자동 채금** | **🟢 ON** | 9자 이상 반복 도배 3단계 타임아웃 및 3인 이상 신고 누적 자동 채금 |
-| **방송 종료** | **VOD 하이라이트 댓글 & 결산** | **🟢 ON** | 방송 종료 시 타임라인 댓글 생성 및 텔레그램 결산 리포트 발송 (수맘 제외) |
-| **사용량 집계**| **API 탭 및 사용량 지표** | **🟢 ON (Vercel)**| Vercel 일일 서버리스 호출량 및 한도 모니터링 공식 전환 |
+실제 가동 상태는 대상 배포의 SHA, 연결 계정, 채널별 설정과 처리 기록을 대조해 확인합니다.
 
 ---
 
@@ -134,7 +89,7 @@ flowchart TB
 ### 1. 채널 잠금 (Channel-Lock) & 라이선스 가드
 - **파일**: [`integrity.ts`](./integrity.ts), [`main.ts`](./main.ts)
 - **안티-카피 제어 흐름 평탄화**:
-  - 배포 도메인 검사를 유지하며, 메인·엑셀 나이트봇 요청의 사용자별 발급 키가 작동 중일 때만 허용합니다.
+  - 배포 도메인 검사를 유지하며, 메인·엑셀 나이트봇 요청에는 활성 채널의 전용 키를 요구합니다.
   - 기본 인가 채널 목록은 없습니다. 기존 채널명이나 `PRIMARY_CHANNEL`도 키가 없거나 다르면 비인가이며, 비인가 요청마다 차단 사유와 저작권 문구를 반환합니다.
 
 ### 2. 유튜브 스튜디오 영구 차단 대조기 (Match Tool)
@@ -156,7 +111,7 @@ flowchart TB
 - **파일**: [`excel.ts`](./excel.ts), [`excel_ui.ts`](./excel_ui.ts)
 - **원자적 트랜잭션 기반 장부**:
   - Tokyo Turso libSQL SQLite를 백엔드로 사용하여 게스트별 실시간 후원액을 정산합니다.
-  - `매일 06:00 KST` 방송일 변경 시 자동으로 이전 표를 보관하고 신규 표로 리셋하며, 정산 실수 시 "되돌리기(Undo)" 트랜잭션을 지원합니다.
+  - 채널의 자동 비우기가 켜져 있으면 KST 06시 이후 첫 인가된 요청에서 현재 표를 비우고 이력을 남깁니다. 정산 실수는 관리자 이력에서 되돌릴 수 있습니다.
 
 ### 5. 라이브 채팅 제재 & 참여 기능
 - **파일**: [`ytchat.ts`](./ytchat.ts), [`engagement.ts`](./engagement.ts), [`report.ts`](./report.ts)
@@ -204,7 +159,7 @@ flowchart TB
 
 ---
 
-## 🛠️ 환경 변수 체크리스트 (Environment Variables)
+## 🛠 환경 변수 체크리스트 (Environment Variables)
 
 ### 1. 코어 및 Vercel 서버리스 설정
 
@@ -219,9 +174,11 @@ flowchart TB
 | `KV_REST_API_URL` | **선택** | — | Upstash Redis / Vercel KV REST URL (`SCAN` 기반 `list()` 지원, 미설정 시 Turso `app_json_store` 사용) |
 | `KV_REST_API_TOKEN` | **선택** | — | Upstash Redis / Vercel KV REST Token |
 | `PRIMARY_CHANNEL` | 선택 | `암본이수혁aguking` | 시스템 기본 기준 채널 식별자 |
-| `STACK_URL` / `EXCEL_URL` | 선택 | `https://agu.thenoir.dev` | 스택(메인)·엑셀 서비스 주소 (동일 오리진 통합 시 엑셀은 `/excel` 하위 경로 사용) |
-| `CRON_SECRET` | 선택 | — | Vercel 06:00 KST 크론 요청 Bearer 인증 키 (`GET /api/cron`) |
-| `CRON_RESET_ENABLED` | 선택 | `1` | Vercel 06:00 KST 스택 일일 초기화 가동 여부 (`0` 설정 시 비활성화) |
+| `APP_ENTRY` | 선택 | `main` | 기본 빌드에서 스택과 `/excel`을 함께 제공. `excel`은 별도 엑셀 빌드 |
+| `STACK_URL` | 선택 | `https://agu.thenoir.dev` | 메인 서비스 주소 |
+| `EXCEL_URL` | 선택 | 메인 오리진 + `/excel` | 엑셀 링크 생성에 사용할 주소. 별도 프로젝트라면 해당 서비스 주소 지정 |
+| `CRON_SECRET` | 일일 초기화 사용 시 필수 | — | Vercel 06:00 KST 크론 요청 Bearer 인증 키 (`GET /api/cron`) |
+| `CRON_RESET_ENABLED` | 선택 | 활성 | 설정 시 앞뒤 공백을 제거한 `1`만 활성. `0`, 빈 값, `true`는 비활성 |
 | `VERCEL_DAILY_RUNS` | 선택 | `100000` | 일일 Vercel 서버리스 호출 한도 모니터링 기준치 |
 
 ### 2. 외부 서비스 연동
@@ -231,7 +188,7 @@ flowchart TB
 | `TELEGRAM_BOT_TOKEN` | 텔레그램 | 관리자 알림 및 원격 제어 봇 토큰 |
 | `TELEGRAM_CHAT_ID` | 텔레그램 | 알림을 수신할 대화방/그룹 고유 ID |
 | `TELEGRAM_ADMIN_IDS` | 텔레그램 | 원격 제어 명령 및 승인 버튼 클릭 권한자 ID 목록 (쉼표 구분) |
-| `YOUTUBE_CLIENT_ID` / `_SECRET` | YouTube | 모더레이터(스패너) 계정 OAuth 인증 정보 |
+| `YOUTUBE_CLIENT_ID` / `YOUTUBE_CLIENT_SECRET` | YouTube | 모더레이터(스패너) 계정 OAuth 인증 정보 |
 | `YOUTUBE_CHANNEL_ID` | YouTube | 방송 모니터링 대상 채널 고유 ID |
 | `GEMINI_API_KEY` | Google AI | Gemini 기반 실시간 방송 스마트 요약 API 키 |
 
@@ -239,17 +196,9 @@ flowchart TB
 
 ## 🔒 보안 및 동시성 제어 아키텍처
 
-Aguking Stack은 실시간 방송의 특수 환경(순간 트래픽 폭증, 다중 동시 후원)에 대응하기 위해 다층 방어 체계를 갖추고 있습니다.
-
-1. **2중 잠금 (Double-Locking Strategy)**:
-   - **인메모리 락 (`withLocalLock`)**: `AsyncLocalStorage`를 활용하여 비동기 실행 흐름 간 재진입 데드락 방지.
-   - **분산 Blob 리스 (`withBlobLease`)**: 서버리스 인스턴스 간 경쟁 상태를 원천 차단.
-2. **CSRF 3중 검증 체계**:
-   - 브라우저 메타데이터 `Sec-Fetch-Site: cross-site` 즉각 차단.
-   - 관리자 전용 커스텀 헤더 `X-Requested-With: aguking-admin` 대조.
-   - 관리자 세션 쿠키 `SameSite`, `HttpOnly`, `Secure` 격리.
-3. **민감 정보 마스킹 (`maskSensitive`)**:
-   - 에러 로그, 텔레그램 알림 발송 시 토큰, 비밀번호 해시, OAuth 시크릿이 절대 노출되지 않도록 전수 정규식 마스킹 처리.
+- 스택과 장부 변경은 로컬 잠금과 저장소 잠금으로 조정합니다. 메인 공개 명령의 잠금 충돌은 빈 응답, 엑셀 장부 잠금 충돌은 재시도 가능한 HTTP 503으로 처리합니다.
+- 관리자 경로는 Basic 인증을 사용하며, 브라우저에서 보내는 변경 요청은 `sameOrigin()` 검사를 거칩니다.
+- 보안 감사 기록과 알림에서 요청 URL 및 오류의 민감값을 마스킹합니다. [공통 처리](./core.ts) · [알림과 로그](./notify.ts)
 
 ---
 
@@ -257,7 +206,7 @@ Aguking Stack은 실시간 방송의 특수 환경(순간 트래픽 폭증, 다�
 
 - **백업 다운로드**: `GET /admin/backup?safe=1` (Blob 화이트리스트 데이터 + SQLite 4개 테이블 통합 JSON)
 - **트랜잭션 복원**: `POST /admin/restore` (적용 중 오류 발생 시 Blob 및 SQLite 스냅샷 롤백 자동 수행)
-- **상세 복구 절차**: 셧다운된 기능을 원래 상태로 되돌리는 표준 가이드는 [**`RESTORATION_WORKBOOK_20261104.md`**](./RESTORATION_WORKBOOK_20261104.md)를 참조하세요.
+- 배포 복구와 엑셀 되돌리기 절차는 [운영 가이드](./operation_Guide.md#장애-대응과-복구)에 있습니다. 11월 4일 셧다운 당시 작업은 [과거 복구 기록](./RESTORATION_WORKBOOK_20261104.md)에서 확인할 수 있습니다.
 
 ---
 
@@ -267,7 +216,10 @@ Aguking Stack은 실시간 방송의 특수 환경(순간 트래픽 폭증, 다�
 
 ## 🧪 검증
 
+Node.js 24와 Deno 2.x에서 저장소 루트를 기준으로 실행합니다.
+
 ```bash
+npm ci
 deno check --allow-import main.ts excel.ts cron.ts
 deno test -A
 npm run check:vercel

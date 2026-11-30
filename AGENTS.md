@@ -15,5 +15,5 @@ You are an advanced assistant specialized in maintaining and developing the Aguk
 - **보안 및 침해 방어**:
   - 사용자 파라미터(채널/항목/게스트)는 `Object.create(null)` 또는 `ownValue()` / `Object.hasOwn()`을 통해 프로토타입 오염을 방지한다.
   - 로그, 텔레그램 알림, 에러 출력 시 토큰 및 시크릿은 반드시 `maskSensitive()`로 마스킹한다.
-  - 비인가 도메인/채널 호출은 `integrity.ts`의 `verifyDeploymentAuthorization`으로 403 차단 및 침해 로그를 기록한다.
+  - 메인의 배포 도메인은 `verifyDeploymentAuthorization`, 스택·엑셀 공개 명령의 채널 키는 `authorizeChannelAccess`로 확인한다. 거부 시 감사 로그를 기록하고, 나이트봇 요청에는 HTTP 200으로 차단 사유와 저작권 안내를 반환한다. 메인의 일반 경로에서 배포 인가가 실패하면 HTTP 403을 반환한다.
 - **필수 검증**: 코드 수정 후 `deno test -A`, `npm run check:vercel`, `npm run test:vercel`을 실행하고 메인·엑셀 빌드와 실제 실행 경로를 확인한다. 테스트 수를 고정하지 않으며, 실행하지 못한 검사는 원인과 함께 보고한다.

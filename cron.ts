@@ -8,8 +8,7 @@
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  */
 
-// cron.ts — 매일 06:00 KST 스택 초기화 (시간 기준, B)
-// Val Town Cron 스케줄은 지금 설정 그대로 두면 된다. (UTC 기준 0 21 * * * = KST 06:00)
+// cron.ts — Vercel이 매일 UTC 21:00 (KST 06:00)에 /api/cron을 호출한다.
 //
 // - main.ts 의 /api/stack 에 trigger:"daily-reset" 으로 초기화를 요청한다.
 //   → History에 "자동초기화(06시)"로 기록된다.
@@ -94,8 +93,7 @@ async function resetChannel(channel: string): Promise<{ ok: boolean; detail: str
   return { ok: false, detail };
 }
 
-// ── [기능 OFF] 매일 06:00 스택 자동 초기화 크론 전면 비활성화 (2.4.22) ──
-// 2.4.24 시스템 복구: 06:00 KST 스택 자동 초기화 크론 활성화 (기본값 true)
+// 미설정 시 활성화한다. 환경변수를 지정하면 공백 제거 후 "1"일 때만 실행한다.
 export const CRON_RESET_DEFAULT = true;
 
 export function cronResetEnabled(): boolean {
@@ -109,7 +107,7 @@ export async function runCron(_interval?: unknown) {
     console.log("[cron] 스택 자동 초기화 크론이 전면 비활성화(OFF)되어 즉시 종료합니다.");
     return;
   }
-  // 매일 06:00 KST 시간대가 아니면 즉시 건너뜀 (Val Town 크론이 매시간 또는 잘못 트리거되어도 오작동 방지)
+  // 예약이 지연되거나 수동으로 호출되어도 KST 06시 시간대에만 초기화한다.
   if (!isKst06Hour()) {
     const kstH = toKstDate().getUTCHours();
     console.log(`[cron] 현재 시각(${kstH}시 KST)은 스택 자동 초기화 시각(06시 KST)이 아니므로 안전하게 건너뜁니다.`);

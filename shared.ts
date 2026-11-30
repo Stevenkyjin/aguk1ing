@@ -22,6 +22,11 @@ export type BlobStore = {
   list?: (prefix?: string) => Promise<BlobListEntry[]>;
 };
 
+export function nightbotRequestKind(req: Request): "command" | "timer" | "direct" {
+  if (req.headers.get("nightbot-user")) return "command";
+  return req.headers.get("nightbot-channel") ? "timer" : "direct";
+}
+
 export const EXCEL_TABLES = [
   "excel_items",
   "excel_logs",
