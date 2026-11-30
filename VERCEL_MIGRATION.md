@@ -11,6 +11,12 @@
 
 실제 채금·숨김·댓글 작성처럼 방송에 영향을 주는 확인은 실행 전에 승인받습니다. 관리자 인증 없는 상태에서는 현재 연결 계정이나 권한 점검 완료 여부를 확인할 수 없습니다.
 
+## 배포 방식
+
+기본 `APP_ENTRY=main` 빌드는 메인 `/`과 엑셀 `/excel/`을 한 프로젝트에서 제공합니다. 별도 엑셀 서비스를 빌드할 때는 `APP_ENTRY=excel`을 지정하고 엑셀의 루트 `/`를 사용합니다. 통합 배포에서는 `EXCEL_URL`을 비우면 `STACK_URL` 오리진의 `/excel`이 엑셀 링크에 붙습니다.
+
+`vercel.json`은 `git.deploymentEnabled.main`을 `false`로 설정합니다. `main` 병합 후 Production 반영 여부는 Vercel에서 공식 도메인이 가리키는 배포 SHA로 확인합니다. [Vercel 설정](./vercel.json) · [요청 경로와 운영 점검](./operation_Guide.md)
+
 ## 유지하는 실행 구성
 
 | 구성 | 역할 |

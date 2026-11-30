@@ -127,14 +127,13 @@ Deno.test("audit notification: outgoing Telegram body contains no query or refle
   }
 });
 
-Deno.test("excel audit: missing, wrong, cross-channel, blocked keys are recorded; allowed request stays silent", async () => {
+Deno.test("excel audit: missing, wrong, cross-channel, blocked keys are recorded; allowed headerless query stays silent", async () => {
   const blob = createMockBlob();
   await blob.setJSON("channel_keys", { test: "fixture-channel-key-123", other: "fixture-other-key-456" });
   await blob.setJSON("channel_access", { test: { user: "fixture", status: "active" } });
   useExcelDbForTest({ execute: async () => ({ rows: [] }), batch: async () => [] }, blob);
-  const names = ["TELEGRAM_BOT_TOKEN", "EXCEL_CHAT_COMMANDS_ENABLED"];
-  const previous = names.map((name) => Deno.env.get(name));
-  names.forEach((name) => Deno.env.delete(name));
+  const token = Deno.env.get("TELEGRAM_BOT_TOKEN");
+  Deno.env.delete("TELEGRAM_BOT_TOKEN");
   try {
     for (const key of ["", "fixture-wrong-key", "fixture-other-key-456"]) {
       const url = "https://example.test/?ch=test&q=today&key=" + key;
@@ -161,7 +160,7 @@ Deno.test("excel audit: missing, wrong, cross-channel, blocked keys are recorded
       assertEquals(errors.join("").includes("fixture-channel-key-123"), false);
     } finally { console.error = originalError; }
   } finally {
-    names.forEach((name, i) => previous[i] === undefined ? Deno.env.delete(name) : Deno.env.set(name, previous[i]!));
+    if (token !== undefined) Deno.env.set("TELEGRAM_BOT_TOKEN", token);
   }
 });
 

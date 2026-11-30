@@ -11,6 +11,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "chore/runtime-docs-cleanup": false,
       "fix/security-audit-redaction-20261122": false,
       "main": false
     }

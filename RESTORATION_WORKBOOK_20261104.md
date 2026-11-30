@@ -1,6 +1,8 @@
 # 2026-11-04 시스템 원상 복구 작업지시서 (Restoration Runbook)
 
-이 문서는 과거 셧다운 복구 기록입니다. Val Town 및 `val.run` 대상 배포·복구 절차는 폐기했으며 재실행하지 않습니다. 현재 운영 구성과 남은 YouTube 인증 확인은 [VERCEL_MIGRATION.md](./VERCEL_MIGRATION.md)를 따릅니다. 아래의 과거 가동 상태는 현재 운영 상태를 재검증한 결과가 아닙니다.
+**보관 기록 · v2.4.26 당시 절차**
+
+아래의 채팅 플래그, Val Town 주소, 배포 절차와 가동 상태는 당시 기록입니다. 현재 채널 키·타이머·점검 방법은 [나이트봇 운영 가이드](./operation_Guide.md), 배포 방식과 OAuth는 [Vercel 운영 문서](./VERCEL_MIGRATION.md)를 따릅니다.
 
 > **작성 일자**: 2026년 11월 4일 (최종 갱신: 2026년 11월 19일 v2.4.26 반영)  
 > **작성자**: Stevenkyjin / Antigravity AI  
@@ -165,7 +167,7 @@
 `POST /start` 엔드포인트를 호출하여 대기 모드를 풀고 투네이션 웹소켓을 다시 엽니다:
 ```bash
 curl.exe -i -s -X POST "https://toonation-listener.qscesz0102.workers.dev/start" \
-  -H "x-control-key: shutdown_control_key_20261104"
+  -H "x-control-key: <관리 키>"
 ```
 * **정상 응답 확인**: `{"ok":true,"connected":true,"connecting":false,"stopped":false}`
 
@@ -266,6 +268,6 @@ curl.exe -i -s -X POST "https://toonation-listener.qscesz0102.workers.dev/start"
 
 ## 6. 비상 셧다운 재적용 (Emergency Shutdown)
 만약 복구 후 다시 모든 기능을 전면 정지해야 할 경우:
-1. `toonation-listener`: `curl.exe -X POST "https://toonation-listener.qscesz0102.workers.dev/stop" -H "x-control-key: shutdown_control_key_20261104"`
+1. `toonation-listener`: `curl.exe -X POST "https://toonation-listener.qscesz0102.workers.dev/stop" -H "x-control-key: <관리 키>"`
 2. `aguk1ing` (Val Town): `main.ts` / `cron.ts` / `notify.ts`의 플래그를 `false`로 되돌리고 배포.
 3. `aguk1ing_cloudflare`: `wrangler.jsonc`의 `crons`를 `[]`로 변경 후 재배포.
