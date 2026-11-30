@@ -59,7 +59,7 @@ Deno.test("요약 force: 인증 없는 요청과 위조 Nightbot 등급을 거�
   }
 });
 
-Deno.test("인가된 채널의 요약 명령은 나이트봇 비활성화로 200 무음 반환", async () => {
+Deno.test("채널 키가 유효해도 Nightbot 헤더가 없는 요약 조회는 HTTP 200 빈 본문을 반환한다", async () => {
   const { blob } = memoryBlob({
     channel_keys: { [PRIMARY_CHANNEL]: "summary-channel-key" },
     [SUMMARY_COOLDOWN_KEY]: {
