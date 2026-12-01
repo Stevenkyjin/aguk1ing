@@ -27,3 +27,25 @@ jobs:
 
       - name: 회귀 테스트 실행
         run: deno test --allow-env --allow-import --allow-net --allow-read *_test.ts
+
+  vercel:
+    name: Node 24 · Vercel
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check:vercel
+      - run: npm run test:vercel
+      - name: 통합 main 빌드
+        run: npm run build
+        env:
+          APP_ENTRY: main
+      - name: 독립 excel 빌드
+        run: npm run build
+        env:
+          APP_ENTRY: excel

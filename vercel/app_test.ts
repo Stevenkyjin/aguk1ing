@@ -1,4 +1,4 @@
-// 2026.12.01 Ver. 2.4.32
+// 2026.12.01 Ver. 2.4.33
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
@@ -154,6 +154,19 @@ test("actual application bundles preserve authentication, live commands, cross-l
         }
       }
       if (app === "main") {
+        const beforeDonationKey = process.env.DONATION_API_SECRET;
+        process.env.DONATION_API_SECRET = "fixture-receipt-only";
+        try {
+          const receipt = await web(new Request(origin + "/api/donation/receipts", {
+            method: "POST", headers: { "x-donation-key": "fixture-receipt-only", "content-type": "application/json" },
+            body: JSON.stringify({ channel: "test", ids: ["00000000000000000000000000000001"] })
+          }));
+          assert.equal(receipt.status, 200);
+          assert.deepEqual(await receipt.json(), { ok: true, states: ["unseen"] });
+        } finally {
+          if (beforeDonationKey === undefined) delete process.env.DONATION_API_SECRET;
+          else process.env.DONATION_API_SECRET = beforeDonationKey;
+        }
         const oldSecret = "fixture-legacy-key-789";
         await store.setJSON("security_audit_logs", [{ id: "legacy", timestamp: "2026-11-22T00:00:00Z", kstTime: "fixture", ip: "192.0.2.10", method: "GET", host: "fixture", path: "/?%6bey=" + oldSecret, reason: "blocked" }]);
         for (const endpoint of ["/admin/security-logs", "/api/security-logs"]) {
@@ -284,9 +297,24 @@ test("actual application bundles preserve authentication, live commands, cross-l
         assert.ok(Array.isArray(backupJson.excel?.excel_items?.rows));
         assert.ok(backupJson.excel.excel_items.rows.some((row: unknown[]) => row.includes("백업게스트")));
         await db.execute("DELETE FROM excel_items WHERE channel = 'test' AND name = '백업게스트'");
+        const previewRequest = () => web(new Request(origin + "/admin/restore?preview=1", {
+          method: "POST", headers: { ...auth, origin, "content-type": "application/json" }, body: JSON.stringify(backupJson)
+        }));
+        const preview = await (await previewRequest()).json();
+        assert.equal(preview.ok, true);
+        assert.ok(preview.details.some((d: any) => d.channel === "test" && d.label === "백업게스트" && d.kind === "added"));
+        assert.ok(!JSON.stringify(preview).includes("testScreen"));
+        await store.setJSON("stack_preview_fixture", { one: 1 });
+        const conflict = await web(new Request(origin + "/admin/restore", {
+          method: "POST", headers: { ...auth, origin, "content-type": "application/json", "x-restore-preview": preview.revision },
+          body: JSON.stringify(backupJson)
+        }));
+        assert.equal(conflict.status, 409);
+        assert.deepEqual(await store.getJSON("stack_preview_fixture"), { one: 1 });
+        const fresh = await (await previewRequest()).json();
         const restoreRes = await web(new Request(`${origin}/admin/restore`, {
           method: "POST",
-          headers: { ...auth, origin, "content-type": "application/json" },
+          headers: { ...auth, origin, "x-restore-preview": fresh.revision, "content-type": "application/json" },
           body: JSON.stringify(backupJson),
         }));
         assert.equal(restoreRes.status, 200);

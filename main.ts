@@ -1,4 +1,4 @@
-// 2026.12.01 Ver. 2.4.32
+// 2026.12.01 Ver. 2.4.33
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -182,6 +182,7 @@ import {
   chooseDonation,
   displayToonationActor,
   handleDonationApi,
+  handleDonationReceipts,
 } from "./donation.ts";
 import {
   appendAnnouncementLog,
@@ -1613,7 +1614,7 @@ async function route(
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.32",
+        version: "2.4.33",
         latencyMs: Date.now() - start,
         timestamp: kstIso,
       });
@@ -1641,6 +1642,7 @@ async function route(
       await handleStackJsonApi(req, url, blob),
     );
   }
+  if (url.pathname === "/api/donation/receipts") return await handleDonationReceipts(req, blob);
   if (url.pathname === "/api/donation") {
     // ── [기능 OFF] 후원 중계 및 적립 API 전면 비활성화 (2.4.22) ──
     // 2.4.24 시스템 복구: 투네이션 후원 웹훅 활성화

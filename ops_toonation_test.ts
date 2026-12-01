@@ -1,4 +1,4 @@
-// 2026.12.01 Ver. 2.4.32
+// 2026.12.01 Ver. 2.4.33
 // ops_toonation_test.ts — 투네이션 중계기 헬스체크, 알림 및 /status 연동 테스트.
 import {
   checkDailyMorningBriefing,
@@ -391,3 +391,27 @@ Deno.test("checkDailyMorningBriefing: 오전 9시 안심 브리핑 리포트 생
 });
 
 
+
+Deno.test("후원 1건 지연 또는 인증 중단을 알리고 대기열 복구를 알린다", async () => {
+  const previousFetch = globalThis.fetch;
+  const previousToken = Deno.env.get("TELEGRAM_BOT_TOKEN");
+  Deno.env.set("TELEGRAM_BOT_TOKEN", "local-test-only");
+  const blob = memoryBlob({telegram_settings:{chatId:"12345"}});
+  let status = { connected:true, pending:1, oldestPendingAt:new Date(Date.now()-130_000).toISOString(), deliveryAuthBlocked:false };
+  const active = async () => Boolean(((await blob.getJSON("telegram_alerts") ?? {}) as Record<string,unknown>).toonation_queue);
+  try {
+    globalThis.fetch = async input => String(input).includes("api.telegram.org") ? Response.json({ok:true,result:{message_id:7}}) : Response.json(status);
+    await checkToonationAlerts(blob);
+    if (!await active()) throw new Error("단건 지연 경보 누락");
+    status = {...status, pending:0, deliveryAuthBlocked:false};
+    await checkToonationAlerts(blob);
+    if (await active()) throw new Error("복구 알림 누락");
+    status.deliveryAuthBlocked=true;
+    await checkToonationAlerts(blob);
+    if (!await active()) throw new Error("인증 중단 경보 누락");
+  } finally {
+    globalThis.fetch=previousFetch;
+    if (previousToken === undefined) Deno.env.delete("TELEGRAM_BOT_TOKEN");
+    else Deno.env.set("TELEGRAM_BOT_TOKEN",previousToken);
+  }
+});

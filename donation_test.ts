@@ -1,9 +1,12 @@
-// 2026.12.01 Ver. 2.4.32
+// 2026.12.01 Ver. 2.4.33
 // donation_test.ts — 후원 금액 분류와 룰렛 결과 회귀 테스트.
 import {
   donationCandidates,
+  handleDonationReceipts,
   rouletteCandidates,
 } from "./donation.ts";
+
+import { sha256Hex } from "./core.ts";
 
 function assertEqual(actual: unknown, expected: unknown, message: string) {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) {
@@ -40,4 +43,33 @@ Deno.test("메시지로 공배수 후보를 좁힐 수 없는 금액은 선택 �
 Deno.test("등록된 룰렛 결과만 합산한다", () => {
   assertEqual(rouletteCandidates(["3잔", "짠", "꽝"]), [[{ item: "짠", count: 4 }]], "3잔 + 짠, 꽝은 제외");
   assertEqual(rouletteCandidates(["꽝", "나가리"]), [], "미등록 결과");
+});
+
+Deno.test("후원 장부 조회는 기존 ID 상태만 읽으며 읽기 오류는 재처리하지 않는다", async () => {
+  const original = Deno.env.get("DONATION_API_SECRET");
+  Deno.env.set("DONATION_API_SECRET", "local-test-only");
+  try {
+    const ids = ["1","2","3","4"].map(s => s.padStart(32, "0"));
+    const values = new Map<string, unknown>([
+      ["donation_ids_demo", [ids[0]]],
+      ["donation_done_demo_" + (await sha256Hex(ids[1])).slice(0,32), { at: "recorded" }],
+      ["donation_pending_demo_" + (await sha256Hex(ids[2])).slice(0,32), { uid: ids[2] }],
+    ]);
+    const store = {
+      getJSON: async (key: string) => values.get(key),
+      setJSON: async () => { throw new Error("unexpected write"); },
+      delete: async () => { throw new Error("unexpected delete"); }
+    };
+    const request = (query = false) => new Request("https://test.invalid/api/donation/receipts" +
+      (query ? "?key=local-test-only" : ""), { method: "POST", headers: query ? {} : { "x-donation-key": "local-test-only" },
+      body: JSON.stringify({channel:"demo", ids}) });
+    assertEqual((await handleDonationReceipts(request(true), store)).status, 403, "헤더 인증");
+    const response = await handleDonationReceipts(request(), store);
+    assertEqual((await response.json()).states, ["processed","processed","held","unseen"], "처리 상태");
+    const fail = { ...store, getJSON: async () => { throw new Error("unavailable"); } };
+    assertEqual((await handleDonationReceipts(request(), fail)).status, 503, "조회 오류");
+  } finally {
+    if (original === undefined) Deno.env.delete("DONATION_API_SECRET");
+    else Deno.env.set("DONATION_API_SECRET", original);
+  }
 });

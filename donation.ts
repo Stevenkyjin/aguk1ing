@@ -1,4 +1,4 @@
-// 2026.12.01 Ver. 2.4.32
+// 2026.12.01 Ver. 2.4.33
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -1655,6 +1655,38 @@ async function donationKeyTime(
   }
 }
 
+// 기존 후원 식별자만 읽는다. 저장소 오류나 불완전한 장부는 미처리로 판단하지 않는다.
+export async function handleDonationReceipts(req: Request, blob: BlobStore): Promise<Response> {
+  if (req.method !== "POST") return jsonResponse({ ok: false }, 405, { Allow: "POST" });
+  if (!hasSecret("DONATION_API_SECRET")) return jsonResponse({ ok: false, code: "donation_key_unavailable" }, 503);
+  if (!checkDonationApiKey(req, false)) return forbiddenResponse();
+  const body = await readJsonBody(req);
+  const channel = getValidatedChannel(body?.channel);
+  const ids = body?.ids;
+  if (!channel || !Array.isArray(ids) || ids.length > 50 ||
+    ids.some(id => typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id)) ||
+    new Set(ids).size !== ids.length) return jsonResponse({ ok: false }, 400);
+  try {
+    const recent = await blob.getJSON(`donation_ids_${channel}`);
+    if (recent != null && (!Array.isArray(recent) || recent.some(id => typeof id !== "string"))) {
+      throw new Error("Invalid donation ledger");
+    }
+    const seen = new Set<string>(Array.isArray(recent) ? recent : []);
+    const states = await Promise.all(ids.map(async (id: string) => {
+      if (seen.has(id)) return "processed";
+      const [done, pending] = await Promise.all([
+        blob.getJSON(await donationDoneKey(channel, id)),
+        blob.getJSON(await donationPendingKey(channel, id)),
+      ]);
+      if (done != null) return "processed";
+      return pending == null ? "unseen" : "held";
+    }));
+    return jsonResponse({ ok: true, states }, 200, { "cache-control": "no-store" });
+  } catch {
+    return jsonResponse({ ok: false }, 503);
+  }
+}
+
 export async function handleDonationApi(
   req: Request,
   url: URL,
@@ -1666,7 +1698,7 @@ export async function handleDonationApi(
     });
   }
   // DONATION_API_SECRET 이 없으면 503. (1.3.0 부터 공용 STACK_API_SECRET 으로 대신하지 않는다)
-  // 403 이면 중계기가 후원을 버림(dead) 목록으로 보내지만, 503 이면 키를 넣을 때까지 30초마다 다시 보낸다.
+  // 중계기는 인증 오류와 일시적 장애를 대기열에 보존한다.
   if (!hasSecret("DONATION_API_SECRET")) {
     await reportProblem(blob, "donation_secret", "후원 적립 멈춤 · 키 없음", {
       lines: [
@@ -1679,6 +1711,7 @@ export async function handleDonationApi(
       {
         ok: false,
         retry: true,
+        code: "donation_key_unavailable",
         error: "DONATION_API_SECRET 이 설정되지 않았습니다.",
       },
       503,
