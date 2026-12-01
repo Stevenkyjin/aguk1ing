@@ -1,4 +1,4 @@
-// 2026.12.01 Ver. 2.4.32
+// 2026.12.01 Ver. 2.4.33
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -940,24 +940,42 @@ restoreFile.addEventListener("change", async () => {
     backupStatusEl.textContent = "이 서버에서 만든 백업 파일이 아니에요.";
     return;
   }
-  const keys = Object.keys(data.blob || {}).length;
-  const ex = data.excel || {};
-  const exRows = ["excel_items", "excel_logs"].map(t => (ex[t] && ex[t].rows ? ex[t].rows.length : 0));
-  const ok = await uiConfirm(
-    kstShort(data.createdAt) + " 백업으로 되돌릴까요?",
-    "스택·기록·설정 " + keys + "개를 백업 시점으로 되돌려요. 백업 뒤에 새로 생긴 채널·설정은 지워져요.\\n" +
-    "엑셀 장부는 지금 내용을 지우고 백업 내용(현재 표 " + exRows[0] + "줄, 기록 " + exRows[1] + "줄)으로 바꿔요.\\n\\n" +
-    "되돌리기 전에 지금 상태를 먼저 백업 받아 두는 걸 권해요.",
-    "되돌리기",
-    true
-  );
-  if (!ok) { backupStatusEl.textContent = ""; return; }
-  backupStatusEl.textContent = "되돌리는 중이에요. 잠시 걸릴 수 있어요.";
+  const headers = { "content-type": "application/json" };
+  backupStatusEl.textContent = "현재 장부와 비교하는 중이에요.";
   try {
+    const preview = await fetchJson(API + "admin/restore?preview=1", { method: "POST", headers, body: text });
+    if (!preview.total) {
+      backupStatusEl.textContent = "현재 장부와 같아요. 복원할 변경이 없어요.";
+      return;
+    }
+    const tally = n => "추가 " + n.added + " · 변경 " + n.changed + " · 삭제 " + n.removed;
+    const labels = { added: "추가", changed: "변경", removed: "삭제" };
+    const sections = [
+      tally(preview.totals) + " (총 " + preview.total + "건)",
+      ...preview.groups.map(g => g.channel + " / " + g.source + " — " + tally(g.counts)),
+      "",
+      "개별 변경 " + preview.details.length + "건" + (preview.total > preview.details.length ? " 표시 (전체 " + preview.total + "건)" : ""),
+      ...preview.details.map(d => labels[d.kind] + " · " + d.channel + " / " + d.source + " / " + d.label),
+      "",
+      "유지할 보호 설정 " + preview.keptCurrent + "건 · 제외 항목 " + preview.ignored + "건"
+    ];
+    const detail = document.createElement("details");
+    const heading = document.createElement("summary");
+    heading.textContent = "채널별 집계와 개별 변경 보기";
+    const list = document.createElement("pre");
+    list.style.cssText = "max-height:35vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere";
+    list.textContent = sections.slice(1).join("\\n");
+    detail.append(heading, list);
+    const action = await uiSheet({
+      title: kstShort(data.createdAt) + " 백업으로 되돌릴까요?",
+      text: window.HTMLDialogElement ? sections[0] : sections.join("\\n"),
+      content: detail,
+      actions: [{ id: "cancel", label: "취소" }, { id: "apply", label: "확인한 변경 복원", kind: "danger" }]
+    });
+    if (action !== "apply") { backupStatusEl.textContent = "복원을 취소했어요."; return; }
+    backupStatusEl.textContent = "확인한 변경을 복원하는 중이에요.";
     const r = await fetchJson(API + "admin/restore", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: text
+      method: "POST", headers: { ...headers, "x-restore-preview": preview.revision }, body: text
     });
     const ec = r.excel || {};
     backupStatusEl.textContent = "";

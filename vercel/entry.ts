@@ -1,4 +1,4 @@
-// 2026.12.01 Ver. 2.4.32
+// 2026.12.01 Ver. 2.4.33
 import handler from "aguking-entry";
 import excel from "../excel.ts";
 import cron, { cronResetEnabled } from "../cron.ts";

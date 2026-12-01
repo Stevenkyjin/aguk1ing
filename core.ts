@@ -1,4 +1,4 @@
-// 2026.12.01 Ver. 2.4.32
+// 2026.12.01 Ver. 2.4.33
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -727,11 +727,11 @@ export const checkNightbotApiKey = (req: Request) =>
   checkSecret(req, env("NIGHTBOT_API_SECRET"), ["x-nightbot-key"], true);
 
 // 신규 연동은 x-donation-key 사용을 권장한다. x-stack-key 는 기존 연동 호환용.
-export const checkDonationApiKey = (req: Request) =>
+export const checkDonationApiKey = (req: Request, allowQuery = true) =>
   checkSecret(req, env("DONATION_API_SECRET"), [
     "x-donation-key",
     "x-stack-key",
-  ], true);
+  ], allowQuery);
 
 // 예약 공지를 1분마다 부르는 Cloudflare Worker 가 쓰는 키.
 export const checkAnnouncementCronKey = (req: Request) =>

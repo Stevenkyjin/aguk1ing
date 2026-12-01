@@ -1,4 +1,4 @@
-// 2026.12.01 Ver. 2.4.32
+// 2026.12.01 Ver. 2.4.33
 // report_test.ts — "!신고" 접수 및 텔레그램 On/Off 토글 기능 테스트.
 import {
   addReportLog,

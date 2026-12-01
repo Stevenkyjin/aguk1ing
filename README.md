@@ -7,7 +7,7 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
 ![Vercel](https://img.shields.io/badge/Host-Vercel%20(agu.thenoir.dev)-000000?style=for-the-badge&logo=vercel&logoColor=white)
 ![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?style=for-the-badge&logo=cloudflare&logoColor=white)
-![Version](https://img.shields.io/badge/Version-v2.4.32%20(Vercel)-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-v2.4.33%20(Vercel)-blue?style=for-the-badge)
 
 <p align="center">
   <b>유튜브 라이브 방송 · 투네이션 후원 중계 · 나이트봇 채팅 · 텔레그램 관리자를 결합한 고가용성 방송 도우미 분산 봇 시스템</b><br>
@@ -18,7 +18,7 @@
 
 ---
 
-> **소스 버전 v2.4.32 · 문서 점검 2026-12-01**
+> **소스 버전 v2.4.33 · 문서 점검 2026-12-01**
 >
 > 공식 주소는 `https://agu.thenoir.dev`입니다. 기본 Vercel 빌드는 Node.js 24에서 스택 `/`과 엑셀 `/excel/`을 함께 제공합니다.
 >
@@ -167,7 +167,7 @@ flowchart TD
 | :--- | :---: | :---: | :--- |
 | `ADMIN_ACCOUNTS` | **필수** | — | 관리자 Basic 인증 (`아이디:pbkdf2$반복횟수$salt$hash` 형태) |
 | `STACK_API_SECRET` | **필수** | — | 내부 서버 간 통신 및 06시 스택 초기화 인증 시크릿 |
-| `DONATION_API_SECRET`| **필수** | — | 투네이션 중계기 웹훅 전용 인증 키 (`POST /api/donation`) |
+| `DONATION_API_SECRET`| **필수** | — | 후원 전송 및 ID 대조 전용 키. 중계기는 같은 이름의 Secret을 `x-donation-key`로 보냅니다. |
 | `ANNOUNCEMENT_CRON_SECRET`| **필수** | — | Cloudflare 1분 크론 전용 인증 키 (`POST /admin/announcement-run-due`) |
 | `TURSO_DATABASE_URL` | **필수** | — | Turso libSQL SQLite 클라우드 DB 접속 URL |
 | `TURSO_AUTH_TOKEN` | **필수** | — | Turso libSQL SQLite 인증 토큰 |
@@ -206,6 +206,7 @@ flowchart TD
 
 - **공유용 백업**은 `GET /admin/backup?safe=1`에서 받습니다. 채널 키, 방송 화면 편집 토큰, 텔레그램 설정을 제외합니다. 스택 기록과 엑셀 장부는 포함됩니다.
 - **복구용 백업**은 `GET /admin/backup`에서 받습니다. 두 형식 모두 관리자 로그인이 필요합니다.
+- 관리자 복원에서 파일을 고르면 채널·표별 추가, 변경, 삭제 건수와 개별 변경 최대 100건을 표시합니다. 확인 뒤 장부가 바뀌면 다시 미리보기를 요구합니다.
 - **트랜잭션 복원**: `POST /admin/restore` (적용 중 오류 발생 시 Blob 및 SQLite 스냅샷 롤백 자동 수행)
 - 배포 복구와 엑셀 되돌리기 절차는 [운영 가이드](./operation_Guide.md#장애-대응과-복구)에 있습니다. 11월 4일 셧다운 당시 작업은 [과거 복구 기록](./RESTORATION_WORKBOOK_20261104.md)에서 확인할 수 있습니다.
 
@@ -217,7 +218,7 @@ flowchart TD
 
 ## 🧪 검증
 
-Node.js 24와 Deno 2.x에서 저장소 루트를 기준으로 실행합니다.
+PR과 main 푸시에서 Deno 검사와 Node 24 타입 검사·번들 회귀 테스트·두 빌드를 실행합니다. 로컬에서는 Node.js 24와 Deno 2.x에서 저장소 루트를 기준으로 실행합니다.
 
 ```bash
 npm ci
@@ -242,6 +243,7 @@ Val Town 전용 배포 로더와 해당 로더의 테스트는 제거했습니�
 
 | 버전 | 일자 | 주요 변경 내용 | 관련 모듈 |
 | :---: | :---: | :--- | :--- |
+| **v2.4.33** | 2026-12-01 | 후원 수신 장부 대조와 지연 경보, 채널·행별 복원 미리보기, PR에서 Node 24 검증 | `donation.ts` `ops.ts` `restore_preview.ts` |
 | **v2.4.32** | 2026-12-01 | Nightbot 명령 인증, 채팅 제재 출처 검증, 공유용 백업 토큰 제거, 방송 요약 오류 비공개 | `main.ts` `ops.ts` `summary.ts` |
 | **v2.4.31** | 2026-11-28 | 채널 전용 키·`channel_access` 인가 일원화, 스토리지 어댑터 통일, Nightbot 명령·타이머 실시간 응답(ON), Turso 백업/복원 Row 정규화, `/excel` 통합 마운트·KV `SCAN` 지원 | `storage.ts` `ops.ts` `timers.ts` `excel.ts` `excel_ui.ts` `admin_parts.ts` |
 | **v2.4.26** | 2026-11-19 | 나이트봇 실시간 명령어 전면 기본 무음화(Silent), KST 유틸 중앙화, 198개 테스트 완비 | `main.ts` `excel.ts` `shared.ts` |

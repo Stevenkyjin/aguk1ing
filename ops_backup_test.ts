@@ -1,6 +1,6 @@
-// 2026.12.01 Ver. 2.4.32
+// 2026.12.01 Ver. 2.4.33
 // ops_backup_test.ts — 백업 범위(배지 자리)와 복원 시 방송 화면 짧은 주소 유지 회귀 테스트.
-import { isBackupKey, restoreKeepCurrent } from "./ops.ts";
+import { isBackupKey, previewRestore, restoreBackup, restoreKeepCurrent } from "./ops.ts";
 import type { BlobStore } from "./core.ts";
 
 const OLD = "OldToken23";
@@ -59,4 +59,47 @@ Deno.test("복원: 지금 토큰이 없으면 백업 토큰을 그대로 넣는�
   const r = await restoreKeepCurrent(blob, "monitor_tokens", { aguking: OLD });
   assertEq({ ...(blob.data["monitor_tokens"] as Record<string, string>) }, { aguking: OLD }, "복원값");
   assertEq(r, { written: true, kept: 0 }, "결과");
+});
+
+Deno.test("복원 미리보기는 쓰지 않으며 보호값, 채널과 행 단위 차이, 오래된 미리보기를 구분한다", async () => {
+  const blob = memoryBlob({ stack_demo: { A: 2 }, history_demo: [{time:"yesterday",action:"추가"}],
+    monitor_tokens: {demo:NEW}, telegram_settings:{chatId:"999111222"} });
+  blob.list = async (prefix = "") => Object.keys(blob.data).filter(k => k.startsWith(prefix)).map(key => ({key}));
+  const tables = {
+    excel_items: { columns:["channel","name","qty"], rows:[["demo","A",2]] },
+    excel_logs: { columns:["id","channel","memo"], rows:[[4,"demo","비공개 원문"]] },
+    excel_settings: { columns:["channel","auto_reset"], rows:[] },
+    excel_emojis: { columns:["channel","name","emoji"], rows:[] }
+  };
+  let writes = 0;
+  const sqlite = {
+    execute: async (q: string | {sql:string}) => {
+      if (typeof q !== "string") return {columns:["name"], rows:Object.keys(tables).map(n => [n])};
+      const table = q.split(" ").pop() as keyof typeof tables;
+      if (!tables[table]) throw new Error("unexpected write");
+      return tables[table];
+    },
+    batch: async () => { writes++; }
+  };
+  const backup = {type:"aguking-stack-backup", version:1, blob:{stack_demo:{A:3,B:1}, monitor_tokens:{demo:OLD}},
+    excel:{ ...tables, excel_logs:{...tables.excel_logs,rows:[]},
+      excel_items:{...tables.excel_items,rows:[["demo","A",5],["other","B",2]]} } };
+  const before = JSON.stringify(blob.data);
+  const view = await previewRestore(blob, backup, sqlite);
+  assertEq(writes,0,"SQL 쓰기"); assertEq(JSON.stringify(blob.data),before,"저장소 쓰기");
+  assertEq(view.totals,{added:2,changed:2,removed:2},"실제 변경");
+  assertEq(view.keptCurrent,1,"보호값 유지");
+  for (const value of [OLD, NEW, "비공개 원문", "999111222"]) {
+    if (JSON.stringify(view).includes(value)) throw new Error("보호값 미리보기 노출");
+  }
+  assertEq(view.revision,(await previewRestore(blob,backup,sqlite)).revision,"재조회");
+  blob.data.stack_demo={A:9};
+  let stale=false;
+  try { await restoreBackup(blob,backup,sqlite,view.revision); }
+  catch (err) { stale = String(err).includes("미리보기 이후"); }
+  assertEq(stale,true,"오래된 확인"); assertEq(writes,0,"충돌 시 SQL 쓰기");
+  assertEq(blob.data.stack_demo,{A:9},"충돌 시 저장값");
+  const latest = await previewRestore(blob,backup,sqlite);
+  await restoreBackup(blob,backup,sqlite,latest.revision);
+  assertEq(writes,4,"표 적용"); assertEq(blob.data.stack_demo,{A:3,B:1},"검토 후 적용");
 });

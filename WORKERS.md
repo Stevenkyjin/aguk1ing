@@ -33,23 +33,11 @@ Vercel 백엔드(`https://agu.thenoir.dev`)와 함께 도는 Cloudflare Workers.
 - 주소: https://toonation-listener.qscesz0102.workers.dev/
 - 역할: 투네이션 후원 웹훅 → Vercel `POST https://agu.thenoir.dev/api/donation` 으로 중계.
   Vercel 서버가 잠시 점검 중이거나 실패해도 후원 내역이 사라지지 않도록 큐·재전송을 맡는다.
-- 받는 쪽 계약 (`donation.ts` `handleDonationApi`):
-  - `POST /api/donation`, JSON `{ channel, amount, uid 또는 id, name, message }`
-  - 인증: 헤더 `x-donation-key` 또는 `x-stack-key` (또는 `?key=`). `DONATION_API_SECRET` 만 (1.3.0 부터 `STACK_API_SECRET` 대체 없음)
-  - 1.3.0: 서버에 `DONATION_API_SECRET` 이 없으면 **503** 을 돌려준다. 403 이면 중계기가 dead 목록으로 보내지만,
-    503 이면 30초마다 다시 보내므로 키를 넣는 동안의 후원이 사라지지 않는다. 스택 잠금이 겹쳐 적립하지 못했을 때도 503.
-  - `amount`는 정수(원), `uid`/`id`는 후원 고유 ID (중복 적립 방지의 기준)
-- 실배포 번들에서 확인한 실제 전송 (2026-09-29, `toonation-listener-PROD-BACKUP-2026-09-29.bundle.js`):
-  - 본문 `{ channel: env.CHANNEL, amount, id, name, message }`. 고유 ID를 **`uid`가 아니라 `id`**로 보낸다.
-    값은 투네이션 원본 WebSocket 메시지 전체의 SHA-256 앞 32자.
-  - 헤더 `x-stack-key: env.STACK_API_SECRET`, 주소 `env.STACK_API_URL` (`https://agu.thenoir.dev/api/donation`), 타임아웃 10초.
-    4xx(408·429 제외)는 재시도하지 않고 dead 목록으로, 그 밖의 실패는 30초마다 재시도.
-  - 응답이 10초를 넘기면(채팅 응답이 Nightbot 전송 제한에 걸려 5초 기다리는 경우 등) 재전송한다.
-    같은 `id`면 서버가 중복으로 거른다.
-- 대시보드 (`GET /`, 확인됨): 관리 키(브라우저에만 저장) · 연결 유지 ·
-  전송 대기 · 마지막 전송 · 최근 후원 20건 · 전송되지 않은 후원 목록
-- 멈추면: 후원이 스택에 적립되지 않는다. Vercel 상태 점검은 "마지막 후원 수신"으로
-  보여주지만(`ops.ts` recordDonation), 중계기 자체의 상태는 이 대시보드에서만 보인다.
+- Worker는 전용 Secret `DONATION_API_SECRET`을 `x-donation-key` 헤더로 보냅니다. Vercel의 같은 이름 변수와 값이 일치해야 합니다. 수동 관리용 `CONTROL_SECRET`은 별도로 운영자가 지정합니다.
+- `POST /api/donation/receipts`는 한 번에 원래 ID 50개까지 조회합니다. 반환 순서는 요청과 같으며, 원래 웹소켓 메시지의 SHA-256 앞 32자가 ID입니다. 기존 후원 ID 목록이나 완료 표식이 있으면 처리 완료, 처리 중 표식이 있으면 보류입니다. 장부 조회에 실패하면 적립 요청을 멈추고 큐를 보존합니다.
+- 자동 재전송은 장부에서 미처리로 확인된 7일 이내 대기 건과 과거 401·403 거절 건을 대상으로 합니다. 최초 시각과 본문, 원래 ID를 사용합니다. 이미 처리된 건은 큐에서 정리하고, 오래됐거나 상태가 불확실한 건은 검토 목록에 남깁니다. 정책 적용 전 중계기에서 이미 삭제한 기록은 보관 중인 목록으로 확인할 수 없습니다.
+- 정상 실행 중인 Durable Object의 기본 알람은 30초입니다. 수동 정지 상태에서는 자동 재전송을 중단합니다. 후원 API가 401·403을 반환하거나 키가 없으면 대기를 보존합니다. `GET /health`에서 `pending`, `dead`, `oldestPendingAt`, `deliveryAuthBlocked`, `reconciliation` 집계를 확인합니다. 상태 조회는 적립을 실행하지 않습니다.
+- 텔레그램 상태 점검은 인증 중단, 대기 3건 이상 또는 한 건이라도 2분 이상 대기하면 경보를 등록합니다. 인증이 회복되고 대기가 0건이면 복구를 알립니다. 검토할 건은 관리자 대시보드에서 원래 장부와 대조합니다.
 
 ## 3. aguking-health-monitor (1분 크론, 외부 교차 감시 — 안전망)
 

@@ -1,4 +1,4 @@
-// 2026.12.01 Ver. 2.4.32
+// 2026.12.01 Ver. 2.4.33
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { build } from "esbuild";

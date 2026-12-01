@@ -1,4 +1,4 @@
-// 2026.12.01 Ver. 2.4.32
+// 2026.12.01 Ver. 2.4.33
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -48,7 +48,6 @@ import {
   listBlobKeys,
   readAuthFailures,
   readAutoResetChannels,
-  readChannelKeys,
   readJsonBody,
   sameOrigin,
   secretProblems,
@@ -87,6 +86,7 @@ import {
 import { EXCEL_TABLES, formatKstStamp, label, toKstDate } from "./shared.ts";
 import { getSqliteClient } from "./storage.ts";
 import { apiUsage, dailyRunLimit, readRuns } from "./usage.ts";
+import { describeRestore } from "./restore_preview.ts";
 import { runRestoreTransaction } from "./restore_transaction.ts";
 import {
   assertExcelTablesExist,
@@ -420,6 +420,8 @@ export type ToonationHealth = {
   connecting?: boolean;
   stopped?: boolean;
   pending: number;
+  oldestPendingAt?: string | null;
+  deliveryAuthBlocked?: boolean;
   connectedAt?: string | null;
   lastError?: string | null;
 };
@@ -489,20 +491,17 @@ export async function checkToonationAlerts(blob: BlobStore): Promise<void> {
     await reportResolved(blob, "toonation_listener");
   }
 
-  // 후원 전송 대기열 지연 (3건 이상 밀려있을 때 경보)
-  if (data && typeof data.pending === "number" && data.pending >= 3) {
-    await reportProblem(blob, "toonation_queue", "투네이션 후원 전송 적체", {
-      facts: [`대기열 ${data.pending}건 적체`, "📡 toonation-listener"],
-      lines: [
-        "중계기에서 백엔드로의 후원 적립 요청이 처리되지 않고 대기열에 쌓이고 있습니다.",
-        data.lastError
-          ? `최근 응답 오류: ${data.lastError}`
-          : "백엔드 응답 지연 또는 일시적 네트워크 장애일 수 있습니다.",
-      ],
-      hint:
-        "백엔드 상태(/health) 및 /diag 진단 결과로 장애 여부를 확인해 주세요.",
+  if (!data) return;
+  const oldest = Date.parse(data.oldestPendingAt || "");
+  const delayed = data.pending > 0 && Date.now() - oldest >= 120_000;
+  if (data.deliveryAuthBlocked || data.pending >= 3 || delayed) {
+    const reason = data.deliveryAuthBlocked ? "후원 전송 인증이 중단됐어요." : "후원 전송이 지연되고 있어요.";
+    await reportProblem(blob, "toonation_queue", "투네이션 후원 전송 확인", {
+      facts: [`대기 ${data.pending}건`, "📡 toonation-listener"],
+      lines: [reason, ...(delayed ? [`가장 오래된 대기 ${Math.floor((Date.now() - oldest) / 60_000)}분`] : [])],
+      hint: "중계기와 Vercel의 DONATION_API_SECRET 설정 및 대기열 상태를 확인해 주세요.",
     }, { level: "warning" });
-  } else if (data && data.pending === 0) {
+  } else if (data.pending === 0) {
     await reportResolved(blob, "toonation_queue");
   }
 }
@@ -1360,16 +1359,15 @@ const KEEP_CURRENT_KEYS = new Set([
 ]);
 
 // 테스트에서 부르려고 내보낸다. (restoreBackup 안에서만 쓴다)
-export async function restoreKeepCurrent(
-  blob: BlobStore,
+function planProtectedValue(
+  raw: unknown,
   key: string,
   value: unknown,
-): Promise<{ written: boolean; kept: number }> {
+): { written: boolean; kept: number; value?: unknown } {
   if (key === MONITOR_TOKENS_KEY) {
     if (!value || typeof value !== "object" || Array.isArray(value)) {
       return { written: false, kept: 0 };
     }
-    const raw = await blob.getJSON(key);
     const current: Record<string, string> = Object.create(null);
     if (raw && typeof raw === "object" && !Array.isArray(raw)) {
       for (const [ch, t] of Object.entries(raw as Record<string, unknown>)) {
@@ -1388,17 +1386,21 @@ export async function restoreKeepCurrent(
         if (current[ch] !== t) kept++;
         continue;
       }
-      if (!inUse.has(t)) next[ch] = t;
+      if (!inUse.has(t)) {
+        next[ch] = t;
+        inUse.add(t);
+      }
     }
     for (const [ch, t] of Object.entries(current)) next[ch] = t;
-    await blob.setJSON(key, next);
-    return { written: true, kept };
+    return { written: true, kept, value: next };
   }
   if (key === CHANNEL_KEYS_KEY) {
     if (!value || typeof value !== "object" || Array.isArray(value)) {
       return { written: false, kept: 0 };
     }
-    const current = await readChannelKeys(blob);
+    const current = validateBackupRecord(raw) ? Object.entries(raw).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string" && entry[1].length >= 8,
+    ) : [];
     const next: Record<string, string> = Object.create(null);
     for (const [ch, k] of Object.entries(value as Record<string, unknown>)) {
       if (
@@ -1406,15 +1408,14 @@ export async function restoreKeepCurrent(
       ) next[ch] = k;
     }
     let kept = 0;
-    for (const [ch, k] of Object.entries(current)) {
+    for (const [ch, k] of current) {
       if (Object.hasOwn(next, ch) && next[ch] !== k) kept++;
       next[ch] = k;
     }
-    await blob.setJSON(key, next);
-    return { written: true, kept };
+    return { written: true, kept, value: next };
   }
   // telegram_settings
-  const current = await blob.getJSON(key) as { chatId?: unknown } | null;
+  const current = raw as { chatId?: unknown } | null;
   if (current?.chatId) {
     const v = value as { chatId?: unknown } | null;
     return {
@@ -1428,11 +1429,16 @@ export async function restoreKeepCurrent(
   ) {
     return { written: false, kept: 0 };
   }
-  await blob.setJSON(key, {
+  return { written: true, kept: 0, value: {
     chatId: String(v.chatId),
     name: String(v.name ?? "").slice(0, 100),
-  });
-  return { written: true, kept: 0 };
+  } };
+}
+
+export async function restoreKeepCurrent(blob: BlobStore, key: string, value: unknown) {
+  const plan = planProtectedValue(await blob.getJSON(key), key, value);
+  if (plan.written) await blob.setJSON(key, plan.value);
+  return { written: plan.written, kept: plan.kept };
 }
 
 type ExcelSnapshot = ExcelTableSnapshot;
@@ -1457,14 +1463,15 @@ export function restoreBackup(
   blob: BlobStore,
   backup: Record<string, unknown>,
   sqliteOverride?: RestoreSqlite,
+  expectedPreview?: string,
 ) {
   return withLedgerGuard(
     blob,
-    () => restoreBackupInner(blob, backup, sqliteOverride),
+    () => restoreBackupInner(blob, backup, sqliteOverride, expectedPreview),
   );
 }
 
-async function restoreBackupInner(
+async function prepareRestore(
   blob: BlobStore,
   backup: Record<string, unknown>,
   sqliteOverride?: RestoreSqlite,
@@ -1547,28 +1554,41 @@ async function restoreBackupInner(
     blobSnapshot.set(key, await blob.getJSON(key));
   }
 
-  let keys = 0, ignored = 0, keptCurrent = 0, removed = 0;
+  const writes = new Map<string, unknown>();
+  let ignored = ignoredCount, keptCurrent = 0;
+  for (const [key, value] of Object.entries(cleanData)) {
+    if (!KEEP_CURRENT_KEYS.has(key)) {
+      writes.set(key, value);
+      continue;
+    }
+    const plan = planProtectedValue(blobSnapshot.get(key), key, value);
+    keptCurrent += plan.kept;
+    if (plan.written) writes.set(key, plan.value);
+    else ignored++;
+  }
+  const removals = existingKeys.filter(key => !KEEP_CURRENT_KEYS.has(key) &&
+    !Object.hasOwn(cleanData, key) && blobSnapshot.get(key) != null &&
+    !isLegacyLockEntry(key, blobSnapshot.get(key)));
+  return { sqlite, blobSnapshot, currentExcel, excel, writes, removals, keptCurrent, ignored };
+}
+
+export async function previewRestore(blob: BlobStore, backup: Record<string, unknown>, sqliteOverride?: RestoreSqlite) {
+  return await describeRestore(await prepareRestore(blob, backup, sqliteOverride));
+}
+
+class StaleRestorePreview extends Error {}
+
+async function restoreBackupInner(blob: BlobStore, backup: Record<string, unknown>,
+  sqliteOverride?: RestoreSqlite, expectedPreview?: string) {
+  const plan = await prepareRestore(blob, backup, sqliteOverride);
+  const { sqlite, blobSnapshot, currentExcel, excel, writes, removals, keptCurrent, ignored } = plan;
+  if (expectedPreview !== undefined && (await describeRestore(plan)).revision !== expectedPreview) {
+    throw new StaleRestorePreview("미리보기 이후 장부 또는 백업이 바뀌었습니다. 파일을 다시 선택해 확인해 주세요.");
+  }
   const counts: Record<string, number> = {};
   await runRestoreTransaction(async () => {
-    for (const [key, value] of Object.entries(cleanData)) {
-      if (KEEP_CURRENT_KEYS.has(key)) {
-        const result = await restoreKeepCurrent(blob, key, value);
-        keptCurrent += result.kept;
-        if (result.written) keys++;
-        else ignored++;
-      } else {
-        await blob.setJSON(key, value);
-        keys++;
-      }
-    }
-    // 스냅샷 시점에 있던 키만 제거한다. 복원 도중 새로 생긴 키는 스냅샷 없이 지우지 않는다.
-    for (const key of existingKeys) {
-      if (KEEP_CURRENT_KEYS.has(key)) continue;
-      if (!Object.hasOwn(cleanData, key)) {
-        await blob.delete(key);
-        removed++;
-      }
-    }
+    for (const [key, value] of writes) await blob.setJSON(key, value);
+    for (const key of removals) await blob.delete(key);
     for (const table of EXCEL_TABLES) {
       await replaceExcelTable(
         sqlite,
@@ -1606,9 +1626,9 @@ async function restoreBackupInner(
     return rollbackErrors;
   });
   return {
-    keys,
-    removed,
-    ignored: ignored + ignoredCount,
+    keys: writes.size,
+    removed: removals.length,
+    ignored,
     keptCurrent,
     excel: counts,
   };
@@ -1699,7 +1719,11 @@ export async function handleOps(
           error: "백업 파일을 읽을 수 없습니다.",
         }, 400);
       }
-      const result = await restoreBackup(blob, backup);
+      if (url.searchParams.get("preview") === "1") {
+        return jsonResponse({ ok: true, ...await previewRestore(blob, backup) }, 200, { "cache-control": "no-store" });
+      }
+      const expected = req.headers.get("x-restore-preview") ?? undefined;
+      const result = await restoreBackup(blob, backup, undefined, expected);
       console.log(`백업 복원 (${admin}):`, JSON.stringify(result));
       // 관리 변경 알림. 복원 뒤의 설정(telegram_events)을 따른다.
       const made = typeof backup.createdAt === "string" ? backup.createdAt : "";
@@ -1794,6 +1818,7 @@ export async function handleOps(
     ]);
     return jsonResponse({ ok: true, channel, pending, held });
   } catch (err) {
+    if (err instanceof StaleRestorePreview) return jsonResponse({ ok: false, error: err.message }, 409);
     // 502 는 val.run 앞단이 오류 페이지로 바꾸므로 200 + ok:false 로 보낸다.
     return jsonResponse({
       ok: false,
