@@ -1,4 +1,4 @@
-// 2026.11.21 Ver. 2.4.31
+// 2026.12.01 Ver. 2.4.32
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -867,14 +867,12 @@ export async function readJsonBody(
 // 다른 사이트에서 관리자 브라우저의 로그인 정보를 이용해 몰래 실행하는 것을 막는다.
 // Origin/Referer 검증 외에도 최신 브라우저의 Sec-Fetch-Site 헤더 및 커스텀 헤더를 지원하여 이중 방어한다.
 export function sameOrigin(req: Request, url: URL): boolean {
-  // 1. 커스텀 헤더가 있으면 브라우저 교차 사이트 폼(form submit) 우회 불가
+  // 브라우저가 교차 사이트 요청으로 표시하면 관리자 UI 헤더가 있어도 거부한다.
+  const fetchSite = req.headers.get("sec-fetch-site");
+  if (fetchSite === "cross-site") return false;
   if (req.headers.get("x-requested-with") === "aguking-admin") return true;
 
-  // 2. 브라우저가 자동 첨부하는 Sec-Fetch-Site 헤더 (cross-site면 즉시 거부)
-  const fetchSite = req.headers.get("sec-fetch-site");
-  if (fetchSite && (fetchSite === "cross-site")) return false;
-
-  // 3. Origin / Referer 검증
+  // Origin / Referer 검증
   const valid = (value: string | null) => {
     if (!value) return false;
     try {

@@ -1,4 +1,4 @@
-// 2026.11.21 Ver. 2.4.31
+// 2026.12.01 Ver. 2.4.32
 import {
   assert,
   assertEquals,
@@ -56,6 +56,15 @@ Deno.test("요약 force: 인증 없는 요청과 위조 Nightbot 등급을 거�
       blob,
     );
     assertEquals(response.status, 403);
+  }
+});
+
+Deno.test("미등록 API는 채널 선택 여부와 관계없이 404를 반환한다", async () => {
+  resetRateLimits();
+  const { blob } = memoryBlob();
+  for (const path of ["/api", "/api/unused", "/api/unused?ch=test"]) {
+    const res = await handleRequest(new Request(new URL(path, "http://localhost")), blob);
+    assertEquals(res.status, 404);
   }
 });
 
@@ -213,8 +222,10 @@ Deno.test("서버 key로 인증한 요약 force는 캐시를 갱신한다", asyn
   try {
     Deno.env.set("STACK_API_SECRET", "local-test-only");
     Deno.env.set("GEMINI_API_KEY", "local-test-only");
-    globalThis.fetch = (() => {
+    globalThis.fetch = ((input, init) => {
       calls++;
+      assertEquals(new URL(String(input)).search, "");
+      assertEquals(new Headers(init?.headers).get("x-goog-api-key"), "local-test-only");
       return Promise.resolve(
         Response.json({
           candidates: [{ content: { parts: [{ text: "new-summary" }] } }],
@@ -228,7 +239,9 @@ Deno.test("서버 key로 인증한 요약 force는 캐시를 갱신한다", asyn
       blob,
     );
     assertEquals(response.status, 200);
-    assert((await response.text()).includes("new-summary"));
+    const summary = await response.json();
+    assertEquals(summary.summary, "💡 new-summary");
+    assertEquals(Object.hasOwn(summary, "geminiError"), false);
     assertEquals(calls, 1);
   } finally {
     globalThis.fetch = originalFetch;
@@ -236,6 +249,34 @@ Deno.test("서버 key로 인증한 요약 force는 캐시를 갱신한다", asyn
     else Deno.env.set("STACK_API_SECRET", previousStack);
     if (previousGemini === undefined) Deno.env.delete("GEMINI_API_KEY");
     else Deno.env.set("GEMINI_API_KEY", previousGemini);
+  }
+});
+
+Deno.test("요약 제공자 장애 시 공개 응답과 로그에서 외부 응답 본문을 제외한다", async () => {
+  resetRateLimits();
+  const { blob } = memoryBlob({
+    ytchat_state: { videoId: "review", startedAt: new Date().toISOString() },
+  });
+  const oldKey = Deno.env.get("GEMINI_API_KEY");
+  const originalFetch = globalThis.fetch;
+  const originalError = console.error;
+  const logs: string[] = [];
+  try {
+    Deno.env.set("GEMINI_API_KEY", "local-test-only");
+    globalThis.fetch = () => Promise.resolve(new Response("provider-diagnostic-fixture", { status: 503 }));
+    console.error = (...args: unknown[]) => logs.push(args.join(" "));
+    const res = await handleRequest(new Request("http://localhost/api/summary"), blob);
+    const body = await res.json();
+    assertEquals(res.status, 200);
+    assert(typeof body.summary === "string" && body.summary.length > 0);
+    assertEquals(Object.hasOwn(body, "geminiError"), false);
+    assert(logs.some((line) => line.includes("503")));
+    assert(![JSON.stringify(body), ...logs].join(" ").includes("provider-diagnostic-fixture"));
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.error = originalError;
+    if (oldKey === undefined) Deno.env.delete("GEMINI_API_KEY");
+    else Deno.env.set("GEMINI_API_KEY", oldKey);
   }
 });
 

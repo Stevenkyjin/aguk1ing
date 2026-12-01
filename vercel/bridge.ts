@@ -1,4 +1,4 @@
-// 2026.11.21 Ver. 2.4.31
+// 2026.12.01 Ver. 2.4.32
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -63,8 +63,8 @@ export function createNodeHandler(webHandler: WebHandler, origin: () => string) 
         await pipeline(Readable.fromWeb(response.body as never), res);
       }
       req.off("aborted", abort);
-    } catch (error) {
-      console.error("[vercel] Request failed:", error);
+    } catch {
+      console.error("[vercel] Request handling failed");
       if (!res.headersSent) {
         res.writeHead(503, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "retry-after": "30" });
         res.end("서버 준비 중입니다. 잠시 뒤 다시 시도해 주세요.");

@@ -1,4 +1,4 @@
-// 2026.11.21 Ver. 2.4.31
+// 2026.12.01 Ver. 2.4.32
 // core_test.ts — KST 방송일 경계 및 자동 초기화 설정 안전성 회귀 테스트.
 import {
   broadcastDay,
@@ -127,6 +127,7 @@ Deno.test("sameOrigin: Sec-Fetch-Site 및 커스텀 헤더 기반 CSRF 방어 �
     headers: {
       origin: "https://aguking.val.run",
       "sec-fetch-site": "cross-site",
+      "x-requested-with": "aguking-admin",
     },
   });
   if (sameOrigin(secFetchCrossReq, targetUrl)) {
@@ -228,7 +229,7 @@ Deno.test("분산 로그인 IP 차단 동기화 검증", async () => {
   }
 });
 
-Deno.test("sanitizeBackup: 민감 정보(채널키, 텔레그램 설정) 제거 검증", () => {
+Deno.test("sanitizeBackup: 채널 키, 방송 화면 토큰, 텔레그램 설정을 제외한다", () => {
   const rawBackup = {
     createdAt: "2026-10-16T19:00:00.000Z",
     version: "1.8.0",
@@ -237,6 +238,7 @@ Deno.test("sanitizeBackup: 민감 정보(채널키, 텔레그램 설정) 제거 
         primary: "super-secret-key-1",
         secondary: "super-secret-key-2",
       },
+      monitor_tokens: { primary: "testScreen" },
       telegram_settings: {
         botToken: "123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11",
         chatId: "987654321",
@@ -260,6 +262,9 @@ Deno.test("sanitizeBackup: 민감 정보(채널키, 텔레그램 설정) 제거 
   if ("telegram_settings" in blob) {
     throw new Error("안전 모드 백업에 telegram_settings가 남아있습니다.");
   }
+  if ("monitor_tokens" in blob) {
+    throw new Error("공유용 백업에 방송 화면 토큰이 남아있습니다.");
+  }
 
   // 2. 비민감 데이터 보존 확인
   if (!blob.stack_primary || !blob.announcements) {
@@ -267,7 +272,7 @@ Deno.test("sanitizeBackup: 민감 정보(채널키, 텔레그램 설정) 제거 
   }
 
   // 3. 원본 객체 불변성 검증
-  if (!("channel_keys" in rawBackup.blob)) {
+  if (!("channel_keys" in rawBackup.blob) || rawBackup.blob.monitor_tokens.primary !== "testScreen") {
     throw new Error("sanitizeBackup이 원본 객체를 직접 변경(mutation)했습니다.");
   }
 });

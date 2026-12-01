@@ -1,4 +1,4 @@
-// 2026.11.21 Ver. 2.4.31
+// 2026.12.01 Ver. 2.4.32
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -218,7 +218,7 @@ import {
   recordAttendance,
   renderDrawOverlay,
 } from "./engagement.ts";
-import { generateStreamSummary, lastGeminiError } from "./summary.ts";
+import { generateStreamSummary } from "./summary.ts";
 
 
 function adminLoginPage(loggedOut: boolean): Response {
@@ -1138,7 +1138,7 @@ export default async function (req: Request): Promise<Response> {
  */
 export function isNightbotQuery(url: URL): boolean {
   return url.searchParams.has("ch") && !url.pathname.startsWith("/admin") &&
-    !url.pathname.startsWith("/api/");
+    url.pathname !== "/api" && !url.pathname.startsWith("/api/");
 }
 
 export async function handleRequest(
@@ -1215,7 +1215,7 @@ export async function handleRequest(
   }
 
   try {
-    const res = await route(req, url, blob);
+    const res = await route(req, url, blob, isNightbotCmd);
     return applyGlobalSecurityHeaders(res, url);
   } catch (err) {
     // 스택 잠금을 얻지 못해 실행하지 않은 경우 (core.ts LockBusyError, 1.3.0)
@@ -1253,6 +1253,7 @@ async function route(
   req: Request,
   url: URL,
   blob: BlobStore,
+  channelKeyVerified: boolean,
 ): Promise<Response> {
   if (url.pathname === "/admin/channel-access") {
     return handleChannelAccess(req, url, blob);
@@ -1460,7 +1461,6 @@ async function route(
       geminiConfigured:
         !!(typeof Deno !== "undefined" ? Deno.env.get("GEMINI_API_KEY") : "")
           ?.trim(),
-      geminiError: lastGeminiError || undefined,
     });
   }
 
@@ -1476,10 +1476,14 @@ async function route(
     });
   }
 
-  // ── 도배 채금 60분 상향 소급 적용 API (GET /api/retroactive-spam-timeout) ──
+  // 관리자 화면에서 기존 채팅 제재를 소급 적용한다.
   if (url.pathname === "/api/retroactive-spam-timeout") {
+    if (req.method !== "POST") {
+      return jsonResponse({ ok: false, error: "POST 요청을 사용하세요." }, 405, { allow: "POST" });
+    }
     const adminUser = await getAuthenticatedAdminUser(req);
     if (!adminUser) return unauthorizedResponse();
+    if (!sameOrigin(req, url)) return forbiddenResponse();
     const res = await applyRetroactiveSpamTimeouts(blob, url, 3600);
     return jsonResponse({
       ok: true,
@@ -1609,7 +1613,7 @@ async function route(
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.31",
+        version: "2.4.32",
         latencyMs: Date.now() - start,
         timestamp: kstIso,
       });
@@ -2236,13 +2240,11 @@ async function route(
     }, 410);
   }
 
-  // 여기까지 오지 않은 주소 중 Nightbot 요청이 아닌 것은 404.
-  // Nightbot 명령·타이머 주소는 / 이고 항상 ?ch= 가 붙는다. 예전에 다른 경로로 만든 명령어도
-  // ?ch= 가 있으면 그대로 동작하게 둔다. (/favicon.ico 같은 요청이 상태 점검을 부르지 않게)
-  if (
-    url.pathname.startsWith("/admin") ||
-    (url.pathname !== "/" && !url.searchParams.has("ch"))
-  ) {
+  // 공개 루트의 기존 안내는 유지한다. 채널 키 검사를 통과한 요청만 명령 처리기로 보낸다.
+  if (!channelKeyVerified) {
+    if (url.pathname === "/") {
+      return textResponse(nightbotRequestKind(req) === "direct" ? "" : "채널명을 입력해주세요.");
+    }
     return textResponse("페이지를 찾을 수 없습니다.", 404);
   }
 

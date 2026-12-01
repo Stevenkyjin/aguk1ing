@@ -7,7 +7,7 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
 ![Vercel](https://img.shields.io/badge/Host-Vercel%20(agu.thenoir.dev)-000000?style=for-the-badge&logo=vercel&logoColor=white)
 ![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?style=for-the-badge&logo=cloudflare&logoColor=white)
-![Version](https://img.shields.io/badge/Version-v2.4.31%20(Vercel)-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-v2.4.32%20(Vercel)-blue?style=for-the-badge)
 
 <p align="center">
   <b>유튜브 라이브 방송 · 투네이션 후원 중계 · 나이트봇 채팅 · 텔레그램 관리자를 결합한 고가용성 방송 도우미 분산 봇 시스템</b><br>
@@ -18,7 +18,7 @@
 
 ---
 
-> **소스 버전 v2.4.31 · 문서 점검 2026-12-01**
+> **소스 버전 v2.4.32 · 문서 점검 2026-12-01**
 >
 > 공식 주소는 `https://agu.thenoir.dev`입니다. 기본 Vercel 빌드는 Node.js 24에서 스택 `/`과 엑셀 `/excel/`을 함께 제공합니다.
 >
@@ -204,7 +204,8 @@ flowchart TD
 
 ## 💾 백업 및 재해 복구 (Backup & DR)
 
-- **백업 다운로드**: `GET /admin/backup?safe=1` (Blob 화이트리스트 데이터 + SQLite 4개 테이블 통합 JSON)
+- **공유용 백업**은 `GET /admin/backup?safe=1`에서 받습니다. 채널 키, 방송 화면 편집 토큰, 텔레그램 설정을 제외합니다. 스택 기록과 엑셀 장부는 포함됩니다.
+- **복구용 백업**은 `GET /admin/backup`에서 받습니다. 두 형식 모두 관리자 로그인이 필요합니다.
 - **트랜잭션 복원**: `POST /admin/restore` (적용 중 오류 발생 시 Blob 및 SQLite 스냅샷 롤백 자동 수행)
 - 배포 복구와 엑셀 되돌리기 절차는 [운영 가이드](./operation_Guide.md#장애-대응과-복구)에 있습니다. 11월 4일 셧다운 당시 작업은 [과거 복구 기록](./RESTORATION_WORKBOOK_20261104.md)에서 확인할 수 있습니다.
 
@@ -241,6 +242,7 @@ Val Town 전용 배포 로더와 해당 로더의 테스트는 제거했습니�
 
 | 버전 | 일자 | 주요 변경 내용 | 관련 모듈 |
 | :---: | :---: | :--- | :--- |
+| **v2.4.32** | 2026-12-01 | Nightbot 명령 인증, 채팅 제재 출처 검증, 공유용 백업 토큰 제거, 방송 요약 오류 비공개 | `main.ts` `ops.ts` `summary.ts` |
 | **v2.4.31** | 2026-11-28 | 채널 전용 키·`channel_access` 인가 일원화, 스토리지 어댑터 통일, Nightbot 명령·타이머 실시간 응답(ON), Turso 백업/복원 Row 정규화, `/excel` 통합 마운트·KV `SCAN` 지원 | `storage.ts` `ops.ts` `timers.ts` `excel.ts` `excel_ui.ts` `admin_parts.ts` |
 | **v2.4.26** | 2026-11-19 | 나이트봇 실시간 명령어 전면 기본 무음화(Silent), KST 유틸 중앙화, 198개 테스트 완비 | `main.ts` `excel.ts` `shared.ts` |
 | **v2.4.25** | 2026-11-14 | Vercel API 사용량 모니터링 공식 전환 및 Vercel 이전 가이드 완비 | `usage.ts` `admin_panels.ts` |
