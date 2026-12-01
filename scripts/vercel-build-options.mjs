@@ -1,4 +1,4 @@
-// 2026.11.21 Ver. 2.4.31
+// 2026.12.01 Ver. 2.4.32
 import { resolve } from "node:path";
 
 export function vercelBuildOptions(app) {

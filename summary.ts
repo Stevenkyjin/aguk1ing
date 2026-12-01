@@ -1,4 +1,4 @@
-// 2026.11.21 Ver. 2.4.31
+// 2026.12.01 Ver. 2.4.32
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -18,7 +18,7 @@
 //   - 200자 이내 유튜브 채팅 표시 제한 고려
 //   - Gemini API 키(GEMINI_API_KEY)가 없으면 팩트 기반 간단 요약으로 폴백
 
-import { type BlobStore, getJSONOr } from "./core.ts";
+import { type BlobStore, getJSONOr, maskSensitive } from "./core.ts";
 import {
   getTopChatters,
   isNightbotUser,
@@ -57,23 +57,21 @@ function elapsedText(startedAt: string, now: number): string {
   return `${m}분`;
 }
 
-export let lastGeminiError = "";
-
 // Gemini Flash 호출 (간결한 요약 생성)
 async function callGemini(prompt: string): Promise<string> {
   const key = geminiApiKey();
   if (!key) throw new Error("GEMINI_API_KEY 없음");
 
   const models = ["gemini-3.5-flash-lite", "gemini-3.8-flash"];
-  let lastErr: Error | null = null;
+  let failure = "Gemini 호출 실패";
 
   for (const model of models) {
     try {
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
         {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: { "content-type": "application/json", "x-goog-api-key": key },
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
             generationConfig: {
@@ -86,23 +84,22 @@ async function callGemini(prompt: string): Promise<string> {
         },
       );
       if (!res.ok) {
-        const errText = await res.text().catch(() => "");
-        throw new Error(`${model} ${res.status}: ${errText.slice(0, 200)}`);
+        failure = `${model} HTTP ${res.status}`;
+        await res.body?.cancel();
+        continue;
       }
       const data = await res.json() as {
         candidates?: { content?: { parts?: { text?: string }[] } }[];
       };
       const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-      if (text.trim()) {
-        lastGeminiError = "";
-        return text.trim();
-      }
-    } catch (err) {
-      lastErr = err instanceof Error ? err : new Error(String(err));
+      if (text.trim()) return text.trim();
+      failure = `${model} 빈 응답`;
+    } catch {
+      failure = `${model} 연결 또는 응답 처리 실패`;
     }
   }
 
-  throw lastErr ?? new Error("Gemini 호출 실패");
+  throw new Error(failure);
 }
 
 // 팩트 기반 간단 요약 (Gemini API 키가 없을 때 폴백)
@@ -257,8 +254,7 @@ export async function generateStreamSummary(
       // 180자 제한 (유튜브 채팅 표시 최적화)
       summary = raw.length > 180 ? raw.slice(0, 177) + "..." : raw;
     } catch (err) {
-      lastGeminiError = String(err);
-      console.error("Gemini 요약 생성 실패, 팩트 폴백:", String(err));
+      console.error("Gemini 요약 생성 실패, 팩트 폴백:", maskSensitive(String(err)));
       summary = buildFactSummary(
         elapsedLabel,
         highlights,

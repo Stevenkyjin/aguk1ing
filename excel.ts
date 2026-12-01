@@ -1,4 +1,4 @@
-// 2026.11.21 Ver. 2.4.31
+// 2026.12.01 Ver. 2.4.32
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -98,6 +98,7 @@ import {
   jsonResponse,
   lastResetBoundary,
   LockBusyError,
+  maskSensitive,
   nightbotUserName,
   NO_FRAME_HEADERS,
   sameOrigin,
@@ -1239,7 +1240,7 @@ async function excelChatTextInner(
   await ensureTable();
   await ensureMigrated(channel);
   await dailyResetExcel(channel).catch((err) =>
-    console.error("엑셀 06시 비우기 실패:", String(err))
+    console.error("엑셀 06시 비우기 실패:", maskSensitive(String(err)))
   );
   return which === "list"
     ? await listItemsText(channel)
@@ -1946,7 +1947,7 @@ async function handleExcelRequest(req: Request, q: string | null, basePath = "")
     if (admin || keyed) {
       await ensureMigrated(channel);
       await dailyResetExcel(channel).catch((err) =>
-        console.error("엑셀 06시 비우기 실패:", String(err))
+        console.error("엑셀 06시 비우기 실패:", maskSensitive(String(err)))
       );
     }
     // 조회 API 는 관리자만. (예전 공개 주소 /api/stats 는 로그인 필요)
@@ -2108,13 +2109,14 @@ async function handleExcelRequest(req: Request, q: string | null, basePath = "")
       },
     });
   } catch (error) {
-    console.error("excel error", error);
+    const message = maskSensitive(String(error));
+    console.error("excel error", message);
     // 텔레그램으로 알린다. (같은 오류는 한 번. 계속되면 20분·40분·80분… 간격으로 답장. notify.ts)
     try {
       const blob = await getBlobStore();
       const { reportProblem } = await import("./notify.ts");
       await reportProblem(blob, "excel_http", "엑셀 페이지 오류", {
-        quote: String(error),
+        quote: message,
         hint: "새로 고침해도 계속되면 서버 로그를 확인해 주세요.",
       }, { level: "warning" });
     } catch {

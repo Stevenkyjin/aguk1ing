@@ -1,4 +1,4 @@
-// 2026.11.21 Ver. 2.4.31
+// 2026.12.01 Ver. 2.4.32
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -919,10 +919,12 @@ document.getElementById("opsRefreshBtn").onclick = () => { loadNightbotStatus();
 const restoreFile = document.getElementById("restoreFile");
 const backupStatusEl = document.getElementById("backupStatus");
 document.getElementById("restoreBtn").onclick = () => { restoreFile.value = ""; restoreFile.click(); };
-document.getElementById("backupBtn").onclick = () => {
+function downloadBackup(path) {
   backupStatusEl.textContent = "백업 파일을 만드는 중이에요. 잠시 뒤 내려받기가 시작돼요.";
-  window.location.href = "/admin/backup";
-};
+  window.location.href = path;
+}
+document.getElementById("safeBackupBtn").onclick = () => downloadBackup("/admin/backup?safe=1");
+document.getElementById("backupBtn").onclick = () => downloadBackup("/admin/backup");
 restoreFile.addEventListener("change", async () => {
   const file = restoreFile.files && restoreFile.files[0];
   if (!file) return;

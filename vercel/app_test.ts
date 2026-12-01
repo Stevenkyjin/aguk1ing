@@ -1,4 +1,4 @@
-// 2026.11.21 Ver. 2.4.31
+// 2026.12.01 Ver. 2.4.32
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
@@ -247,6 +247,15 @@ test("actual application bundles preserve authentication, live commands, cross-l
       await store.delete("stack_test");
       await db.execute("DELETE FROM excel_items WHERE channel = 'test' AND name = '타이머게스트'");
       if (app === "main") {
+        const moderation = `${origin}/api/retroactive-spam-timeout`;
+        const getModeration = await web(new Request(moderation, { headers: auth }));
+        assert.equal(getModeration.status, 405);
+        assert.equal(getModeration.headers.get("allow"), "POST");
+        assert.equal((await web(new Request(moderation, { method: "POST", headers: { origin } }))).status, 401);
+        assert.equal((await web(new Request(moderation, { method: "POST", headers: auth }))).status, 403);
+        const moderationResult = await web(new Request(moderation, { method: "POST", headers: { ...auth, origin } }));
+        assert.equal(moderationResult.status, 200);
+        assert.deepEqual((await moderationResult.json()).updated, []);
         // Verify /excel mount preserves /excel prefix in redirects, HTML UI and mutations.
         const redirectRes = await web(new Request(`${origin}/excel/?ch=test`, { headers: auth }));
         assert.equal(redirectRes.status, 302);
@@ -261,9 +270,17 @@ test("actual application bundles preserve authentication, live commands, cross-l
         }));
         assert.equal(excelAdd.status, 200);
         // Exercise backup and restore through the main bundle while libSQL Excel tables are non-empty.
+        await store.setJSON("monitor_tokens", { test: "testScreen" });
+        const shareRes = await web(new Request(`${origin}/admin/backup?safe=1`, { headers: auth }));
+        assert.equal(shareRes.status, 200);
+        const share = await shareRes.json();
+        for (const field of ["monitor_tokens", "channel_keys", "telegram_settings"]) {
+          assert.equal(Object.hasOwn(share.blob, field), false);
+        }
         const backupRes = await web(new Request(`${origin}/admin/backup`, { headers: auth }));
         assert.equal(backupRes.status, 200);
         const backupJson = await backupRes.json() as any;
+        assert.equal(backupJson.blob.monitor_tokens.test, "testScreen");
         assert.ok(Array.isArray(backupJson.excel?.excel_items?.rows));
         assert.ok(backupJson.excel.excel_items.rows.some((row: unknown[]) => row.includes("백업게스트")));
         await db.execute("DELETE FROM excel_items WHERE channel = 'test' AND name = '백업게스트'");

@@ -1,4 +1,4 @@
-// 2026.11.21 Ver. 2.4.31
+// 2026.12.01 Ver. 2.4.32
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -1337,7 +1337,7 @@ async function buildBackupInner(blob: BlobStore) {
     version: BACKUP_VERSION,
     createdAt: new Date().toISOString(),
     notice:
-      "이 파일에는 채널 전용 key 와 텔레그램 받는 곳이 들어 있어요. 비밀번호처럼 보관하고 남에게 보내지 마세요.",
+      "채널 키, 방송 화면 토큰과 텔레그램 설정이 들어 있는 복구용 백업입니다. 비밀번호처럼 보관하세요.",
     blob: data,
     excel,
   };
@@ -1624,6 +1624,7 @@ export function sanitizeBackup<T extends { blob?: unknown }>(backup: T): T {
   if (backup.blob && typeof backup.blob === "object") {
     const b = { ...(backup.blob as Record<string, unknown>) };
     delete b[CHANNEL_KEYS_KEY];
+    delete b[MONITOR_TOKENS_KEY];
     delete b["telegram_settings"];
     return { ...backup, blob: b };
   }
@@ -1653,7 +1654,10 @@ export async function handleOps(
       let backup = await buildBackup(blob);
       const isSafeMode = url.searchParams.get("safe") === "1";
       if (isSafeMode) {
-        backup = sanitizeBackup(backup);
+        backup = {
+          ...sanitizeBackup(backup),
+          notice: "스택 기록과 엑셀 장부가 포함된 공유용 백업입니다. 전달 전에 내용을 확인하세요.",
+        };
       }
       const stamp = backup.createdAt.slice(0, 16).replace(/[-:T]/g, "");
       const filename = isSafeMode

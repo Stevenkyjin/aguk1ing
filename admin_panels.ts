@@ -1,4 +1,4 @@
-// 2026.11.21 Ver. 2.4.31
+// 2026.12.01 Ver. 2.4.32
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -365,9 +365,10 @@ export const ADMIN_SIDE_HTML = `<aside class="side" id="adminSide">
 
   <section class="card" data-tab="settings">
     <p class="card-title">백업</p>
-    <p class="card-note" style="margin-top:0">스택·기록·공지·설정·엑셀 장부를 파일 하나로 받아요. Nightbot·YouTube 로그인 정보는 빠지니, 복원한 뒤 Nightbot·YouTube만 다시 연결하면 돼요. 채널 key가 들어 있으니 파일은 안전하게 보관하세요.</p>
+    <p class="card-note" style="margin-top:0">공유용은 채널 키·방송 화면 토큰·텔레그램 설정을 제외해요. 두 파일 모두 스택 기록과 엑셀 장부가 들어 있어요. 복구용은 안전하게 보관하고, 복원한 뒤에는 Nightbot·YouTube를 다시 연결하세요.</p>
     <div class="btn-row">
-      <button class="btn" id="backupBtn" type="button">${icon("download")} 백업 받기</button>
+      <button class="btn" id="safeBackupBtn" type="button">${icon("download")} 공유용 백업 받기</button>
+      <button class="btn" id="backupBtn" type="button">${icon("download")} 복구용 백업 받기</button>
       <button class="btn" id="restoreBtn" type="button">${icon("upload")} 백업으로 되돌리기</button>
     </div>
     <input type="file" id="restoreFile" accept="application/json,.json" hidden>
