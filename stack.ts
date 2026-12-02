@@ -1,4 +1,4 @@
-// 2026.12.01 Ver. 2.4.33
+// 2026.12.03 Ver. 2.4.34
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -18,12 +18,12 @@ import { EMOJI_MAP, isSafeItemName, label, toNfc } from "./shared.ts";
 import {
   type BlobMarkOptions,
   type BlobStore,
-  getJSONOr,
   sleep,
   withBlobMark,
   withChannelLock,
   withLedgerGuard,
 } from "./core.ts";
+import { readStackField, stackStore } from "./storage.ts";
 import { getNightbotAccessToken } from "./nightbot_oauth.ts";
 import { reportProblem, reportResolved } from "./notify.ts";
 
@@ -186,7 +186,7 @@ export async function readHistory(
   blob: { getJSON: (k: string) => Promise<unknown> },
   channel: string,
 ): Promise<HistoryEntry[]> {
-  return sanitizeHistory(await getJSONOr(blob, `history_${channel}`, null));
+  return sanitizeHistory(await readStackField(blob, channel, "history"));
 }
 
 // 기록 추가도 스택 변경과 같은 잠금 안에서 한다. (공지·후원 응답 기록이 스택 기록을 덮어쓰지 않게)
@@ -198,39 +198,23 @@ export function appendHistory(
   return withStackGuard(
     blob,
     channel,
-    () => appendHistoryInner(blob, channel, entry),
+    async () => {
+      const store = stackStore(blob);
+      await store.setJSON(`history_${channel}`, await nextHistory(store, channel, entry));
+    },
   );
 }
 
 export function clearHistory(blob: BlobStore, channel: string): Promise<void> {
-  return withStackGuard(blob, channel, () => blob.delete(`history_${channel}`));
+  return withStackGuard(blob, channel, () => stackStore(blob).delete(`history_${channel}`));
 }
 
-async function appendHistoryInner(
-  blob: Pick<BlobStore, "getJSON" | "setJSON">,
+async function nextHistory(
+  blob: Pick<BlobStore, "getJSON">,
   channel: string,
   entry: HistoryEntry,
-): Promise<void> {
-  const history = await readHistory(blob, channel);
-  const clean: HistoryEntry = {
-    ...entry,
-    item: entry.item === undefined ? undefined : normalizeItem(entry.item),
-    amount: entry.amount === undefined ? undefined : roundAmount(entry.amount),
-    count: entry.count === undefined ? undefined : roundAmount(entry.count),
-    note: entry.note === undefined
-      ? undefined
-      : toNfc(entry.note).slice(0, 500),
-    error: entry.error === undefined
-      ? undefined
-      : toNfc(entry.error).slice(0, 500),
-  };
-
-  const fp = historyFingerprint(clean);
-  if (!history.some((e) => historyFingerprint(e) === fp)) {
-    history.push(clean);
-  }
-
-  await blob.setJSON(`history_${channel}`, sanitizeHistory(history));
+): Promise<HistoryEntry[]> {
+  return sanitizeHistory([...await readHistory(blob, channel), entry]);
 }
 
 export function formatStack(stack: Record<string, number>): string {
@@ -336,7 +320,7 @@ export async function readStack(
   blob: { getJSON: (k: string) => Promise<unknown> },
   channel: string,
 ): Promise<Record<string, number>> {
-  return sanitizeStack(await getJSONOr(blob, `stack_${channel}`, null));
+  return sanitizeStack(await readStackField(blob, channel, "stack"));
 }
 
 export async function writeStack(
@@ -407,11 +391,7 @@ export function applyStackAction(
 }
 
 async function applyStackActionInner(
-  blob: {
-    getJSON: (k: string) => Promise<unknown>;
-    setJSON: (k: string, v: unknown) => Promise<void>;
-    delete: (k: string) => Promise<void>;
-  },
+  blob: BlobStore,
   channel: string,
   action: StackAction,
   rawItem?: unknown,
@@ -420,11 +400,15 @@ async function applyStackActionInner(
 ): Promise<ActionResult> {
   const item = normalizeItem(rawItem);
   const amount = rawAmount === undefined ? 1 : parsePositiveAmount(rawAmount);
-  const stack = await readStack(blob, channel);
+  const store = stackStore(blob);
+  const stack = await readStack(store, channel);
+  async function save(next: Record<string, number> | null, entry: HistoryEntry) {
+    const history = await nextHistory(store, channel, entry);
+    await store.writeStackHistory(channel, { stack: next === null ? null : sanitizeStack(next), history });
+  }
 
   if (action === "초기화") {
-    await blob.delete(`stack_${channel}`);
-    await appendHistoryInner(blob, channel, {
+    await save(null, {
       time: new Date().toISOString(),
       action: "초기화",
       ...historyMeta,
@@ -471,8 +455,7 @@ async function applyStackActionInner(
     const prev = stack[item] || 0;
     const next = roundAmount(prev + amount);
     stack[item] = next;
-    await writeStack(blob, channel, stack);
-    await appendHistoryInner(blob, channel, {
+    await save(stack, {
       time: new Date().toISOString(),
       action,
       item,
@@ -512,8 +495,7 @@ async function applyStackActionInner(
     const next = roundAmount(stack[item] - amount);
     if (next <= 0) {
       delete stack[item];
-      await writeStack(blob, channel, stack);
-      await appendHistoryInner(blob, channel, {
+      await save(stack, {
         time: new Date().toISOString(),
         action,
         item,
@@ -533,8 +515,7 @@ async function applyStackActionInner(
       };
     }
     stack[item] = next;
-    await writeStack(blob, channel, stack);
-    await appendHistoryInner(blob, channel, {
+    await save(stack, {
       time: new Date().toISOString(),
       action,
       item,
@@ -566,8 +547,7 @@ async function applyStackActionInner(
     };
   }
   delete stack[item];
-  await writeStack(blob, channel, stack);
-  await appendHistoryInner(blob, channel, {
+  await save(stack, {
     time: new Date().toISOString(),
     action,
     item,

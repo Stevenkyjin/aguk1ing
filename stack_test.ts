@@ -1,4 +1,4 @@
-// 2026.12.01 Ver. 2.4.33
+// 2026.12.03 Ver. 2.4.34
 // stack_test.ts — 스택 장부 엔진 및 shared 유틸리티 단위 테스트.
 import {
   applyStackAction,
@@ -10,6 +10,8 @@ import {
 } from "./stack.ts";
 import type { BlobStore } from "./core.ts";
 import { isReservedName, isSafeChannelName, isSafeItemName, normalizeChannel } from "./shared.ts";
+import { stackStore, UpstashKvBlobStore } from "./storage.ts";
+import { assertEquals, assertRejects } from "https://deno.land/std@0.224.0/assert/mod.ts";
 
 function createMockBlob(): BlobStore {
   const store = new Map<string, unknown>();
@@ -36,6 +38,51 @@ Deno.test("스택 수량 파싱 및 반올림 검증", () => {
   if (parsePositiveAmount("0") !== null) throw new Error("0 허용 오류");
   if (parsePositiveAmount("abc") !== null) throw new Error("문자열 허용 오류");
   if (parsePositiveAmount("1.1234567") !== null) throw new Error("소수점 6자리 초과 허용 오류");
+});
+
+Deno.test("이전 Blob 저장소는 동기화 중단 뒤에도 수량과 이력을 한 쌍으로 조회·복원한다", async () => {
+  const data = new Map<string, unknown>([["stack_demo", { A: 1 }], ["history_demo", []]]);
+  let rejectHistory = true;
+  const raw: BlobStore = {
+    async getJSON(key) { return data.get(key) ?? null; },
+    async setJSON(key, value) {
+      if (rejectHistory && key === "history_demo") throw new Error("local write unavailable");
+      data.set(key, value);
+    },
+    async delete(key) { data.delete(key); },
+    async list(prefix = "") { return [...data.keys()].filter(key => key.startsWith(prefix)).map(key => ({ key })); },
+  };
+  const first = stackStore(raw);
+  await applyStackAction(first, "demo", "추가", "A", 1);
+  const reopened = stackStore(raw);
+  assertEquals(await reopened.getJSON("stack_demo"), { A: 2 });
+  const history = await reopened.getJSON("history_demo") as { count: number }[];
+  assertEquals(history.map(row => row.count), [2]);
+  assertEquals((await reopened.list!()).map(row => row.key).sort(), ["history_demo", "stack_demo"]);
+  await assertRejects(() => reopened.setJSON("stack_demo", { A: 9 }), Error, "unavailable");
+  rejectHistory = false;
+  await reopened.setJSON("stack_demo", { A: 9 });
+  assertEquals(await raw.getJSON("history_demo"), history);
+  assertEquals(await reopened.getJSON("stack_demo"), { A: 9 });
+  assertEquals([...data.keys()].sort(), ["history_demo", "stack_demo"]);
+});
+
+Deno.test("KV 스택 변경과 초기화는 수량과 이력을 MSET 한 번에 보낸다", async () => {
+  const commands: unknown[] = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (_input, init) => {
+    commands.push(JSON.parse(String(init?.body)));
+    return Response.json({ result: "OK" });
+  };
+  try {
+    const kv = new UpstashKvBlobStore("https://kv.example", "fixture");
+    await kv.writeStackHistory("demo", { stack: { A: 2 }, history: ["add"] });
+    await kv.writeStackHistory("demo", { stack: null, history: ["add", "reset"] });
+    assertEquals(commands, [
+      ["MSET", "stack_demo", '{"A":2}', "history_demo", '["add"]'],
+      ["MSET", "stack_demo", "null", "history_demo", '["add","reset"]'],
+    ]);
+  } finally { globalThis.fetch = original; }
 });
 
 Deno.test("채널 및 항목 이름 검증과 예약어 차단 (보안 방어)", () => {

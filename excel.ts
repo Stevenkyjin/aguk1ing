@@ -1,4 +1,4 @@
-// 2026.12.01 Ver. 2.4.33
+// 2026.12.03 Ver. 2.4.34
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -1672,9 +1672,15 @@ export { csvCell };
 
 const kstTime = formatKstTime;
 
+function csvLine(row: unknown[]): string {
+  return row.map(csvCell).join(",");
+}
+
 function csvResponse(filename: string, rows: unknown[][]): Response {
-  const body = "\uFEFF" +
-    rows.map((r) => r.map(csvCell).join(",")).join("\r\n");
+  return csvDownload(filename, "\uFEFF" + rows.map(csvLine).join("\r\n"));
+}
+
+function csvDownload(filename: string, body: BodyInit): Response {
   return new Response(body, {
     headers: {
       "content-type": "text/csv; charset=utf-8",
@@ -1684,6 +1690,34 @@ function csvResponse(filename: string, rows: unknown[][]): Response {
       "cache-control": "no-store",
     },
   });
+}
+
+async function logCsv(channel: string, filter: Filter, filename: string): Promise<Response> {
+  const pageSize = 500;
+  const heading = ["번호", "방송일", "시간(KST)", "이름", "구분", "변동", "변동 후", "경로", "입력자", "메모", "되돌림"];
+  // Resolve the first query before sending download headers. Later inserts have
+  // larger IDs and cannot move the cursor or duplicate rows in the download.
+  const firstPage = await listLogs(channel, filter, null, pageSize);
+  const encoder = new TextEncoder();
+  let before: number | null = null;
+  let cancelled = false;
+  return csvDownload(filename, new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const rows = before === null ? firstPage : await listLogs(channel, filter, before, pageSize);
+      if (cancelled) return;
+      const parts = before === null ? ["\uFEFF" + csvLine(heading)] : [];
+      for (const row of rows) {
+        parts.push("\r\n" + csvLine([
+          row.id, row.day, kstTime(row.at), row.name, row.kind, formatQty(row.delta),
+          row.after === null ? "" : formatQty(row.after), row.source, row.actor, row.memo, row.undone ? "Y" : "",
+        ]));
+      }
+      if (parts.length) controller.enqueue(encoder.encode(parts.join("")));
+      if (rows.length < pageSize) controller.close();
+      else before = rows[rows.length - 1].id;
+    },
+    cancel() { cancelled = true; },
+  }));
 }
 
 // Nightbot 권한: 조회는 누구나, 변경(추가/차감/삭제/초기화)은 방장·모더레이터·레귤러만.
@@ -1808,35 +1842,7 @@ async function handleCsv(url: URL, channel: string): Promise<Response> {
   }
 
   if (type === "logs") {
-    const logs = await listLogs(channel, { range, name }, null, 5000);
-    return csvResponse(`엑셀_기록_${tag}.csv`, [
-      [
-        "번호",
-        "방송일",
-        "시간(KST)",
-        "이름",
-        "구분",
-        "변동",
-        "변동 후",
-        "경로",
-        "입력자",
-        "메모",
-        "되돌림",
-      ],
-      ...logs.map((l) => [
-        l.id,
-        l.day,
-        kstTime(l.at),
-        l.name,
-        l.kind,
-        formatQty(l.delta),
-        l.after === null ? "" : formatQty(l.after),
-        l.source,
-        l.actor,
-        l.memo,
-        l.undone ? "Y" : "",
-      ]),
-    ]);
+    return logCsv(channel, { range, name }, `엑셀_기록_${tag}.csv`);
   }
 
   const names = await getNameStats(channel, { range, name });
