@@ -1,4 +1,4 @@
-// 2026.12.01 Ver. 2.4.33
+// 2026.12.03 Ver. 2.4.34
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -1614,7 +1614,7 @@ async function route(
       return jsonResponse({
         ok: true,
         service: "aguking-stack",
-        version: "2.4.33",
+        version: "2.4.34",
         latencyMs: Date.now() - start,
         timestamp: kstIso,
       });

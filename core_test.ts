@@ -1,4 +1,4 @@
-// 2026.12.01 Ver. 2.4.33
+// 2026.12.03 Ver. 2.4.34
 // core_test.ts — KST 방송일 경계 및 자동 초기화 설정 안전성 회귀 테스트.
 import {
   broadcastDay,

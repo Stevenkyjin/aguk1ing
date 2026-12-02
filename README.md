@@ -7,7 +7,7 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
 ![Vercel](https://img.shields.io/badge/Host-Vercel%20(agu.thenoir.dev)-000000?style=for-the-badge&logo=vercel&logoColor=white)
 ![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?style=for-the-badge&logo=cloudflare&logoColor=white)
-![Version](https://img.shields.io/badge/Version-v2.4.33%20(Vercel)-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-v2.4.34%20(Vercel)-blue?style=for-the-badge)
 
 <p align="center">
   <b>유튜브 라이브 방송 · 투네이션 후원 중계 · 나이트봇 채팅 · 텔레그램 관리자를 결합한 고가용성 방송 도우미 분산 봇 시스템</b><br>
@@ -18,7 +18,7 @@
 
 ---
 
-> **소스 버전 v2.4.33 · 문서 점검 2026-12-01**
+> **소스 버전 v2.4.34 · 문서 점검 2026-12-03**
 >
 > 공식 주소는 `https://agu.thenoir.dev`입니다. 기본 Vercel 빌드는 Node.js 24에서 스택 `/`과 엑셀 `/excel/`을 함께 제공합니다.
 >
@@ -243,6 +243,7 @@ Val Town 전용 배포 로더와 해당 로더의 테스트는 제거했습니�
 
 | 버전 | 일자 | 주요 변경 내용 | 관련 모듈 |
 | :---: | :---: | :--- | :--- |
+| **v2.4.34** | 2026-12-03 | 스택 수량과 이력 동시 저장, 미전송 예약 보호, 엑셀 기록 CSV 전체 내려받기, 06시 초기화 실패 응답 | `stack.ts` `announce.ts` `excel.ts` `cron.ts` |
 | **v2.4.33** | 2026-12-01 | 후원 수신 장부 대조와 지연 경보, 채널·행별 복원 미리보기, PR에서 Node 24 검증 | `donation.ts` `ops.ts` `restore_preview.ts` |
 | **v2.4.32** | 2026-12-01 | Nightbot 명령 인증, 채팅 제재 출처 검증, 공유용 백업 토큰 제거, 방송 요약 오류 비공개 | `main.ts` `ops.ts` `summary.ts` |
 | **v2.4.31** | 2026-11-28 | 채널 전용 키·`channel_access` 인가 일원화, 스토리지 어댑터 통일, Nightbot 명령·타이머 실시간 응답(ON), Turso 백업/복원 Row 정규화, `/excel` 통합 마운트·KV `SCAN` 지원 | `storage.ts` `ops.ts` `timers.ts` `excel.ts` `excel_ui.ts` `admin_parts.ts` |

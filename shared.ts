@@ -1,4 +1,4 @@
-// 2026.12.01 Ver. 2.4.33
+// 2026.12.03 Ver. 2.4.34
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -13,14 +13,7 @@
 // ui.ts 는 예전 import 가 깨지지 않게 여기 것을 그대로 다시 내보낸다.
 // 이 파일은 다른 서버 파일을 import 하지 않는다.
 
-export type BlobListEntry = { key: string; lastModified?: string };
-
-export type BlobStore = {
-  getJSON: (key: string) => Promise<unknown>;
-  setJSON: (key: string, value: unknown) => Promise<void>;
-  delete: (key: string) => Promise<void>;
-  list?: (prefix?: string) => Promise<BlobListEntry[]>;
-};
+export type { BlobListEntry, BlobStore, StackHistoryPair } from "./storage_types.ts";
 
 export function nightbotRequestKind(req: Request): "command" | "timer" | "direct" {
   if (req.headers.get("nightbot-user")) return "command";

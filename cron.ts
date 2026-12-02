@@ -1,4 +1,4 @@
-// 2026.12.01 Ver. 2.4.33
+// 2026.12.03 Ver. 2.4.34
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -42,7 +42,7 @@ async function autoResetChannels(): Promise<string[]> {
 }
 
 // 성공하면 true
-async function resetChannel(channel: string): Promise<{ ok: boolean; detail: string }> {
+async function resetChannel(channel: string): Promise<{ ok: boolean; detail: string; skipped?: boolean }> {
   let detail = "";
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     try {
@@ -67,7 +67,7 @@ async function resetChannel(channel: string): Promise<{ ok: boolean; detail: str
           data.skipped ? "매일 초기화 건너뜀:" : "매일 초기화 성공:",
           data.message,
         );
-        return { ok: true, detail: "" };
+        return { ok: true, detail: "", skipped: data.skipped === true };
       }
       detail = `HTTP ${res.status} ${data?.error || data?.message || ""}`.trim();
 
@@ -105,13 +105,13 @@ export function cronResetEnabled(): boolean {
 export async function runCron(_interval?: unknown) {
   if (!cronResetEnabled()) {
     console.log("[cron] 스택 자동 초기화 크론이 전면 비활성화(OFF)되어 즉시 종료합니다.");
-    return;
+    return { ok: true, skipped: true, reason: "disabled" };
   }
   // 예약이 지연되거나 수동으로 호출되어도 KST 06시 시간대에만 초기화한다.
   if (!isKst06Hour()) {
     const kstH = toKstDate().getUTCHours();
     console.log(`[cron] 현재 시각(${kstH}시 KST)은 스택 자동 초기화 시각(06시 KST)이 아니므로 안전하게 건너뜁니다.`);
-    return;
+    return { ok: true, skipped: true, reason: "outside_window" };
   }
 
   const blob = await getBlobStore().catch(() => null);
@@ -123,7 +123,7 @@ export async function runCron(_interval?: unknown) {
         hint: "Vercel 환경 변수에 STACK_API_SECRET 을 다시 넣어 주세요.",
       });
     }
-    return;
+    return { ok: false, reason: "missing_secret" };
   }
   if (blob) await reportResolved(blob, "daily_reset_secret");
 
@@ -139,15 +139,19 @@ export async function runCron(_interval?: unknown) {
         hint: "설정 저장소 상태를 확인해 주세요. 안전을 위해 이번 실행에서는 어떤 채널도 초기화하지 않았어요.",
       });
     }
-    return;
+    return { ok: false, reason: "channel_config" };
   }
   if (!channels.length) {
     console.log("매일 초기화할 채널이 없습니다.");
-    return;
+    return { ok: true, skipped: true, reason: "no_channels" };
   }
   // 채널끼리는 서로 영향이 없으므로 한 채널이 실패해도 나머지는 계속한다.
+  let failed = 0;
+  let skippedChannels = 0;
   for (const channel of channels) {
     const r = await resetChannel(channel);
+    if (!r.ok) failed++;
+    else if (r.skipped) skippedChannels++;
     if (!blob) continue;
     const key = "daily_reset:" + channel;
     if (r.ok) await reportResolved(blob, key);
@@ -159,6 +163,7 @@ export async function runCron(_interval?: unknown) {
     }
   }
   if (blob) await checkHealth(blob);
+  return { ok: failed === 0, total: channels.length, completed: channels.length - failed - skippedChannels, skippedChannels, failed };
 }
 
 export default runCron;
@@ -167,9 +172,7 @@ export default runCron;
  * Vercel Cron 또는 HTTP 요청으로 크론 작업을 트리거할 수 있는 표준 핸들러
  */
 export async function handleCron(_req?: Request): Promise<Response> {
-  await runCron();
-  return new Response(JSON.stringify({ ok: true }), {
-    headers: { "content-type": "application/json" },
-  });
+  const result = await runCron();
+  return Response.json(result, { status: result.ok ? 200 : 503 });
 }
 

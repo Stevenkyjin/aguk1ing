@@ -1,4 +1,4 @@
-// 2026.12.01 Ver. 2.4.33
+// 2026.12.03 Ver. 2.4.34
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -259,17 +259,15 @@ function sanitizeAnnouncementSchedules(input: unknown): AnnouncementSchedule[] {
   if (out.length <= MAX_ANNOUNCEMENT_SCHEDULES) return out;
   // 건수 제한을 넘으면 아직 보내지 않은 예약(pending/sending)을 먼저 지키고,
   // 남는 자리만 최근 기록(sent/failed/cancelled)으로 채운다.
-  const live = out.filter((s) =>
-    s.status === "pending" || s.status === "sending"
-  );
-  const done = out.filter((s) =>
-    s.status !== "pending" && s.status !== "sending"
-  );
-  const kept = new Set([
-    ...live.slice(-MAX_ANNOUNCEMENT_SCHEDULES),
-    ...done.slice(-Math.max(0, MAX_ANNOUNCEMENT_SCHEDULES - live.length)),
-  ]);
+  const live = out.filter(isActiveSchedule);
+  const done = out.filter(s => !isActiveSchedule(s));
+  const room = Math.max(0, MAX_ANNOUNCEMENT_SCHEDULES - live.length);
+  const kept = new Set([...live, ...done.slice(Math.max(0, done.length - room))]);
   return out.filter((s) => kept.has(s));
+}
+
+function isActiveSchedule(schedule: AnnouncementSchedule): boolean {
+  return schedule.status === "pending" || schedule.status === "sending";
 }
 
 async function readAnnouncementLogs(
@@ -658,6 +656,9 @@ export async function handleAnnouncementSchedule(
           ok: false,
           error: "예약은 최대 180일 뒤까지 설정할 수 있습니다.",
         }, 400);
+      }
+      if (schedules.filter(isActiveSchedule).length >= MAX_ANNOUNCEMENT_SCHEDULES) {
+        return jsonResponse({ ok: false, error: `대기·전송 중인 공지가 ${MAX_ANNOUNCEMENT_SCHEDULES}건입니다. 기존 예약을 취소하거나 전송된 뒤 다시 등록해 주세요.` }, 409);
       }
       const schedule: AnnouncementSchedule = {
         id: crypto.randomUUID(),

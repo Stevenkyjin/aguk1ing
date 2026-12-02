@@ -1,4 +1,4 @@
-// 2026.12.01 Ver. 2.4.33
+// 2026.12.03 Ver. 2.4.34
 // ops_backup_test.ts — 백업 범위(배지 자리)와 복원 시 방송 화면 짧은 주소 유지 회귀 테스트.
 import { isBackupKey, previewRestore, restoreBackup, restoreKeepCurrent } from "./ops.ts";
 import type { BlobStore } from "./core.ts";

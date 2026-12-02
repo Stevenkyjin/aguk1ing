@@ -1,4 +1,4 @@
-// 2026.12.01 Ver. 2.4.33
+// 2026.12.03 Ver. 2.4.34
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
@@ -77,7 +77,7 @@ async function assertBackgroundExcelAlert(
   }
 }
 
-test("actual application bundles preserve authentication, live commands, cross-links and SQLite schema", async () => {
+test("actual application bundles preserve authentication, live commands, cross-links and SQLite schema", async (t) => {
   const db = createClient({ url: ":memory:" });
   (globalThis as any).__migrationTestDatabase = db;
   process.env.STACK_URL = "https://stack.example";
@@ -181,6 +181,69 @@ test("actual application bundles preserve authentication, live commands, cross-l
         assert.ok(JSON.stringify(await store.getJSON("security_audit_logs")).includes(oldSecret));
         const reset = await web(new Request(`${origin}/api/cron`, { headers: { authorization: "Bearer migration-test-secret" } }));
         assert.deepEqual(await reset.json(), { ok: true, skipped: true, reason: "disabled" });
+        await t.test("06시 초기화는 정상 건너뜀, 설정 오류, 채널별 성공·실패를 구분한다", async () => {
+          const originalFetch = globalThis.fetch;
+          const originalNow = Date.now;
+          const call = () => web(new Request(origin + "/api/cron", { headers: { authorization: "Bearer migration-test-secret" } }));
+          try {
+            process.env.CRON_RESET_ENABLED = "1";
+            Date.now = () => Date.parse("2026-12-01T11:05:00Z");
+            assert.equal((await (await call()).json()).reason, "outside_window");
+            Date.now = () => Date.parse("2026-12-01T21:05:00Z");
+            await store.setJSON("auto_reset_channels", []);
+            assert.deepEqual(await (await call()).json(), { ok: true, skipped: true, reason: "no_channels" });
+            await store.setJSON("auto_reset_channels", {});
+            const invalid = await call();
+            assert.equal(invalid.status, 503);
+            assert.equal((await invalid.json()).reason, "channel_config");
+            const channels: string[] = [];
+            globalThis.fetch = async (url, init) => {
+              assert.equal(String(url), origin + "/api/stack");
+              const { channel } = JSON.parse(String(init?.body));
+              channels.push(channel);
+              return Response.json({ ok: channel !== "failure", skipped: channel === "already" },
+                { status: channel === "failure" ? 400 : 200 });
+            };
+            await store.setJSON("auto_reset_channels", ["failure", "success", "already"]);
+            const partial = await call();
+            assert.equal(partial.status, 503);
+            assert.deepEqual(await partial.json(), { ok: false, total: 3, completed: 1, skippedChannels: 1, failed: 1 });
+            assert.deepEqual(channels, ["failure", "success", "already"]);
+            await store.setJSON("auto_reset_channels", ["success", "already"]);
+            const success = await call();
+            assert.equal(success.status, 200);
+            assert.deepEqual(await success.json(), { ok: true, total: 2, completed: 1, skippedChannels: 1, failed: 0 });
+          } finally {
+            globalThis.fetch = originalFetch;
+            Date.now = originalNow;
+            process.env.CRON_RESET_ENABLED = "0";
+            await store.delete("auto_reset_channels");
+          }
+        });
+        await t.test("미완료 예약을 보존하고 빈자리가 생겼을 때만 새 공지를 받는다", async () => {
+          const scheduledAt = new Date(Date.now() + 60 * 60_000).toISOString();
+          const key = "nightbot_announcement_schedules";
+          const create = { action: "create", channel: "test", message: "예약 테스트", scheduledAt };
+          const post = (body: object) => web(new Request(origin + "/admin/announcement-schedule", {
+            method: "POST", headers: { ...auth, origin, "content-type": "application/json" }, body: JSON.stringify(body),
+          }));
+          const seed = Array.from({ length: 101 }, (_, i) => ({
+            id: "fixture-" + i, channel: "test", message: "예약 " + i, scheduledAt,
+            createdAt: new Date(Date.now() - 120_000 + i).toISOString(), status: i === 0 ? "sending" : "pending",
+          }));
+          await store.setJSON(key, [...seed, { ...seed[1], id: "finished", status: "sent" }]);
+          assert.equal((await post(create)).status, 409);
+          const original = await store.getJSON(key) as { id: string }[];
+          assert.equal(original.length, 102);
+          assert.equal((await post({ action: "cancel", id: "fixture-100" })).status, 200);
+          assert.equal((await post(create)).status, 409);
+          assert.equal((await post({ action: "cancel", id: "fixture-99" })).status, 200);
+          assert.equal((await post(create)).status, 200);
+          const saved = await store.getJSON(key) as { id: string; status: string }[];
+          assert.equal(saved.length, 100);
+          assert.equal(saved.filter(item => item.id === "fixture-0" && item.status === "sending").length, 1);
+          assert.ok(seed.slice(0, 99).every(item => saved.some(savedItem => savedItem.id === item.id)));
+        });
         const donation = await web(new Request(`${origin}/api/donation`, { method: "POST", body: "{}" }));
         assert.equal((await donation.json()).ok, false);
         const due = await web(new Request(`${origin}/admin/announcement-run-due`, { method: "POST" }));
@@ -195,6 +258,23 @@ test("actual application bundles preserve authentication, live commands, cross-l
         assert.equal(stats.status, 200);
         const tables = await db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='excel_items'");
         assert.equal(tables.rows.length, 1);
+        await t.test("기록 CSV는 5,001건과 기간·이름·채널 필터를 함께 보존한다", async () => {
+          await db.execute(`WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n < 5004)
+            INSERT INTO excel_logs(channel,name,kind,delta,day,at)
+            SELECT CASE WHEN n=5004 THEN 'other' ELSE 'csvdemo' END,
+              CASE WHEN n=5003 THEN 'other' ELSE 'fixture' END, '추가', 1,
+              CASE WHEN n=5002 THEN '2026-12-01' ELSE '2026-12-02' END, '2026-12-02T01:00:00Z' FROM seq`);
+          const params = new URLSearchParams({ ch: "csvdemo", type: "logs", from: "2026-12-02", to: "2026-12-02", name: "fixture" });
+          const download = await web(new Request(origin + "/admin/api/csv?" + params, { headers: auth }));
+          assert.equal(download.status, 200);
+          assert.match(download.headers.get("content-type") ?? "", /text\/csv/);
+          await db.execute("INSERT INTO excel_logs(channel,name,kind,delta,day,at) VALUES ('csvdemo','fixture','추가',1,'2026-12-02','2026-12-02T03:00:00Z')");
+          const [heading, ...rows] = (await download.text()).split("\r\n");
+          assert.ok(heading.startsWith("번호,방송일,시간(KST)"));
+          const expected = await db.execute("SELECT id FROM excel_logs WHERE channel='csvdemo' AND name='fixture' AND day='2026-12-02' AND at='2026-12-02T01:00:00Z' ORDER BY id DESC");
+          assert.equal(rows.length, 5001);
+          assert.deepEqual(rows.map(row => Number(row.split(",", 1)[0])), expected.rows.map(row => Number(row.id)));
+        });
         const query = new URLSearchParams({ ch: "아구", q: "추가 테스트게스트 12.5" });
         const denied = await web(new Request(`${origin}/admin?${query}`, { method: "POST", headers: { ...auth, origin: "https://untrusted.example" } }));
         assert.equal(denied.status, 403);

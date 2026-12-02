@@ -1,7 +1,7 @@
-// 2026.12.01 Ver. 2.4.33
+// 2026.12.03 Ver. 2.4.34
 import handler from "aguking-entry";
 import excel from "../excel.ts";
-import cron, { cronResetEnabled } from "../cron.ts";
+import { handleCron } from "../cron.ts";
 import { createNodeHandler } from "./bridge.ts";
 import { waitUntil } from "@vercel/functions";
 
@@ -14,9 +14,7 @@ export async function handleWeb(request: Request): Promise<Response> {
     if (request.method !== "GET") return new Response("Method not allowed", { status: 405, headers: { allow: "GET" } });
     const secret = process.env.CRON_SECRET?.trim();
     if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) return new Response("Unauthorized", { status: 401 });
-    if (!cronResetEnabled()) return Response.json({ ok: true, skipped: true, reason: "disabled" });
-    await cron();
-    return Response.json({ ok: true });
+    return handleCron(request);
   }
   if (APP_ENTRY === "main" && (url.pathname === "/excel" || url.pathname.startsWith("/excel/"))) {
     const stripped = new URL(request.url);

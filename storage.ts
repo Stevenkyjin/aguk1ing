@@ -1,4 +1,4 @@
-// 2026.12.01 Ver. 2.4.33
+// 2026.12.03 Ver. 2.4.34
 /**
  * Copyright (c) 2026 Stevenkyjin. All rights reserved.
  *
@@ -11,7 +11,7 @@
 // storage.ts — 플랫폼 독립형 영구 저장소 어댑터 (Val Town / Vercel KV / Upstash / Memory).
 // Vercel 이전 시 특정 플랫폼 종속성 없이 환경 변수(KV_REST_API_*, UPSTASH_*)로 스토리지를 자동 전환합니다.
 
-import type { BlobListEntry, BlobStore } from "./shared.ts";
+import type { BlobListEntry, BlobStore, StackHistoryPair } from "./shared.ts";
 
 export type SqliteExecuteResult = {
   columns: string[];
@@ -23,6 +23,86 @@ export type SqliteClient = {
   execute: (query: { sql: string; args?: unknown[] } | string) => Promise<SqliteExecuteResult>;
   batch?: (statements: ({ sql: string; args?: unknown[] } | string)[]) => Promise<SqliteExecuteResult[]>;
 };
+
+// Older Blob providers can replace one JSON document atomically. A pending pair
+// is authoritative until both original keys contain it, including after restart.
+const PAIR_PREFIX = "ledger_pending_stack_v1_";
+function stackField(key: string) {
+  if (key.startsWith("stack_")) return "stack";
+  if (key.startsWith("history_")) return "history";
+}
+
+export async function readStackField(blob: Pick<BlobStore, "getJSON" | "writeStackHistory">,
+  channel: string, field: "stack" | "history"): Promise<unknown> {
+  if (!blob.writeStackHistory) {
+    const pair = await blob.getJSON(PAIR_PREFIX + channel) as StackHistoryPair | null;
+    if (pair) return pair[field];
+  }
+  return blob.getJSON(field + "_" + channel);
+}
+
+type StackStore = BlobStore & Required<Pick<BlobStore, "writeStackHistory">>;
+
+export function stackStore(raw: BlobStore): StackStore {
+  if (raw.writeStackHistory) return raw as StackStore;
+  const pending = async (channel: string) =>
+    await raw.getJSON(PAIR_PREFIX + channel) as StackHistoryPair | null;
+  async function finish(channel: string, pair: StackHistoryPair) {
+    if (pair.stack === null) await raw.delete("stack_" + channel);
+    else await raw.setJSON("stack_" + channel, pair.stack);
+    await raw.setJSON("history_" + channel, pair.history);
+    await raw.delete(PAIR_PREFIX + channel);
+  }
+  async function finishBeforeWrite(key: string) {
+    const field = stackField(key);
+    if (!field) return;
+    const channel = key.slice(field.length + 1);
+    const pair = await pending(channel);
+    if (pair) await finish(channel, pair);
+  }
+  return {
+    async getJSON(key) {
+      const field = stackField(key);
+      if (field) return readStackField(raw, key.slice(field.length + 1), field);
+      return raw.getJSON(key);
+    },
+    async setJSON(key, value) {
+      await finishBeforeWrite(key);
+      await raw.setJSON(key, value);
+    },
+    async delete(key) {
+      await finishBeforeWrite(key);
+      await raw.delete(key);
+    },
+    ...(raw.list && { async list(prefix = "") {
+      const entries = await raw.list!(prefix);
+      const visible = new Map(entries.filter(e => !e.key.startsWith(PAIR_PREFIX)).map(e => [e.key, e]));
+      if (["stack_", "history_"].some(p => p.startsWith(prefix) || prefix.startsWith(p))) {
+        for (const marker of await raw.list!(PAIR_PREFIX)) {
+          if (!marker.key.startsWith(PAIR_PREFIX)) continue;
+          const channel = marker.key.slice(PAIR_PREFIX.length);
+          const pair = await pending(channel);
+          if (!pair) continue;
+          for (const field of ["stack", "history"] as const) {
+            const key = field + "_" + channel;
+            if (!key.startsWith(prefix)) continue;
+            if (pair[field] === null) visible.delete(key);
+            else visible.set(key, { ...marker, key });
+          }
+        }
+      }
+      return [...visible.values()];
+    } }),
+    async writeStackHistory(channel, pair) {
+      await raw.setJSON(PAIR_PREFIX + channel, pair);
+      try {
+        await finish(channel, pair);
+      } catch {
+        console.warn("스택 수량과 이력을 함께 저장했습니다. 기존 키 동기화는 다음 변경에서 계속합니다.");
+      }
+    },
+  };
+}
 
 // ── 1. 인메모리 Blob 저장소 (테스트 및 로컬 개발용) ───────────────────
 class MemoryBlobStore implements BlobStore {
@@ -41,6 +121,13 @@ class MemoryBlobStore implements BlobStore {
   delete(key: string): Promise<void> {
     this.data.delete(key);
     return Promise.resolve();
+  }
+
+  async writeStackHistory(channel: string, pair: StackHistoryPair): Promise<void> {
+    const { stack, history } = structuredClone(pair);
+    if (stack === null) this.data.delete("stack_" + channel);
+    else this.data.set("stack_" + channel, stack);
+    this.data.set("history_" + channel, history);
   }
 
   list(prefix = ""): Promise<BlobListEntry[]> {
@@ -102,6 +189,14 @@ export class UpstashKvBlobStore implements BlobStore {
     await this.command("DEL", key);
   }
 
+  async writeStackHistory(channel: string, { stack, history }: StackHistoryPair): Promise<void> {
+    // MSET is one command for both values. A reset reads as absent (JSON null)
+    // and is skipped by the normal backup exporter.
+    const result = await this.command("MSET", "stack_" + channel, JSON.stringify(stack),
+      "history_" + channel, JSON.stringify(history));
+    if (result !== "OK") throw new Error("KV 스택과 이력 저장 응답을 확인할 수 없습니다.");
+  }
+
   async list(prefix = ""): Promise<BlobListEntry[]> {
     const keys = new Set<string>();
     const escaped = prefix.replace(/[\\*?[\]]/g, "\\$&");
@@ -158,7 +253,7 @@ export async function getBlobStore(): Promise<BlobStore> {
     // deno-lint-ignore no-import-prefix
     const { blob } = await import("https://esm.town/v/std/blob");
     if (blob && typeof blob.getJSON === "function") {
-      cachedBlobStore = blob as BlobStore;
+      cachedBlobStore = stackStore(blob as BlobStore);
       return cachedBlobStore;
     }
   } catch {

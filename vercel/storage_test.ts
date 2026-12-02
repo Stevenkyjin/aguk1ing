@@ -1,4 +1,4 @@
-// 2026.12.01 Ver. 2.4.33
+// 2026.12.03 Ver. 2.4.34
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createClient } from "@libsql/client";
@@ -22,6 +22,25 @@ test("JSON store preserves data, literal prefixes and deletion across adapters",
     await second.delete("키_%_가");
     assert.equal(await first.getJSON("키_%_가"), null);
     await assert.rejects(first.setJSON("undefined", undefined), TypeError);
+  } finally { db.close(); }
+});
+
+test("stack changes and resets commit together with history or leave the old pair intact", async () => {
+  const db = createClient({ url: ":memory:" });
+  const store = createBlobStore(() => db);
+  try {
+    await store.writeStackHistory("demo", { stack: { A: 1 }, history: ["first"] });
+    await db.execute(`CREATE TRIGGER reject_history BEFORE INSERT ON app_json_store
+      WHEN NEW.key = 'history_demo' BEGIN SELECT RAISE(ABORT, 'history unavailable'); END`);
+    for (const stack of [{ A: 2 }, null]) {
+      await assert.rejects(store.writeStackHistory("demo", { stack, history: ["second"] }), /history unavailable/);
+      assert.deepEqual(await store.getJSON("stack_demo"), { A: 1 });
+      assert.deepEqual(await store.getJSON("history_demo"), ["first"]);
+    }
+    await db.execute("DROP TRIGGER reject_history");
+    await store.writeStackHistory("demo", { stack: null, history: ["first", "reset"] });
+    assert.equal(await store.getJSON("stack_demo"), null);
+    assert.deepEqual(await store.getJSON("history_demo"), ["first", "reset"]);
   } finally { db.close(); }
 });
 
