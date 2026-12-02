@@ -33,6 +33,7 @@ Vercel 백엔드(`https://agu.thenoir.dev`)와 함께 도는 Cloudflare Workers.
 - 주소: https://toonation-listener.qscesz0102.workers.dev/
 - 역할: 투네이션 후원 웹훅 → Vercel `POST https://agu.thenoir.dev/api/donation` 으로 중계.
   Vercel 서버가 잠시 점검 중이거나 실패해도 후원 내역이 사라지지 않도록 큐·재전송을 맡는다.
+- 후원을 받으려면 Cloudflare Worker의 `ALERTBOX_URL` Secret에 해당 방송 계정의 투네이션 알림창 주소가 등록되어 있어야 합니다. 수신 연결 상태는 `/health`의 `connected`에서 확인합니다.
 - Worker는 전용 Secret `DONATION_API_SECRET`을 `x-donation-key` 헤더로 보냅니다. Vercel의 같은 이름 변수와 값이 일치해야 합니다. 수동 관리용 `CONTROL_SECRET`은 별도로 운영자가 지정합니다.
 - `POST /api/donation/receipts`는 한 번에 원래 ID 50개까지 조회합니다. 반환 순서는 요청과 같으며, 원래 웹소켓 메시지의 SHA-256 앞 32자가 ID입니다. 기존 후원 ID 목록이나 완료 표식이 있으면 처리 완료, 처리 중 표식이 있으면 보류입니다. 장부 조회에 실패하면 적립 요청을 멈추고 큐를 보존합니다.
 - 자동 재전송은 장부에서 미처리로 확인된 7일 이내 대기 건과 과거 401·403 거절 건을 대상으로 합니다. 최초 시각과 본문, 원래 ID를 사용합니다. 이미 처리된 건은 큐에서 정리하고, 오래됐거나 상태가 불확실한 건은 검토 목록에 남깁니다. 정책 적용 전 중계기에서 이미 삭제한 기록은 보관 중인 목록으로 확인할 수 없습니다.
